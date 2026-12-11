@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0907">
+<title>Catacombs</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Catacombs game view"></canvas>
+
+<div id="hud" hidden>
+  <div id="vignette"></div>
+  <div id="crosshair"><i></i><b class="t"></b><b class="r"></b><b class="bt"></b><b class="l"></b></div>
+  <div id="hitmark" aria-hidden="true">✕</div>
+  <div id="reload"><span></span></div>
+  <div id="popup" aria-live="polite"></div>
+
+  <div id="target" hidden>
+    <div class="tname">Skeleton</div>
+    <div class="tbody">
+      <svg viewBox="0 0 60 118" width="54" height="106" aria-hidden="true">
+        <circle id="z-head" cx="30" cy="12" r="10"/>
+        <rect id="z-torso" x="19" y="25" width="22" height="38" rx="5"/>
+        <rect id="z-armL" x="7" y="26" width="9" height="40" rx="4"/>
+        <rect id="z-armR" x="44" y="26" width="9" height="40" rx="4"/>
+        <rect id="z-legL" x="19" y="66" width="9.5" height="48" rx="4"/>
+        <rect id="z-legR" x="31.5" y="66" width="9.5" height="48" rx="4"/>
+      </svg>
+      <ul id="zlist"></ul>
+    </div>
+  </div>
+  <ol id="log"></ol>
+
+  <div id="hp"><label>Vitality</label><div class="bar"><span></span></div></div>
+  <div id="count"><span id="left">6</span> restless dead</div>
+  <button id="tPause" class="tbtn" aria-label="Pause">❚❚</button>
+
+  <div id="touch">
+    <div id="stickZone"></div>
+    <div id="lookZone"></div>
+    <div id="stickBase"><div id="stickKnob"></div></div>
+    <button id="tFire" aria-label="Fire crossbow">FIRE</button>
+  </div>
+</div>
+
+<div id="start" class="screen">
+  <div class="panel">
+    <h1>Catacombs</h1>
+    <p class="lore">Below the chapel the dead do not lie still. Take the torch, take the crossbow, and put them back to rest.</p>
+    <table class="keys desk">
+      <tr><td>Move</td><td><kbd>W A S D</kbd></td></tr>
+      <tr><td>Run</td><td><kbd>Shift</kbd></td></tr>
+      <tr><td>Look</td><td>Mouse</td></tr>
+      <tr><td>Shoot</td><td>Left click</td></tr>
+      <tr><td>Show hit zones</td><td><kbd>H</kbd></td></tr>
+      <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
+    </table>
+    <table class="keys mob">
+      <tr><td>Move</td><td>Left thumb (push far to run)</td></tr>
+      <tr><td>Look</td><td>Drag on the right</td></tr>
+      <tr><td>Shoot</td><td>FIRE (drag it to aim)</td></tr>
+    </table>
+    <p class="tip">Aim matters: the head kills in one bolt, legs make them crawl, arms make them drop their attacks.</p>
+    <button id="go" class="big">Descend</button>
+    <p id="loading">Carving the tunnels…</p>
+  </div>
+</div>
+
+<div id="pause" class="screen" hidden>
+  <div class="panel">
+    <h2>Paused</h2>
+    <label class="row">Look speed <input id="sens" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
+    <label class="row"><input id="zonesBox" type="checkbox"> Show hit zones</label>
+    <button id="resume" class="big">Resume</button>
+    <button id="restart1">Restart</button>
+  </div>
+</div>
+
+<div id="dead" class="screen" hidden>
+  <div class="panel">
+    <h2>You joined the dead</h2>
+    <p class="stats"></p>
+    <button id="retry" class="big">Rise again</button>
+  </div>
+</div>
+
+<div id="won" class="screen" hidden>
+  <div class="panel">
+    <h2>The catacombs are quiet</h2>
+    <p class="stats"></p>
+    <button id="again" class="big">Play again</button>
+  </div>
+</div>
+
+<div id="rotate" class="screen" hidden><div class="panel"><p>Turn your phone sideways</p></div></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

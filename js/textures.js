@@ -1,0 +1,191 @@
+// Procedural textures: drawn into canvases at start-up, so the game ships no image files.
+// Each stone texture also gets a normal map from the same height field, so torchlight rakes across the blocks.
+import { DynamicTexture, Texture } from '../vendor/babylon.js';
+
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// tileable value noise
+function noiseGrid(n, rand) {
+  const g = new Float32Array(n * n);
+  for (let i = 0; i < g.length; i++) g[i] = rand();
+  return (x, y) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const at = (i, j) => g[(((j % n) + n) % n) * n + (((i % n) + n) % n)];
+    const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+}
+function fbm(noises, x, y, S) {
+  let v = 0, amp = 0.5, tot = 0;
+  for (let o = 0; o < noises.length; o++) {
+    const f = (4 << o) / S;
+    v += noises[o](x * f, y * f) * amp; tot += amp; amp *= 0.5;
+  }
+  return v / tot;
+}
+
+// blocks laid in rows; each row is a list of spans that wrap round horizontally so the texture tiles
+function layout(S, rowH, minW, maxW, rand) {
+  const rows = [];
+  for (let y = 0; y < S; y += rowH) {
+    const spans = [];
+    let x = Math.floor(rand() * maxW);
+    const start = x;
+    while (x < start + S) {
+      const w = Math.min(Math.floor(minW + rand() * (maxW - minW)), start + S - x);
+      spans.push({ x0: x, x1: x + w, tone: rand(), warm: rand() });
+      x += w;
+    }
+    rows.push({ y0: y, y1: Math.min(S, y + rowH), spans });
+  }
+  return rows;
+}
+
+function stoneField(S, opts, seed) {
+  const rand = rng(seed);
+  const noises = [0, 1, 2, 3, 4].map(() => noiseGrid(64, rand));
+  const rows = layout(S, opts.rowH, opts.minW, opts.maxW, rand);
+  const height = new Float32Array(S * S);
+  const img = new Uint8ClampedArray(S * S * 4);
+  const mortar = opts.mortar;
+  for (let y = 0; y < S; y++) {
+    const row = rows[Math.floor(y / opts.rowH)];
+    for (let x = 0; x < S; x++) {
+      let span = null, lx = x;
+      for (const s of row.spans) {
+        if (x >= s.x0 && x < s.x1) { span = s; break; }
+        if (x + S >= s.x0 && x + S < s.x1) { span = s; lx = x + S; break; }
+      }
+      const n = fbm(noises, x, y, S);
+      const fine = noises[4](x * 0.9, y * 0.9);
+      let h, r, g, b;
+      if (!span) { h = 0; r = g = b = 30; }
+      else {
+        // distance to the block edge, roughened so the blocks look hand-cut
+        const rough = (noises[2](x * 0.12, y * 0.12) - 0.5) * opts.rough;
+        const d = Math.min(lx - span.x0, span.x1 - lx, y - row.y0, row.y1 - y) - mortar / 2 + rough;
+        if (d <= 0) {
+          h = 0.05 + n * 0.1;
+          const m = 50 + n * 26;
+          r = m * 1.02; g = m * 0.97; b = m * 0.9;
+        } else {
+          const bevel = Math.min(1, d / opts.bevel);
+          h = (0.55 + 0.45 * Math.sqrt(bevel)) * (0.82 + 0.18 * n) + (fine - 0.5) * 0.08;
+          const base = opts.base + span.tone * opts.tone;
+          const shade = (0.74 + 0.26 * bevel) * (0.72 + 0.5 * n) * (0.9 + 0.2 * fine);
+          r = base * shade * (1.05 + span.warm * 0.12);
+          g = base * shade * (0.98 + span.warm * 0.04);
+          b = base * shade * 0.86;
+        }
+      }
+      // damp stains and soot, stronger lower down the texture
+      const stain = Math.max(0, noises[1](x * 0.05, y * 0.05) - 0.55) * 1.3 * (opts.stain ?? 1);
+      r *= 1 - stain * 0.5; g *= 1 - stain * 0.47; b *= 1 - stain * 0.42;
+      const i = (y * S + x) * 4;
+      img[i] = r; img[i + 1] = g; img[i + 2] = b; img[i + 3] = 255;
+      height[y * S + x] = h;
+    }
+  }
+  // a few cracks
+  for (let k = 0; k < opts.cracks; k++) {
+    let x = rand() * S, y = rand() * S, a = rand() * Math.PI * 2;
+    for (let s = 0; s < 40 + rand() * 60; s++) {
+      a += (rand() - 0.5) * 0.7; x += Math.cos(a); y += Math.sin(a);
+      const xi = ((Math.floor(x) % S) + S) % S, yi = ((Math.floor(y) % S) + S) % S, i = yi * S + xi;
+      height[i] *= 0.4; img[i * 4] *= 0.45; img[i * 4 + 1] *= 0.45; img[i * 4 + 2] *= 0.45;
+    }
+  }
+  return { img, height };
+}
+
+function normalMap(S, height, strength) {
+  const out = new Uint8ClampedArray(S * S * 4);
+  const h = (x, y) => height[(((y % S) + S) % S) * S + (((x % S) + S) % S)];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = (h(x - 1, y) - h(x + 1, y)) * strength, dy = (h(x, y - 1) - h(x, y + 1)) * strength;
+    const l = Math.hypot(dx, dy, 1);
+    const i = (y * S + x) * 4;
+    out[i] = (dx / l * 0.5 + 0.5) * 255; out[i + 1] = (dy / l * 0.5 + 0.5) * 255; out[i + 2] = (1 / l * 0.5 + 0.5) * 255; out[i + 3] = 255;
+  }
+  return out;
+}
+
+function toTexture(scene, name, S, pixels, opts = {}) {
+  const t = new DynamicTexture(name, { width: S, height: S }, scene, true);
+  const ctx = t.getContext();
+  ctx.putImageData(new ImageData(pixels, S, S), 0, 0);
+  t.update(false);
+  t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE;
+  t.anisotropicFilteringLevel = 4;
+  if (opts.alpha) t.hasAlpha = true;
+  return t;
+}
+
+export function makeStone(scene, kind) {
+  const S = 512;
+  const opts = kind === 'floor'
+    ? { rowH: 128, minW: 110, maxW: 250, mortar: 6, bevel: 12, rough: 6, base: 108, tone: 40, cracks: 10, stain: 1.4 }
+    : { rowH: 64, minW: 90, maxW: 190, mortar: 5, bevel: 9, rough: 4, base: 118, tone: 46, cracks: 5, stain: 1.3 };
+  const { img, height } = stoneField(S, opts, kind === 'floor' ? 7 : 3);
+  return {
+    diffuse: toTexture(scene, kind + '-d', S, img),
+    normal: toTexture(scene, kind + '-n', S, normalMap(S, height, kind === 'floor' ? 5 : 6)),
+  };
+}
+
+export function makeBone(scene) {
+  const S = 128, rand = rng(11), n1 = noiseGrid(16, rand), n2 = noiseGrid(32, rand);
+  const img = new Uint8ClampedArray(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const n = n1(x / 8, y / 8) * 0.6 + n2(x / 3, y / 3) * 0.4;
+    const pit = n2(x / 1.5, y / 1.5) > 0.82 ? 0.6 : 1;
+    const v = (170 + n * 70) * pit, i = (y * S + x) * 4;
+    img[i] = v * 1.0; img[i + 1] = v * 0.93; img[i + 2] = v * 0.78; img[i + 3] = 255;
+  }
+  return toTexture(scene, 'bone', S, img);
+}
+
+// soft round sprite for flames, sparks, dust
+export function makeSprite(scene, name, inner = [255, 230, 180], soft = 2.2) {
+  const S = 64, img = new Uint8ClampedArray(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const d = Math.min(1, Math.hypot(x - S / 2 + 0.5, y - S / 2 + 0.5) / (S / 2));
+    const a = Math.pow(1 - d, soft), i = (y * S + x) * 4;
+    img[i] = inner[0]; img[i + 1] = inner[1]; img[i + 2] = inner[2]; img[i + 3] = a * 255;
+  }
+  return toTexture(scene, name, S, img, { alpha: true });
+}
+
+// cobweb with transparent background
+export function makeWeb(scene) {
+  const S = 256, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d'), rand = rng(5);
+  g.strokeStyle = 'rgba(220,220,210,0.55)'; g.lineWidth = 1;
+  const spokes = 9;
+  for (let i = 0; i < spokes; i++) {
+    const a = (i / (spokes - 1)) * Math.PI / 2;
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * S, Math.sin(a) * S); g.stroke();
+  }
+  for (let r = 18; r < S; r += 14 + rand() * 10) {
+    g.beginPath();
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / (spokes - 1)) * Math.PI / 2, rr = r * (0.92 + rand() * 0.12);
+      const x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+      if (i === 0) g.moveTo(x, y); else g.quadraticCurveTo(Math.cos(a - 0.1) * rr * 0.9, Math.sin(a - 0.1) * rr * 0.9, x, y);
+    }
+    g.stroke();
+  }
+  const data = g.getImageData(0, 0, S, S).data;
+  return toTexture(scene, 'web', S, new Uint8ClampedArray(data), { alpha: true });
+}

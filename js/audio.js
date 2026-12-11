@@ -1,0 +1,116 @@
+// Synthesised catacomb sound: no audio files. Everything runs through a generated stone-hall reverb.
+export class Sound {
+  constructor() { this.ctx = null; this.listener = { x: 0, z: 0, yaw: 0 }; this.nextDrip = 2; }
+
+  start() {
+    if (this.ctx) { this.ctx.resume?.(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const c = this.ctx = new AC();
+    this.master = c.createGain(); this.master.gain.value = 0.7; this.master.connect(c.destination);
+    // reverb: long, dark, stony tail
+    this.verb = c.createConvolver();
+    const len = Math.floor(c.sampleRate * 3.2), ir = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        lp = lp * 0.82 + (Math.random() * 2 - 1) * 0.18;     // low-passed noise = dull stone
+        d[i] = lp * Math.pow(1 - t, 3.2) * (i < 400 ? i / 400 : 1);
+      }
+    }
+    this.verb.buffer = ir;
+    this.wet = c.createGain(); this.wet.gain.value = 0.9;
+    this.dry = c.createGain(); this.dry.gain.value = 1;
+    this.verb.connect(this.wet); this.wet.connect(this.master); this.dry.connect(this.master);
+    this.bus = c.createGain(); this.bus.connect(this.dry); this.bus.connect(this.verb);
+
+    // ambience: a deep two-oscillator drone and a slow, breathing wind
+    const o1 = c.createOscillator(), o2 = c.createOscillator(), dg = c.createGain(), df = c.createBiquadFilter();
+    o1.type = o2.type = 'sawtooth'; o1.frequency.value = 36.7; o2.frequency.value = 37.15;
+    df.type = 'lowpass'; df.frequency.value = 110; dg.gain.value = 0.06;
+    o1.connect(df); o2.connect(df); df.connect(dg); dg.connect(this.master); o1.start(); o2.start();
+    const wind = c.createBufferSource(), wb = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), wd = wb.getChannelData(0);
+    let b = 0; for (let i = 0; i < wd.length; i++) { b = b * 0.985 + (Math.random() * 2 - 1) * 0.015; wd[i] = b * 6; }
+    wind.buffer = wb; wind.loop = true;
+    const wf = c.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 320; wf.Q.value = 0.7;
+    const wg = c.createGain(); wg.gain.value = 0.05;
+    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 0.04;
+    lfo.connect(lg); lg.connect(wg.gain); lfo.start();
+    wind.connect(wf); wf.connect(wg); wg.connect(this.bus); wind.start();
+  }
+
+  setListener(x, z, yaw) { this.listener = { x, z, yaw }; }
+
+  // gain + pan for a sound at (x, z); null pos = in your head
+  out(pos, gain = 1) {
+    const c = this.ctx, g = c.createGain();
+    let vol = gain, pan = 0;
+    if (pos) {
+      const dx = pos.x - this.listener.x, dz = pos.z - this.listener.z, d = Math.hypot(dx, dz);
+      vol *= 1 / (1 + d * 0.18) * Math.max(0, 1 - d / 40);
+      const ang = Math.atan2(dx, dz) - this.listener.yaw;
+      pan = Math.sin(ang) * Math.min(1, d / 2) * 0.85;
+    }
+    g.gain.value = vol;
+    if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(this.bus); }
+    else g.connect(this.bus);
+    return g;
+  }
+
+  noise(dur, freq, gain, { type = 'bandpass', q = 1, pos = null, decay = 2, sweep = 0 } = {}) {
+    if (!this.ctx) return;
+    const c = this.ctx, n = Math.max(1, Math.floor(c.sampleRate * dur));
+    const buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** decay;
+    const src = c.createBufferSource(); src.buffer = buf;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    if (sweep) f.frequency.exponentialRampToValueAtTime(Math.max(40, freq * sweep), c.currentTime + dur);
+    src.connect(f); f.connect(this.out(pos, gain)); src.start();
+  }
+
+  tone(f0, f1, dur, gain, { type = 'sine', pos = null, delay = 0 } = {}) {
+    if (!this.ctx) return;
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain(), t = c.currentTime + delay;
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.out(pos, 1)); o.start(t); o.stop(t + dur + 0.05);
+  }
+
+  // ---- effects
+  drip(pos) { const f = 1400 + Math.random() * 1600; this.tone(f, f * 2.2, 0.07, 0.25, { pos }); this.tone(f * 0.8, f * 1.4, 0.05, 0.08, { pos, delay: 0.09 }); }
+  step(run, wet) { this.noise(run ? 0.07 : 0.09, wet ? 500 : 260, run ? 0.32 : 0.22, { type: 'lowpass', decay: 3 }); this.noise(0.03, 2400, 0.05, { decay: 4 }); }
+  land() { this.noise(0.18, 180, 0.8, { type: 'lowpass' }); }
+  twang() {
+    this.tone(220, 150, 0.22, 0.25, { type: 'sawtooth' });
+    this.tone(440, 300, 0.12, 0.12, { type: 'triangle' });
+    this.noise(0.12, 1800, 0.35, { sweep: 0.3 });
+  }
+  reload() { this.noise(0.05, 1200, 0.15, { decay: 4 }); this.tone(900, 700, 0.04, 0.06, { type: 'square', delay: 0.06 }); }
+  stoneHit(pos) { this.noise(0.08, 2600, 0.55, { pos, decay: 4 }); this.noise(0.15, 500, 0.3, { pos, type: 'lowpass' }); }
+  boneHit(pos, crit) {
+    this.noise(0.05, crit ? 3200 : 2200, crit ? 0.9 : 0.6, { pos, q: 3, decay: 5 });
+    this.tone(crit ? 700 : 500, 200, 0.07, 0.2, { type: 'square', pos });
+  }
+  crack(pos) { for (let i = 0; i < 4; i++) setTimeout(() => this.noise(0.03, 1800 + Math.random() * 2500, 0.5, { pos, q: 4, decay: 6 }), i * 28); }
+  clatter(pos) { for (let i = 0; i < 9; i++) setTimeout(() => this.noise(0.03, 1500 + Math.random() * 2800, 0.35 * (1 - i / 10), { pos, q: 5, decay: 6 }), i * 45 + Math.random() * 40); }
+  rattle(pos) { for (let i = 0; i < 12; i++) setTimeout(() => this.noise(0.02, 2400 + Math.random() * 1500, 0.22, { pos, q: 6, decay: 6 }), i * 30); this.tone(110, 70, 0.6, 0.12, { type: 'sawtooth', pos }); }
+  shuffle(pos) { this.noise(0.12, 380, 0.12, { pos, type: 'lowpass', decay: 1.5 }); this.noise(0.02, 2600, 0.08, { pos, q: 6, decay: 6 }); }
+  windup(pos) { this.tone(160, 90, 0.5, 0.12, { type: 'sawtooth', pos }); this.noise(0.4, 900, 0.1, { pos, sweep: 2 }); }
+  whoosh(pos) { this.noise(0.18, 600, 0.35, { pos, sweep: 3 }); }
+  hurt() { this.noise(0.25, 260, 0.9, { type: 'lowpass' }); this.tone(130, 60, 0.25, 0.35, { type: 'sawtooth' }); }
+  death() { this.tone(110, 30, 2.5, 0.35, { type: 'sawtooth' }); this.noise(2.0, 200, 0.4, { type: 'lowpass', decay: 1 }); }
+  win() { [262, 330, 392, 523].forEach((f, i) => this.tone(f, f, 1.6, 0.12, { type: 'triangle', delay: i * 0.25 })); }
+
+  // random drips somewhere around the listener
+  update(dt) {
+    if (!this.ctx) return;
+    this.nextDrip -= dt;
+    if (this.nextDrip <= 0) {
+      this.nextDrip = 1.2 + Math.random() * 3.5;
+      const a = Math.random() * Math.PI * 2, d = 2 + Math.random() * 10;
+      this.drip({ x: this.listener.x + Math.sin(a) * d, z: this.listener.z + Math.cos(a) * d });
+    }
+  }
+}

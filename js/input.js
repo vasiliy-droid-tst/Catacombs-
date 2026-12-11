@@ -1,0 +1,123 @@
+// Keyboard + mouse and touch input, turned into one command per frame.
+export const isTouchDevice = () => matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+const clamp1 = v => Math.max(-1, Math.min(1, v));
+
+export class Input {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.keys = new Set();
+    this.yaw = 0; this.pitch = 0;
+    this.sens = parseFloat(localStorage.getItem('cata.sens') || '0.0022');
+    this.touchSens = parseFloat(localStorage.getItem('cata.touchSens') || '0.006');
+    this.fireHeld = false; this.firePressed = false;
+    this.locked = false;
+    this.stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, sprint: false };
+    this.lookIds = new Map();
+    this.touchFire = false;
+    this.onKey = null;
+
+    addEventListener('keydown', e => {
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      this.onKey?.(e.code);
+      if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => { this.keys.clear(); this.fireHeld = false; });
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === canvas;
+      if (!this.locked) { this.keys.clear(); this.fireHeld = false; }
+      this.onLockChange?.(this.locked);
+    });
+    addEventListener('mousemove', e => {
+      if (!this.locked) return;
+      this.turn(e.movementX * this.sens, e.movementY * this.sens);
+    });
+    canvas.addEventListener('mousedown', e => {
+      if (this.locked && e.button === 0) { this.fireHeld = true; this.firePressed = true; }
+    });
+    addEventListener('mouseup', e => { if (e.button === 0) this.fireHeld = false; });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  turn(dx, dy) {
+    this.yaw += dx;
+    this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy));
+  }
+
+  lock() { this.canvas.requestPointerLock?.(); }
+
+  attachTouch(ui) {
+    const R = 55;
+    const stop = e => { e.preventDefault(); e.stopPropagation(); };
+    const look = (id, x, y) => {
+      const prev = this.lookIds.get(id);
+      if (prev) this.turn((x - prev.x) * this.touchSens, (y - prev.y) * this.touchSens);
+      this.lookIds.set(id, { x, y });
+    };
+    ui.stickZone.addEventListener('pointerdown', e => {
+      stop(e);
+      if (this.stick.id !== null) return;
+      ui.stickZone.setPointerCapture(e.pointerId);
+      Object.assign(this.stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 });
+      ui.stickBase.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+      ui.stickBase.classList.add('on');
+      ui.stickKnob.style.transform = 'translate(-50%, -50%)';
+    });
+    ui.stickZone.addEventListener('pointermove', e => {
+      if (e.pointerId !== this.stick.id) return;
+      stop(e);
+      let dx = e.clientX - this.stick.ox, dy = e.clientY - this.stick.oy;
+      const d = Math.hypot(dx, dy);
+      this.stick.sprint = d > R * 1.3 && -dy > Math.abs(dx);
+      if (d > R) { dx *= R / d; dy *= R / d; }
+      this.stick.x = dx / R; this.stick.y = dy / R;
+      ui.stickKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      ui.stickBase.classList.toggle('sprint', this.stick.sprint);
+    });
+    const stickEnd = e => {
+      if (e.pointerId !== this.stick.id) return;
+      Object.assign(this.stick, { id: null, x: 0, y: 0, sprint: false });
+      ui.stickBase.classList.remove('on', 'sprint');
+    };
+    ui.stickZone.addEventListener('pointerup', stickEnd);
+    ui.stickZone.addEventListener('pointercancel', stickEnd);
+
+    ui.lookZone.addEventListener('pointerdown', e => { stop(e); ui.lookZone.setPointerCapture(e.pointerId); look(e.pointerId, e.clientX, e.clientY); });
+    ui.lookZone.addEventListener('pointermove', e => { if (this.lookIds.has(e.pointerId)) { stop(e); look(e.pointerId, e.clientX, e.clientY); } });
+    const lookEnd = e => this.lookIds.delete(e.pointerId);
+    ui.lookZone.addEventListener('pointerup', lookEnd);
+    ui.lookZone.addEventListener('pointercancel', lookEnd);
+
+    // fire button also aims while held
+    const f = ui.fire;
+    f.addEventListener('pointerdown', e => { stop(e); f.setPointerCapture(e.pointerId); f.classList.add('down'); this.touchFire = true; this.firePressed = true; look(e.pointerId, e.clientX, e.clientY); });
+    f.addEventListener('pointermove', e => { if (this.lookIds.has(e.pointerId)) { stop(e); look(e.pointerId, e.clientX, e.clientY); } });
+    const fEnd = e => { f.classList.remove('down'); this.touchFire = false; this.lookIds.delete(e.pointerId); };
+    f.addEventListener('pointerup', fEnd);
+    f.addEventListener('pointercancel', fEnd);
+    this.touchUI = ui;
+  }
+
+  resetTouch() {
+    Object.assign(this.stick, { id: null, x: 0, y: 0, sprint: false });
+    this.lookIds.clear(); this.touchFire = false;
+    this.touchUI?.stickBase.classList.remove('on', 'sprint');
+  }
+
+  setSens(v) { this.sens = v; localStorage.setItem('cata.sens', String(v)); }
+  setTouchSens(v) { this.touchSens = v; localStorage.setItem('cata.touchSens', String(v)); }
+
+  command() {
+    const k = c => this.keys.has(c);
+    const cmd = {
+      forward: clamp1((k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0) - this.stick.y),
+      strafe: clamp1((k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0) + this.stick.x),
+      sprint: k('ShiftLeft') || k('ShiftRight') || this.stick.sprint,
+      yaw: this.yaw, pitch: this.pitch,
+      fire: this.fireHeld || this.touchFire, firePressed: this.firePressed,
+    };
+    this.firePressed = false;
+    return cmd;
+  }
+}
