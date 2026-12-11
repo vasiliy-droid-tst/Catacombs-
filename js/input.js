@@ -45,7 +45,7 @@ export class Input {
     this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy));
   }
 
-  lock() { this.canvas.requestPointerLock?.(); }
+  lock() { try { this.canvas.requestPointerLock?.()?.catch?.(() => {}); } catch (_) {} }
 
   attachTouch(ui) {
     const R = 55;

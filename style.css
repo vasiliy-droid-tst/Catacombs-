@@ -102,3 +102,4 @@ body.touch #log { bottom: calc(124px + env(safe-area-inset-bottom)); }
   #target { transform: scale(0.82); transform-origin: top left; }
   body.touch #hp { transform: translateX(-50%) translateX(-110px) scale(0.9); }
 }
+#err { text-align: left; white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; color: #ffb4a8; background: rgba(120,20,10,0.35); border: 1px solid rgba(255,120,100,0.4); border-radius: 6px; padding: 8px; margin: 10px 0 0; max-height: 140px; overflow: auto; }

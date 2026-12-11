@@ -65,7 +65,13 @@ const M = built.M;
 // held items get their own materials and a small light of their own, so the torch doesn't blow them out
 const heldMats = {};
 function heldMat(src) {
-  if (!heldMats[src.name]) { const m = src.clone(src.name + '-held'); m.fogEnabled = false; m.maxSimultaneousLights = 2; heldMats[src.name] = m; }
+  if (!heldMats[src.name]) {
+    // copy colours and share the texture (cloning a DynamicTexture gives a blank one that never becomes ready)
+    const m = new StandardMaterial(src.name + '-held', scene);
+    m.diffuseColor = src.diffuseColor.clone(); m.specularColor = src.specularColor.clone();
+    m.diffuseTexture = src.diffuseTexture || null;
+    m.fogEnabled = false; m.maxSimultaneousLights = 2; heldMats[src.name] = m;
+  }
   return heldMats[src.name];
 }
 const heldMeshes = [];
@@ -267,11 +273,19 @@ function setState(s) {
   if (s !== 'playing') input.resetTouch();
 }
 function begin() {
-  sound.start();
-  if (TOUCH) {
-    document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
-  } else input.lock();
+  // each step is optional: if the browser refuses sound, fullscreen or mouse capture, play anyway
   setState('playing');
+  try { sound.start(); } catch (e) { console.warn('sound off', e); }
+  try {
+    if (TOUCH) {
+      const fs = document.documentElement.requestFullscreen?.();
+      fs?.then?.(() => screen.orientation?.lock?.('landscape')?.catch?.(() => {})).catch(() => {});
+    } else {
+      const r = canvas.requestPointerLock?.();
+      r?.catch?.(() => {});
+    }
+  } catch (e) { console.warn(e); }
+  canvas.focus();
 }
 function pause() { if (state === 'playing') setState('paused'); }
 function resume() { if (!TOUCH) input.lock(); setState('playing'); }
@@ -403,7 +417,11 @@ engine.runRenderLoop(() => {
 
 newGame();
 setState('menu');
-$('loading').hidden = true;
+// ready: wait until every shader has compiled once, then enable the start button
+scene.executeWhenReady(() => {
+  $('loading').hidden = true;
+  $('go').disabled = false; $('go').textContent = 'Descend';
+});
 
 // test / debug hook
 window.__cata = {

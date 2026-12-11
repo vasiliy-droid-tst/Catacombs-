@@ -65,8 +65,9 @@
       <tr><td>Shoot</td><td>FIRE (drag it to aim)</td></tr>
     </table>
     <p class="tip">Aim matters: the head kills in one bolt, legs make them crawl, arms make them drop their attacks.</p>
-    <button id="go" class="big">Descend</button>
-    <p id="loading">Carving the tunnels…</p>
+    <button id="go" class="big" disabled>Loading…</button>
+    <p id="loading">Carving the tunnels… (about 2 MB the first time)</p>
+    <pre id="err" hidden></pre>
   </div>
 </div>
 
@@ -98,6 +99,22 @@
 
 <div id="rotate" class="screen" hidden><div class="panel"><p>Turn your phone sideways</p></div></div>
 
+<script>
+// show any start-up problem on screen instead of failing silently
+(function () {
+  var box = document.getElementById('err'), shown = {};
+  window.__showErr = function (msg) {
+    msg = String(msg).slice(0, 400);
+    if (shown[msg]) return; shown[msg] = 1;
+    box.hidden = false; box.textContent += (box.textContent ? '\n' : '') + msg;
+    var st = document.getElementById('start'); if (st && !document.body.classList.contains('playing')) st.hidden = false;
+  };
+  addEventListener('error', function (e) { __showErr('Error: ' + (e.message || (e.target && e.target.src) || e)); }, true);
+  addEventListener('unhandledrejection', function (e) { var r = e.reason; if (r && /pointer ?lock|fullscreen|orientation|play\(\)/i.test(String(r.message || r))) return; __showErr('Error: ' + (r && r.message || r)); });
+  var ce = console.error; console.error = function () { try { __showErr([].slice.call(arguments).join(' ')); } catch (_) {} return ce.apply(console, arguments); };
+  setTimeout(function () { if (!window.__cata) __showErr('The game has not started after 20 seconds. Check your connection and reload the page.'); }, 20000);
+})();
+</script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
