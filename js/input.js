@@ -26,6 +26,7 @@ export class Input {
     this.onKey = null; this.onWheel = null;
 
     addEventListener('keydown', e => {
+      if (this.typing?.()) return;          // the chat box has the keyboard
       // while playing, keep the browser's own shortcuts away from the game: Ctrl is crouch, so Ctrl+S, Ctrl+D, Ctrl+F,
       // Alt (menu bar) and the like would otherwise pop up dialogs mid-fight. Ctrl+W / Ctrl+T / Ctrl+N belong to the
       // browser and only a fullscreen keyboard lock can hold them (see main.js); F5, F11 and F12 still work.
@@ -36,7 +37,7 @@ export class Input {
       this.keys.add(e.code);
       this.onKey?.(e.code);
     });
-    addEventListener('keyup', e => { this.keys.delete(e.code); if (this.playing?.()) e.preventDefault(); });
+    addEventListener('keyup', e => { this.keys.delete(e.code); if (this.playing?.() && !this.typing?.()) e.preventDefault(); });
     // a dialog or another window can swallow a key's release: forget every held key so nothing stays stuck down
     addEventListener('blur', () => { this.keys.clear(); this.fireHeld = false; this.blockHeld = false; });
     document.addEventListener('visibilitychange', () => { if (document.hidden) { this.keys.clear(); this.fireHeld = false; this.blockHeld = false; } });

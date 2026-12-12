@@ -7,7 +7,7 @@ import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, PointLig
 import { makeFlame } from './level.js';
 import { V, deform, limb, lathe, tube, curve, bump, smooth, bake } from './shapes.js';
 
-export const COLORS = ['#3fb6a8', '#e6a03c', '#9a7ff0', '#e0607a'];
+export const COLORS = ['#3fb6a8', '#e6a03c', '#9a7ff0', '#e0607a', '#6cbf45', '#4f8fe6', '#d9cc4a', '#d9d4c8'];   // up to 8 players
 
 let shared = null;
 function sharedMats(scene) {

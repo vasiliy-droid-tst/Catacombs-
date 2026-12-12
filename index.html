@@ -53,6 +53,8 @@
   <div id="scoreBoard" hidden></div>
   <button id="tPause" class="tbtn" aria-label="Pause">❚❚</button>
   <button id="tMap" class="tbtn" aria-label="Toggle map">MAP</button>
+  <button id="tChat" class="tbtn" aria-label="Say something">💬</button>
+  <form id="chatForm" hidden><input id="chatIn" maxlength="140" autocomplete="off" placeholder="Say something… (Enter sends, Esc cancels)" aria-label="Chat message"></form>
 
   <div id="touch">
     <div id="stickZone"></div>
@@ -95,6 +97,7 @@
       <tr><td>First / third person view</td><td><kbd>V</kbd></td></tr>
       <tr><td>Map on / off</td><td><kbd>Tab</kbd> or <kbd>M</kbd></td></tr>
       <tr><td>Show hit zones</td><td><kbd>H</kbd></td></tr>
+      <tr><td>Chat (bots take orders: "bots follow me")</td><td><kbd>Enter</kbd></td></tr>
       <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
     </table>
     <table class="keys mob">
@@ -110,6 +113,7 @@
       <tr><td>Raise shield</td><td>Hold BLOCK</td></tr>
       <tr><td>Peek</td><td>Hold ◁ / ▷</td></tr>
       <tr><td>Map</td><td>MAP button</td></tr>
+      <tr><td>Chat (bots take orders)</td><td>💬 button</td></tr>
       <tr><td>First / third person</td><td>3RD / 1ST button</td></tr>
       <tr><td>Fire bolts</td><td>BOLT button (crossbow)</td></tr>
       <tr><td>Slash / stab</td><td>SLASH button (sword)</td></tr>
@@ -123,9 +127,32 @@
       <button id="ctlMouse" class="look">Mouse &amp; keyboard</button>
       <button id="ctlTouch" class="look">Touch</button>
     </div>
+    <div class="row lookRow" id="botRow">Bots
+      <button id="botLess" class="look" aria-label="One bot fewer">−</button><b id="botN" class="botN">0</b><button id="botMore" class="look" aria-label="One bot more">+</button>
+      <select id="botSkill" aria-label="How well the bots play"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
+      <button id="aiBtn" class="look">AI brain…</button>
+    </div>
+    <div id="aiBox" hidden>
+      <p class="aiHelp">Bots can take their orders from an AI model running on <b>this computer</b> (the host's), and talk in chat.
+        Install <b>Ollama</b> from ollama.com, get a model (in a terminal: <code>ollama pull llama3.2</code>), then let this page use it:
+        on Windows run <code>setx OLLAMA_ORIGINS "<span id="aiOrigin"></span>"</code> once and restart Ollama.
+        LM Studio works too: start its server, turn on "Enable CORS", and use the address <code>http://localhost:1234/v1</code>.
+        Use Chrome or Edge, and allow access when the browser asks about apps on this device.</p>
+      <label class="row">Address <input id="aiUrl" spellcheck="false" autocomplete="off"></label>
+      <div class="row"><button id="aiConnect">Connect</button> <select id="aiModel" aria-label="Model"></select></div>
+      <label class="row"><input id="aiOn" type="checkbox"> The AI commands the bots</label>
+      <p id="aiStatus"></p>
+    </div>
+    <label id="modeRow" hidden>Game
+      <select id="modeSel">
+        <option value="coop">Co-op: together against the dead</option>
+        <option value="respawn">Deathmatch: respawn, first to 10 kills</option>
+        <option value="last">Deathmatch: last one standing</option>
+      </select>
+    </label>
     <button id="go" class="big" disabled>Loading…</button>
     <div id="coop">
-      <div class="coopTitle">Co-op with family or friends</div>
+      <div class="coopTitle">Play online with family or friends (up to 8)</div>
       <label class="row">Your name <input id="nameIn" maxlength="16" placeholder="e.g. Dad" autocomplete="nickname"></label>
       <div class="row">
         <button id="hostBtn" disabled>Host a game</button>
@@ -137,13 +164,6 @@
         <div id="roomCode" aria-label="Room code"></div>
         <ul id="roster"></ul>
         <p id="netStatus"></p>
-        <label id="modeRow" hidden>Game
-          <select id="modeSel">
-            <option value="coop">Co-op: together against the dead</option>
-            <option value="respawn">Deathmatch: respawn, first to 10 kills</option>
-            <option value="last">Deathmatch: last one standing</option>
-          </select>
-        </label>
         <button id="startCoop" class="big" hidden>Start together</button>
         <button id="enterBtn" class="big" hidden>Enter the catacombs</button>
         <button id="leaveBtn">Leave</button>
@@ -162,6 +182,7 @@
       <option value="medium">Medium: balanced</option>
       <option value="high">High: sharpest (needs a strong graphics chip)</option>
     </select> <span id="qualityNote" hidden>Edge smoothing changes the next time the game is opened.</span></label>
+    <div class="row" id="pBotRow">Bots <button id="pBotLess" aria-label="One bot fewer">−</button><b id="pBotN" class="botN">0</b><button id="pBotMore" aria-label="One bot more">+</button></div>
     <label class="row">Look speed <input id="sens" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
     <label class="row"><input id="zonesBox" type="checkbox"> Show hit zones</label>
     <label class="row"><input id="mapRot" type="checkbox"> Map turns with you</label>

@@ -21,6 +21,7 @@ export class Net {
     this.hostConn = null;       // connection to the host (guest side)
     this.onMessage = null;      // (msg, fromId) => void
     this.onJoin = null;         // (id, name, look) => void      host only
+    this.pickId = null;         // () => a free player id, or null when the room is full   host only
     this.onLeave = null;        // (id) => void            host: a guest left; guest: lost the host
     this.onStatus = null;       // (text) => void
     this.nextId = 1;
@@ -41,8 +42,9 @@ export class Net {
       });
       peer.on('connection', conn => {
         conn.on('open', () => {
-          if (this.conns.size >= 3) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 300); return; }
-          const id = this.nextId++;
+          // a free place (up to 8 players with the host; main.js may make room by sending a bot home)
+          const id = this.pickId ? this.pickId() : (this.conns.size < 7 ? this.nextId++ : null);
+          if (id == null) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 300); return; }
           conn.gid = id;
           this.conns.set(id, conn);
           conn.on('data', msg => {
@@ -74,7 +76,7 @@ export class Net {
           this.status('Connected');
         });
         conn.on('data', msg => {
-          if (msg.t === 'full') { fail('That room is full (4 players).'); return; }
+          if (msg.t === 'full') { fail('That room is full (8 players).'); return; }
           if (msg.t === 'welcome' && !done) { done = true; resolve(msg); }
           this.onMessage?.(msg, 0);
         });

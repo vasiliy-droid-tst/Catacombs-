@@ -114,9 +114,10 @@ switches either way by hand.
 | First / third person | V | 3RD / 1ST |
 | Map on / off | Tab or M | MAP button |
 | Show hit zones | H | Pause menu |
+| Chat (bots take orders) | Enter | 💬 button |
 | Pause | Esc | ❚❚ button |
 
-## Co-op (2 to 4 players)
+## Co-op (2 to 8 players)
 
 1. Everyone opens the game and types a name.
 2. One player taps **Host a game** and reads out the 4-letter room code.
@@ -129,7 +130,57 @@ Works over the internet or on the same Wi-Fi. Phones and PCs can play together.
 - If you go down, a partner standing next to you for 2.5 seconds revives you at half health.
   You lose only when everyone is down.
 - Partners appear as hooded figures carrying a torch (it really lights the tunnels), with a name tag and an arrow on the map.
-- The host's game runs the skeletons and damage, so the host should keep the game open in front.
+- The host's game runs the skeletons and damage, so the host should keep the game open in front. With many players
+  the host does the most work: a PC on a good connection is the best host.
+- Up to 8 players, people and bots together. When the room is full of people and bots, a newcomer takes a bot's place
+  (it comes back when someone leaves).
+- Only the 3 partners nearest you light the tunnels with their torches (the others' torches still burn): a wall can only
+  take so many lights, and the wall torches keep theirs.
+- **Chat**: press Enter (💬 on a phone), type, Enter again. Everyone sees it in the log.
+
+## Bots
+
+Computer-played adventurers who fight beside you, or against you in a deathmatch. Set **Bots** on the start screen
+(also in the pause menu) to 1–7, and how well they play: **Easy** (slow to react, misses a lot, rarely blocks),
+**Normal** or **Hard** (quick, accurate, aims for heads, blocks most blows). They join a solo game (then **Game** chooses
+co-op or a deathmatch against them) or a hosted one (guests see them like any other partner).
+
+Bots carry the crossbow and the sword and shield: they shoot from a distance, back away when the dead get close, switch
+to the sword up close, raise the shield when something winds up a blow at them, and revive downed partners. They follow
+the nearest person unless told otherwise. Orders go in the chat, to everyone ("bots …", "everyone …") or to one by name:
+
+| Say | They |
+| --- | --- |
+| bots follow me / Rook come here | follow you (or the person named: "bots follow Son") |
+| bots wait here / hold / stay | stay where they are and fight from there |
+| bots attack / charge | go after the nearest enemy (in a deathmatch, "attack Dad" hunts Dad) |
+| bots explore / search | go looking for the dead that are left |
+| bots revive Son / help me | run to a downed partner |
+| bots retreat / fall back | fall back to you, fighting only what is close |
+| bots free / do what you want | use their own judgement |
+
+Bots live on the host's device: it moves them, aims for them and sends them to everyone.
+
+### A local AI as the bots' commander
+
+The bots can take their orders from an AI model running on the **host's own computer**, which also talks for them in chat
+and understands ordinary sentences ("Rook, stick with Son, and Wren, go and find the rest of them"). The game sends it, every
+few seconds and whenever someone says something, a short report in plain words: the mode, everyone's health, what each bot can
+see and how far everyone is, and the recent chat. The model answers with an order for each bot (the same orders as in the
+table) and sometimes a line to say. The bots' moment-to-moment fighting stays in the game, so a slow model only makes the
+orders slow, never the fighting. Nothing goes over the internet: the page talks only to the address you give.
+
+1. Install [Ollama](https://ollama.com) and get a model: `ollama pull llama3.2` (small and quick; `qwen2.5:7b` or
+   `llama3.1:8b` follow orders better if the computer has a graphics card with 8 GB or more).
+2. Let the game's page use it. On Windows, in a terminal: `setx OLLAMA_ORIGINS "https://vasiliy-droid-tst.github.io"`, then
+   quit Ollama from the tray and start it again. (Mac: `launchctl setenv OLLAMA_ORIGINS "https://vasiliy-droid-tst.github.io"`
+   and restart Ollama.)
+3. In the game (Chrome or Edge): **Bots** → **AI brain…** → **Connect**, pick the model, tick **The AI commands the bots**.
+   The browser may ask to allow access to apps on this device: allow it.
+
+LM Studio works too: start its local server with **Enable CORS** on and use the address `http://localhost:1234/v1`.
+Anything that offers the OpenAI chat API (llama.cpp's server, vLLM, LocalAI…) works the same way. If the AI can't be reached,
+the bots fall back to the built-in chat orders and the AI box says what went wrong.
 
 ## Deathmatch
 
@@ -234,6 +285,8 @@ js/skeleton.js   the dead: hitboxes, AI, animation, flinching, deaths, falling b
 js/models.js     sculpted skeleton, zombie, goblin and brute models
 js/shapes.js     modelling helpers: lathes, tapered limbs, tubes, sculpting, merging meshes per joint
 js/avatar.js     the players' adventurer models and their animation
+js/bots.js       computer-played partners: what to fight, where to go, aiming, blocking, chat orders
+js/brain.js      the bots' optional commander: a local AI model through the OpenAI chat API
 js/level.js      builds walls, niches, ribs, water, cliffs, decor and torches from the grid
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
 js/textures.js   procedural stone, rock, ripple, bone, flame and cobweb textures
