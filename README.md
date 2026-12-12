@@ -159,6 +159,10 @@ jerkin and a cloak in three hinged pieces that swings when you turn, streams whe
 Weapons are carried low and relaxed, and come up to the shoulder when a partner aims or has just fired.
 Players shift their weight when idle, breathe, tuck their legs in a jump, and keep their feet on the steps.
 
+Everyone (the dead, your partners and you) is drawn at 85% of the modelled size, so the halls feel roomier. Your eye
+sits exactly where your character's eyes are, standing, crouched or peeking, so first and third person show the same
+place: about 1.38 m up for the man and 1.32 m for the woman.
+
 ## Map
 
 A see-through map in the top-right corner, centred on you. Left and right on the map match left and right

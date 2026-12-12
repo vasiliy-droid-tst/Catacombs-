@@ -397,7 +397,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         legs.L.knee.rotation.x = knL; legs.R.knee.rotation.x = knR;
         // peeking round a corner: a half step to the side and a bend at the hips, so the head ends up where
         // the player's eye is (lean is the eye's sideways offset in metres, + is right)
-        a.lean = lerp(a.lean || 0, target.lean || 0, Math.min(1, dt * 12));
+        a.lean = lerp(a.lean || 0, (target.lean || 0) / root.scaling.x, Math.min(1, dt * 12));   // metres in the world, whatever the model's size
         const step = a.lean * 0.5, bend = Math.asin(Math.max(-0.9, Math.min(0.9, (a.lean - step) / (0.78 + 0.05 * ck))));
         body.position.x = step;
         torso.rotation.set(0.05 + w * 0.08 + rk * 0.16 + 0.3 * ck + air * 0.1, -s * (0.06 + 0.06 * rk) * w, -bend);

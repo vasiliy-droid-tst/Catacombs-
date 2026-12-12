@@ -418,18 +418,15 @@ function updateMirrors() {
   }
 }
 let selfAv = null;
-// TEST: every body (the dead, partners, you) drawn smaller, to compare how much room they take up
-// (P cycles 100% → 88% → 85% → 80%; so does the button in the pause menu)
-const SIZES = [1, 0.88, 0.85, 0.8];
-let sizeI = Math.max(0, Math.min(SIZES.length - 1, parseInt(localStorage.getItem('cata.size') ?? (localStorage.getItem('cata.small') === '1' ? '1' : '0'), 10) || 0));
-let modelK = SIZES[sizeI];
-function cycleModelSize() {
-  sizeI = (sizeI + 1) % SIZES.length; modelK = SIZES[sizeI];
-  localStorage.setItem('cata.size', String(sizeI));
-  applyModelScale(); showModelSize();
-  if (state === 'playing') logLine(`Model size ${Math.round(modelK * 100)}%`);
-}
-function showModelSize() { $('sizeBtn').textContent = `Model size: ${Math.round(modelK * 100)}% (P)`; }
+// every body (the dead, partners, you) is drawn at 85% of its modelled size, so the halls feel roomier;
+// your eye height and the third-person camera follow it
+const modelK = 0.85;
+// the players' model is drawn a touch smaller again so that its eyes are exactly where your first-person eye is;
+// these are its eye's height and how far it sits ahead of the body's middle (model units), measured from the model
+const AV_FIT = 0.905, BODY = modelK * AV_FIT;
+// (lean: how far the head dips at a full peek, in metres, standing and crouched; it grows with the square of the peek)
+const EYES = { m: { stand: 1.791, crouch: 1.335, fwd: 0.139, cfwd: 0.364, lean: [0.28, 0.22] }, f: { stand: 1.719, crouch: 1.266, fwd: 0.13, cfwd: 0.342, lean: [0.28, 0.22] } };
+const myEyes = () => EYES[myLook] || EYES.m;
 function applyModelScale() {
   for (const sk of skeletons || []) sk.root.scaling.setAll((sk.st.scale || 1) * modelK);
 }
@@ -570,9 +567,10 @@ function aimDir(x = 0, y = 0, z = 1) {
 }
 // in third person the camera sits behind you: find what the crosshair is on (ignoring anything between the camera
 // and you), then shoot from your own eye towards it. First person: straight from the camera.
-// eye height follows the model size test (a smaller body sees from lower down)
-const eyeAt = ck => (P.eye - (P.eye - CROUCH.eye) * ck) * modelK;
-function eyePos() { return new Vector3(player.x, player.h + eyeAt(player.crouchK || 0), player.z); }
+// eye height follows the model size (a smaller body sees from lower down)
+const eyeAt = ck => { const e = myEyes(); return (e.stand + (e.crouch - e.stand) * ck) * BODY; };
+const eyeFwd = ck => { const e = myEyes(); return (e.fwd + (e.cfwd - e.fwd) * ck) * BODY; };      // crouching leans the head forward
+function eyePos() { const f = eyeFwd(player.crouchK || 0); return new Vector3(player.x + Math.sin(player.face) * f, player.h + eyeAt(player.crouchK || 0), player.z + Math.cos(player.face) * f); }
 function shotFrom(dir, range) {
   const cam = camera.globalPosition;
   if (!view3) return { origin: cam.clone(), dir };
@@ -1045,7 +1043,6 @@ input.onKey = code => {
     else if (code === 'KeyT' || code === 'Torch') toggleTorch();
     else if (code === 'KeyR' || code === 'Reload') startReload();
     else if (code === 'KeyV' || code === 'View') setView(!view3);
-    else if (code === 'KeyP') cycleModelSize();
   }
 };
 const cycleWeapon = step => setWeapon(WEAPONS[(WEAPONS.indexOf(player.weapon) + step + WEAPONS.length) % WEAPONS.length]);
@@ -1072,8 +1069,6 @@ freeAim = localStorage.getItem('cata.freeAim') !== '0';
 $('freeAim').checked = freeAim;
 $('freeAim').onchange = e => { freeAim = e.target.checked; localStorage.setItem('cata.freeAim', freeAim ? '1' : '0'); };
 $('view3Box').onchange = e => setView(e.target.checked);
-showModelSize();
-$('sizeBtn').onclick = cycleModelSize;
 setView(view3);
 $('pcFull').checked = pcFull;
 $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('cata.pcFull', pcFull ? '1' : '0'); if (!pcFull && document.fullscreenElement) document.exitFullscreen?.(); };
@@ -1231,7 +1226,8 @@ function render(dt, cmd) {
   const ak = player.aimK = (player.aimK || 0) + ((player.aiming ? 1 : 0) - (player.aimK || 0)) * Math.min(1, dt * 14);
   if (view3) placeCamera3(dt, ak, shake);
   else {
-    camera.position.set(player.x + Math.cos(input.yaw) * lo, eyeH - Math.abs(lo) * 0.1, player.z - Math.sin(input.yaw) * lo);
+    const ef = player.dead ? 0 : eyeFwd(player.crouchK);
+    camera.position.set(player.x + Math.cos(input.yaw) * lo + Math.sin(input.yaw) * ef, eyeH - lo * lo * (myEyes().lean[0] + (myEyes().lean[1] - myEyes().lean[0]) * player.crouchK), player.z - Math.sin(input.yaw) * lo + Math.cos(input.yaw) * ef);
     camera.rotation.set(input.pitch + shake, input.yaw + shake * 0.5, player.dead ? 0.6 : sway * 0.3 - (player.lean || 0) * LEAN.roll);
   }
   // held items: sway with steps, kick back when firing, hide the bolt while reloading
@@ -1289,7 +1285,7 @@ function render(dt, cmd) {
   torchLight.intensity = (TORCH.glow + (1.1 - TORCH.glow) * tk) * fl(0.3); heldLight.intensity = (0.45 + 0.65 * tk) * fl(0.3);
   for (const t of built.torches) t.light.intensity = t.moon ? t.base : t.base * fl(t.seed);
   for (const rp of remotes.values()) if (rp.avatar) {
-    rp.avatar.root.scaling.setAll(modelK);
+    rp.avatar.root.scaling.setAll(BODY);
     rp.avatar.update(rp, dt, time);
     // name tag above their head
     const pos = Vector3.Project(new Vector3(rp.avatar.cur.x, rp.avatar.cur.h + 2.0, rp.avatar.cur.z), Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
@@ -1303,7 +1299,7 @@ function render(dt, cmd) {
   updateMirrors();
   if (view3 || mirrors.some(m => m.on)) {
     selfAv.root.setEnabled(true);
-    selfAv.root.scaling.setAll(modelK);
+    selfAv.root.scaling.setAll(BODY);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon),
       blk: player.blocking ? 1 : player.aiming ? 2 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
     // too close (backed against a wall): step out of the camera's way rather than fill the screen
