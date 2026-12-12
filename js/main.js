@@ -812,7 +812,10 @@ function attack() {
   if (player.weapon === 'sword') swingSword(); else fire();   // fire() handles the crossbow and the shotgun
 }
 function swingSword() {
-  if (player.dead || player.swing > 0 || player.swap > 0 || player.blocking) return;
+  if (player.dead || player.swing > 0 || player.swap > 0) return;
+  // a blow from behind the shield: it swings aside for the stroke (no blocking meanwhile) and comes back up after,
+  // too late for a perfect block
+  if (player.blocking) { player.blocking = false; player.noPerfect = true; }
   player.swing = SWORD.time; player.swung = false; stats.swings++; player.swingT = time;
   sound.swing();
   if (net) net.send({ t: 'swing', id: myId });
@@ -1236,8 +1239,11 @@ function tick(dt) {
   if (state !== 'playing') { cmd.forward = cmd.strafe = 0; cmd.firePressed = cmd.fire = cmd.block = cmd.jump = false; cmd.lean = 0; }
   // shield up (sword only, not mid-swing)
   const wantBlock = cmd.block && player.weapon === 'sword' && !player.dead && player.swing <= 0 && player.swap <= 0;
-  if (wantBlock && !player.blocking) player.blockT = 0;
+  if (wantBlock && !player.blocking) player.blockT = player.noPerfect ? SHIELD.perfect : 0;
+  if (wantBlock || !cmd.block) player.noPerfect = false;
   player.blocking = wantBlock;
+  // shield held but swung out of the way for a sword stroke (3 on the wire: drawn aside, not blocking)
+  player.shieldAside = cmd.block && player.weapon === 'sword' && player.swing > 0 && !player.dead;
   player.aiming = cmd.block && player.weapon !== 'sword' && !player.dead && player.swap <= 0 && !(player.gunReload > 0);
   { // free aim: the box opens as the sights come up; out of aim the gun drifts back to the middle
     const on = player.aiming && freeAim && !view3, fr = input.free;
@@ -1351,7 +1357,7 @@ const bodyYaw = () => view3 ? player.face : input.yaw + input.free.x;
 const bodyPitch = () => view3 ? (player.aiming || time - (player.firedT ?? -9) < 1.4 ? input.pitch : 0) : input.pitch + input.free.y;
 function netTick() {
   if (!net || ++netT % 3) return;
-  const w = WEAPONS.indexOf(player.weapon), blk = player.blocking ? 1 : player.aiming ? 2 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2);
+  const w = WEAPONS.indexOf(player.weapon), blk = player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2);
   const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +bodyYaw().toFixed(3), +bodyPitch().toFixed(3), w, blk, cr, tc, ln];   // partners see where the weapon points
   if (isHost()) {
     const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc, ln]
@@ -1418,8 +1424,10 @@ function render(dt, cmd) {
     poseSwordArm();
     const b = player.blockK = (player.blockK || 0) + ((player.blocking ? 1 : 0) - (player.blockK || 0)) * Math.min(1, dt * 16);
     const kick = player.shieldKick * 0.06;
-    shield.position.set(-0.42 + 0.27 * b, -0.42 + 0.16 * b - kick * 0.5, 0.62 - 0.1 * b - kick);
-    shield.rotation.set(0.15 - 0.1 * b, -0.75 + 0.7 * b, 0.1);
+    // swung out to the left while the sword strikes from behind it
+    const ad = player.asideK = (player.asideK || 0) + ((player.shieldAside ? 1 : 0) - (player.asideK || 0)) * Math.min(1, dt * 18);
+    shield.position.set(-0.42 + 0.27 * b - 0.22 * ad, -0.42 + 0.16 * b - kick * 0.5 + 0.06 * ad, 0.62 - 0.1 * b - kick - 0.08 * ad);
+    shield.rotation.set(0.15 - 0.1 * b, -0.75 + 0.7 * b - 0.55 * ad, 0.1 + 0.15 * ad);
   }
   const tipLit = player.boltKind === 'fire' && player.weapon === 'bow' && loadedBolt.isVisible && !view3 && !player.dead && player.swap <= 0;
   if (tipLit !== fireTipOn) { fireTipOn = tipLit; if (tipLit) { fireTip.ps.start(); fireTip.sp.start(); } else { fireTip.ps.stop(); fireTip.sp.stop(); } }
@@ -1444,7 +1452,7 @@ function render(dt, cmd) {
     selfAv.root.setEnabled(true);
     selfAv.root.scaling.setAll(BODY);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon),
-      blk: player.blocking ? 1 : player.aiming ? 2 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
+      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
     // too close (backed against a wall): step out of the camera's way rather than fill the screen
     if (view3 && camDist < TP.near && !mirrors.some(m => m.on)) selfAv.root.setEnabled(false);
   } else selfAv.root.setEnabled(false);

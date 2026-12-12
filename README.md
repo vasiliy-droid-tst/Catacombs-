@@ -53,7 +53,8 @@ and a club blow pushes almost half its damage through a raised shield, so time y
   dead in a wide radius, and the flash shows where you are.
 - **Shield**: hold right click (phone: BLOCK). It stops blows from the front: only a fifth of the damage gets through,
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
-  no damage, and the attacker reels back, open to a counter-blow.
+  no damage, and the attacker reels back, open to a counter-blow. You can strike while holding it up: the shield
+  swings aside for the blow (you are open for that moment) and comes back up after.
 - **Peek**: hold Q or E to lean about a metre round a corner (phone: ◁ ▷), standing or crouched. You can shoot while
   leaning; you never lean into a wall. Partners see your character lean.
 - **Aim down the sights**: hold right click with the crossbow or shotgun (phone: hold AIM). The view zooms in,

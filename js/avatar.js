@@ -492,10 +492,17 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           const wind = st >= 0 && st < 0.3 ? Math.sin(st / 0.3 * Math.PI / 2) : 0;
           const chop = st >= 0.3 && st < 1 ? Math.sin((st - 0.3) / 0.7 * Math.PI) : 0;
           shR.rotation.set(-0.9 - wind * 1.6 + chop * 0.9 + s * 0.08 * w, 0, 0.15 + wind * 0.2); elR.rotation.x = -0.6 + chop * 0.4;
-          const up = target.blk === 1 ? 1 : 0;
+          const up = target.blk === 1 || target.blk === 3 ? 1 : 0;   // 3: held up, but swung aside for a blow
           a.blk = lerp(a.blk || 0, up, Math.min(1, dt * 14));
           // shield arm carried across the body (forearm level, pointing in), so the shield faces forward; up to the face to block
           shL.rotation.set(-0.35 - a.blk * 0.85 - s * 0.06 * w, 1.35 + a.blk * 0.15, -0.3); elL.rotation.x = -1.45 + a.blk * 0.15;
+          // shield swung out to the left for a blow struck from behind it (blk 3), then back up
+          a.aside = lerp(a.aside || 0, target.blk === 3 ? 1 : 0, Math.min(1, dt * 16));
+          if (a.aside > 0.001) {
+            const ad = a.aside;
+            shL.rotation.x = lerp(shL.rotation.x, -0.8, ad); shL.rotation.y = lerp(shL.rotation.y, 0.35, ad); shL.rotation.z = lerp(shL.rotation.z, -1.05, ad);
+            elL.rotation.x = lerp(elL.rotation.x, -1.0, ad);
+          }
         }
       }
       flameAt.computeWorldMatrix(true);
