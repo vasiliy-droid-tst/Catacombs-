@@ -1,4 +1,5 @@
-// Overlay automap: see-through line map drawn over the view, centred on you.
+// Automap: a see-through line map in the top-right corner, centred on you.
+// World +x is east (screen right) and +z is north (screen up), matching what you see in first person.
 // Only cells you have seen are drawn. Pure 2D canvas, no Babylon.
 import { CELL, charAt, isWall, isWalkable, edgeHeight, lineOfSight, cellCenter, DIRS } from './map.js';
 
@@ -28,10 +29,11 @@ export class Automap {
   reset() { this.seen = Array.from({ length: this.level.H }, () => new Array(this.level.W).fill(false)); }
   resize() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
-    this.cv.width = innerWidth * dpr; this.cv.height = innerHeight * dpr;
+    const w = Math.round((this.cv.clientWidth || 0) * dpr), h = Math.round((this.cv.clientHeight || 0) * dpr);
+    if (w && h && (w !== this.cv.width || h !== this.cv.height)) { this.cv.width = w; this.cv.height = h; }
     this.dpr = dpr;
   }
-  toggle(v = !this.on) { this.on = v; this.cv.hidden = !v; }
+  toggle(v = !this.on) { this.on = v; this.cv.hidden = !v; document.body.classList.toggle('mapOn', v); if (v) this.resize(); }
   setRotate(v) { this.rotate = v; localStorage.setItem('cata.mapRotate', v ? '1' : '0'); }
 
   // mark the cells you can see from where you stand
@@ -47,11 +49,13 @@ export class Automap {
   draw(player, yaw, skeletons, torches, partners = []) {
     if (!this.on) return;
     const g = this.g, W = this.cv.width, H = this.cv.height, dpr = this.dpr;
-    const s = Math.max(14, Math.min(28, Math.min(innerWidth, innerHeight) / 16)) * dpr;  // pixels per cell
+    if (!this.cv.width || this.cv.width !== Math.round(this.cv.clientWidth * dpr)) this.resize();
+    const s = Math.max(10, Math.min(24, Math.min(W, H) / dpr / 9)) * dpr;  // pixels per cell
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
     g.translate(W / 2, H / 2);
-    if (this.rotate) g.rotate(Math.PI + yaw);      // your facing points up
+    if (this.rotate) g.rotate(-yaw);       // your facing points up
+    g.scale(1, -1);                        // +z (north) up, so left and right match the 3D view
     g.translate(-player.x / CELL * s, -player.z / CELL * s);
     const L = this.level;
     g.lineCap = 'round';
@@ -100,16 +104,17 @@ export class Automap {
     }
     // partners: arrows in their colour, always shown in co-op
     for (const p of partners) {
-      g.save(); g.translate(p.x / CELL * s, p.z / CELL * s); g.rotate(-p.yaw + Math.PI);
+      g.save(); g.translate(p.x / CELL * s, p.z / CELL * s); g.rotate(-p.yaw);
       g.fillStyle = p.dead ? 'rgba(255,90,70,0.95)' : (p.color || 'rgba(120,190,255,0.95)'); g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1 * dpr;
-      g.beginPath(); g.moveTo(0, -6 * dpr); g.lineTo(4.5 * dpr, 4.5 * dpr); g.lineTo(0, 2 * dpr); g.lineTo(-4.5 * dpr, 4.5 * dpr); g.closePath(); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(0, 6 * dpr); g.lineTo(4.5 * dpr, -4.5 * dpr); g.lineTo(0, -2 * dpr); g.lineTo(-4.5 * dpr, -4.5 * dpr); g.closePath(); g.fill(); g.stroke();
       g.restore();
     }
     // you: an arrow pointing where you look
     const px = player.x / CELL * s, py = player.z / CELL * s;
-    g.save(); g.translate(px, py); g.rotate(-yaw + Math.PI);
+    // arrows are drawn tip towards +z, then turned to your facing (yaw 0 = +z)
+    g.save(); g.translate(px, py); g.rotate(-yaw);
     g.fillStyle = 'rgba(120,255,190,0.95)'; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1 * dpr;
-    g.beginPath(); g.moveTo(0, -7 * dpr); g.lineTo(5 * dpr, 5 * dpr); g.lineTo(0, 2.5 * dpr); g.lineTo(-5 * dpr, 5 * dpr); g.closePath(); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(0, 7 * dpr); g.lineTo(5 * dpr, -5 * dpr); g.lineTo(0, -2.5 * dpr); g.lineTo(-5 * dpr, -5 * dpr); g.closePath(); g.fill(); g.stroke();
     g.restore();
   }
 }

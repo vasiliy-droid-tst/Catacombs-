@@ -79,8 +79,8 @@ when a home router blocks direct connections).
 
 ## Map
 
-A see-through map over the view, centred on you, in the style of classic action-RPG overlay maps.
-It only shows tunnels you have seen. Orange dots are torches, red dots are skeletons you can see right now
+A see-through map in the top-right corner, centred on you. Left and right on the map match left and right
+in the 3D view. It only shows tunnels you have seen. Orange dots are torches, red dots are enemies you can see right now
 (bright red when awake), and dashed blue lines are ledges you can drop from but not climb.
 In the pause menu, **Map turns with you** keeps your facing pointing up.
 
