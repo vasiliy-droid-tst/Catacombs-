@@ -276,9 +276,9 @@ function poseReload() {
   lever.rotation.y = 0.3 - 0.9 * o;
   // tip the gun up and over a little so you look into the open chambers
   // turn the gun side-on and push it out a little, so the dropped barrels and open chambers are in view
-  const ak = player.aimK || 0;                              // aiming: the rib lines up just under the eye
+  const ak = player.aimK || 0;                              // aiming: the rib, hammers and bead sit just under the eye line
   gun.rotation.x += 0.06 * o; gun.rotation.y = -0.03 * (1 - ak) - 0.6 * o; gun.rotation.z = 0.2 * o;
-  gun.position.set(0.075 * (1 - ak) - 0.1 * o, -0.2 + 0.152 * ak - 0.015 * o, 0.47 - 0.06 * ak + 0.12 * o);
+  gun.position.set(0.075 * (1 - ak) - 0.1 * o, -0.2 + 0.13 * ak - 0.015 * o, 0.47 - 0.06 * ak + 0.12 * o);   // everything sits just under the dot
   const n = player.spentN || 0;
   const t = Math.max(0, (e - GR.eject) / 0.28);              // the empties' flight
   for (let i = 0; i < 2; i++) {
