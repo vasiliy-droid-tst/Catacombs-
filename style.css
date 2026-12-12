@@ -114,6 +114,14 @@ body.touch #log { bottom: calc(124px + env(safe-area-inset-bottom)); }
 }
 #err { text-align: left; white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; color: #ffb4a8; background: rgba(120,20,10,0.35); border: 1px solid rgba(255,120,100,0.4); border-radius: 6px; padding: 8px; margin: 10px 0 0; max-height: 140px; overflow: auto; }
 #automap { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: min(300px, 32vw); height: min(240px, 38vh); pointer-events: none; background: rgba(8,6,4,0.32); border: 1px solid var(--rule); border-radius: 8px; }
+#scoreBoard { position: absolute; right: calc(12px + env(safe-area-inset-right)); top: calc(46px + env(safe-area-inset-top)); min-width: 150px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px; font: 13px/1.5 ui-monospace, Menlo, monospace; text-shadow: 0 1px 3px #000; }
+#scoreBoard .sbHead { font-family: var(--display); color: var(--bone-dim); font-size: 12px; letter-spacing: 0.06em; margin-bottom: 2px; }
+#scoreBoard div:not(.sbHead) { display: flex; justify-content: space-between; gap: 14px; font-weight: 600; }
+#scoreBoard .out { opacity: 0.45; text-decoration: line-through; }
+#scoreBoard[hidden] { display: none; }
+body.mapOn #scoreBoard { top: calc(min(240px, 38vh) + 52px + env(safe-area-inset-top)); }
+#modeRow { display: block; margin: 8px 0; color: var(--bone-dim); }
+#modeRow select { margin-left: 6px; font: inherit; background: var(--panel); color: var(--bone); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
 body.mapOn #count { top: calc(min(240px, 38vh) + 18px + env(safe-area-inset-top)); }
 #tMap { position: absolute; left: 50%; transform: translateX(calc(-50% + 56px)); top: calc(8px + env(safe-area-inset-top)); pointer-events: auto; width: 52px; height: 36px; padding: 0; font-size: 12px; letter-spacing: 0.06em; background: var(--panel); }
 #tMap.active { border-color: var(--ember); color: var(--ember); }

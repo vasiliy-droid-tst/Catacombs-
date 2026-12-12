@@ -326,6 +326,24 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   mk(box('astock2', 0.05, 0.5, 0.06), M.wood, slung);
   mk(tube(scene, 'aprod2', curve(V(-0.23, -0.2, 0.0), V(0, -0.25, -0.02), V(0.23, -0.2, 0.0), 8), 0.012, 6), M.iron, slung);
 
+  // hit zones for deathmatch: invisible boxes on the joints (the same zones as the undead), off unless enabled
+  const hitboxes = [];
+  const hb = (zone, parent, size, pos) => {
+    const m = MeshBuilder.CreateBox('ahb' + zone, { width: size[0], height: size[1], depth: size[2] }, scene);
+    m.parent = parent; m.position.copyFrom(pos); m.isVisible = false;
+    m.metadata = { pick: 'player', zone, pid: id };
+    m.setEnabled(false); hitboxes.push(m); return m;
+  };
+  hb('head', head, [0.27, 0.3, 0.3], V(0, 0.1, 0.01));
+  hb('torso', torso, [0.44, 0.64, 0.3], V(0, 0.3, 0));
+  hb('torso', hips, [0.4, 0.26, 0.28], V(0, -0.03, 0));
+  for (const [side, A] of [['L', arms.L], ['R', arms.R]]) {
+    hb('arm' + side, A.sh, [0.14, 0.3, 0.14], V(0, -0.14, 0));
+    hb('arm' + side, A.el, [0.13, 0.32, 0.13], V(0, -0.15, 0));
+    hb('leg' + side, legs[side].hip, [0.16, 0.44, 0.16], V(0, -0.21, 0));
+    hb('leg' + side, legs[side].knee, [0.14, 0.48, 0.15], V(0, -0.22, 0.01));
+  }
+
   const meshes = bake(root, scene);       // merge per joint and material: a detailed body in a few draw calls
   meshes.push(flameAt);
 
@@ -384,6 +402,9 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     id, name, look, root, tag, light, flame, flameAt, meshes, cur: null, phase: 0,
     setName(n) { a.name = n; tag.textContent = n; },
     makeSword() {},   // kept for older callers: the sword is always built now
+    // deathmatch: let shots find this body (never your own, never a dead one)
+    hittable: false,
+    setHittable(on) { if (on === a.hittable) return; a.hittable = on; for (const m of hitboxes) m.setEnabled(on); },
     // only cameras whose layer mask includes this layer see the model (used for your own reflection)
     setLayer(mask) { for (const m of meshes) m.layerMask = mask; flame.ps.layerMask = mask; flame.sp.layerMask = mask; },
     // smooth towards the latest position and pose the body

@@ -50,6 +50,7 @@
     <div class="col"><ul id="mzlist"></ul><label>Vitality</label><div class="bar"><span></span></div></div>
   </div>
   <div id="count"><span id="left">17</span> restless dead</div>
+  <div id="scoreBoard" hidden></div>
   <button id="tPause" class="tbtn" aria-label="Pause">❚❚</button>
   <button id="tMap" class="tbtn" aria-label="Toggle map">MAP</button>
 
@@ -136,6 +137,13 @@
         <div id="roomCode" aria-label="Room code"></div>
         <ul id="roster"></ul>
         <p id="netStatus"></p>
+        <label id="modeRow" hidden>Game
+          <select id="modeSel">
+            <option value="coop">Co-op: together against the dead</option>
+            <option value="respawn">Deathmatch: respawn, first to 10 kills</option>
+            <option value="last">Deathmatch: last one standing</option>
+          </select>
+        </label>
         <button id="startCoop" class="big" hidden>Start together</button>
         <button id="enterBtn" class="big" hidden>Enter the catacombs</button>
         <button id="leaveBtn">Leave</button>

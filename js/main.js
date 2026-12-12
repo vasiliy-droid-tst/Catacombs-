@@ -505,6 +505,8 @@ const selfFill = new PointLight('selfFill', new Vector3(0.4, 0.5, 0), scene);
 selfFill.parent = camera; selfFill.diffuse = new Color3(0.85, 0.7, 0.55); selfFill.specular = new Color3(0.15, 0.12, 0.1);
 selfFill.intensity = 0.7; selfFill.range = 7; selfFill.renderPriority = 2; selfFill.includedOnlyMeshes = [];   // dimmed to 0 in first person, never disabled, so it keeps its place in the light lists
 const worldPick = m => !!m.metadata && m.metadata.pick === 'world' && m.isEnabled();
+// what a shot or a blade can meet: walls, the undead's zones, and (in a deathmatch) other players' zones
+const shotPred = m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone' || m.metadata.pick === 'player') && m.isEnabled();
 // how far the camera can back away from p along d before a wall, floor or ceiling
 function camRoom(p, d, len) {
   const hit = scene.pickWithRay(new Ray(p, d, len + 0.25), worldPick);
@@ -516,6 +518,7 @@ function makeSelf() {
   selfAv?.dispose();
   selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true, look: myLook, ground: groundAt });
   selfAv.setLayer(view3 ? MAIN_LAYER : SELF_LAYER);
+  selfAv.setHittable(false);
   selfFill.includedOnlyMeshes = selfAv.meshes.slice();
   for (const m of selfAv.meshes) m._resyncLightSources?.();     // put it ahead of the wall torches in each list
   sleeveMat.diffuseColor = Color3.FromHexString(COLORS[myId % COLORS.length]).scale(0.3).add(new Color3(0.12, 0.1, 0.08));
@@ -637,6 +640,8 @@ let state = 'menu';
 let player, skeletons, debris, stats, lastTarget = null, showZones = false;
 const MY_ZONES = { head: 40, torso: 100, armL: 40, armR: 40, legL: 40, legR: 40 };   // your parts' shares (see woundMe)
 let woundHp = 100;
+// deathmatch round (null in co-op and solo): { rule: 'respawn' | 'last', score: Map(id → { k, d }) }. See setMode.
+let dm = null;
 // co-op: net is null when playing alone. The host simulates; guests follow the host's snapshots.
 let net = null, myId = 0;
 let myName = localStorage.getItem('cata.name') || '';
@@ -651,7 +656,7 @@ function flowFor(p) {
   if (!flowCache.has(k)) { if (flowCache.size > 12) flowCache.clear(); flowCache.set(k, flowField(level, c, r)); }
   return flowCache.get(k);
 }
-const spawnFor = id => cellCenter(level.start.c + (id % 3), level.start.r);
+const spawnFor = id => dm ? dmSpawns()[(id * 3) % dmSpawns().length] : cellCenter(level.start.c + (id % 3), level.start.r);
 
 function newGame() {
   for (const s of skeletons || []) s.root.dispose();
@@ -678,6 +683,8 @@ function newGame() {
   automap.reset();
   stats = { t: 0, shots: 0, swings: 0, hits: 0, heads: 0, severed: 0, kills: 0, blocks: 0 };
   lastTarget = null;
+  $('won').querySelector('h2').textContent = 'The catacombs are quiet'; $('dead').querySelector('h2').textContent = 'You joined the dead';
+  if (dm) { dm.score.clear(); dm.winner = null; drawScore(); }
   $('target').hidden = true; $('log').innerHTML = '';
   $('tTorch').classList.remove('down');
   updateHUD(); showWeapon();
@@ -708,7 +715,7 @@ function shotFrom(dir, range) {
   const eye = eyePos();
   const skip = Math.max(0, Vector3.Dot(eye.subtract(cam), dir));
   const o = cam.add(dir.scale(skip));
-  const hit = scene.pickWithRay(new Ray(o, dir, range), m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled());
+  const hit = scene.pickWithRay(new Ray(o, dir, range), shotPred);
   const tgt = hit?.hit ? hit.pickedPoint : o.add(dir.scale(range));
   const d = tgt.subtract(eye);
   return { origin: eye, dir: d.lengthSquared() > 1e-4 ? d.normalize() : dir };
@@ -720,14 +727,14 @@ function fire() {
   sound.twang();
   const { origin, dir } = shotFrom(aimDir(), BOLT.range);
   const ray = new Ray(origin, dir, BOLT.range);
-  const pick = scene.pickWithRay(ray, m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled());
+  const pick = scene.pickWithRay(ray, shotPred);
   // the noise wakes anything nearby
   if (isHost()) wakeNear(player.x, player.z);
   if (net) net.send({ t: 'fire', id: myId, x: player.x, z: player.z });
   // a fire bolt is seen to fly: what it hits is decided now, but it lands when it gets there
   if (player.boltKind === 'fire') {
     const to = pick?.hit ? pick.pickedPoint : origin.add(dir.scale(BOLT.range));
-    const end = !pick?.hit ? 'none' : pick.pickedMesh.metadata.pick === 'zone' ? 'flesh' : 'wall';
+    const end = !pick?.hit ? 'none' : pick.pickedMesh.metadata.pick !== 'world' ? 'flesh' : 'wall';
     const from = boltStart(origin, dir);
     launchFire(from, to, end, () => boltLands(pick, dir), end === 'flesh' ? pick.pickedMesh : null);
     if (net) net.send({ t: 'fbolt', o: [from.x, from.y, from.z], p: [to.x, to.y, to.z], end });
@@ -738,6 +745,7 @@ function fire() {
 function boltLands(pick, dir) {
   if (!pick?.hit) return;
   const pt = pick.pickedPoint;
+  if (pick.pickedMesh.metadata.pick === 'player') { const { pid, zone } = pick.pickedMesh.metadata; pvpHit(pid, 'bow', [[zone, BOLT.dmg]], dir, pt); return; }
   if (pick.pickedMesh.metadata.pick === 'zone' && pick.pickedMesh.metadata.sk.body.dead) return;   // it died while the bolt flew
   if (pick.pickedMesh.metadata.pick === 'zone') {
     const { zone, sk } = pick.pickedMesh.metadata;
@@ -763,8 +771,8 @@ function fireGun() {
   flashT = 0.06; flash.isVisible = true; flashLight.setEnabled(true);
   const cdir = aimDir();
   const { origin, dir: fwd } = shotFrom(cdir, GUN.range);
-  const pred = m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled();
-  const hits = [];
+  const pred = shotPred;
+  const hits = [], pvp = new Map();
   let chipped = 0;
   for (let i = 0; i < GUN.pellets; i++) {
     const a = Math.random() * Math.PI * 2, r = GUN.spread * (player.aiming ? AIM.spread : 1) * Math.sqrt(Math.random());
@@ -772,7 +780,11 @@ function fireGun() {
     const pick = scene.pickWithRay(new Ray(origin, d, GUN.range), pred);
     if (!pick?.hit) continue;
     const pt = pick.pickedPoint;
-    if (pick.pickedMesh.metadata.pick === 'zone') {
+    const fallOf = () => pick.distance <= GUN.full ? 1 : Math.max(0.3, 1 - (pick.distance - GUN.full) / GUN.fade);
+    if (pick.pickedMesh.metadata.pick === 'player') {
+      const { pid, zone } = pick.pickedMesh.metadata, t = pvp.get(pid) || { list: [], pt, d };
+      t.list.push([zone, Math.round(GUN.dmg * fallOf() * 10) / 10]); pvp.set(pid, t);
+    } else if (pick.pickedMesh.metadata.pick === 'zone') {
       const { zone, sk } = pick.pickedMesh.metadata;
       const fall = pick.distance <= GUN.full ? 1 : Math.max(0.3, 1 - (pick.distance - GUN.full) / GUN.fade);
       hits.push({ sk, zone, d, pt, dmg: Math.round(GUN.dmg * fall * 10) / 10 });
@@ -781,6 +793,7 @@ function fireGun() {
   if (chipped) sound.stoneHit(origin.add(fwd.scale(4)));
   if (isHost()) wakeNear(player.x, player.z, 6);
   if (net) net.send({ t: 'fire', w: 'gun', id: myId, x: player.x, z: player.z });
+  for (const [pid, t] of pvp) pvpHit(pid, 'gun', t.list, t.d, t.pt);
   if (!hits.length) return;
   if (isGuest()) {
     for (const h of hits) { fleshFx(h.sk, h.pt, 8); flinch(h.sk, h.zone, h.d); }
@@ -841,7 +854,7 @@ function swordBlow() {
   const origin = view3 ? eyePos() : camera.globalPosition.clone();
   const look = (x, y, z) => view3 ? new Vector3(x * Math.cos(player.face) + z * Math.sin(player.face), y, z * Math.cos(player.face) - x * Math.sin(player.face)).normalize() : camera.getDirection(new Vector3(x, y, z)).normalize();
   const fwd = look(0, 0, 1);
-  const pred = m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled();
+  const pred = shotPred;
   let wallHit = null;
   const stab = player.swingKind === 'stab', SW = swingOf(player.swingKind);
   // a slash: straight ahead first, then a little either side, then low (for crawlers); a stab: only along the point
@@ -851,6 +864,12 @@ function swordBlow() {
     const pick = scene.pickWithRay(new Ray(origin, d, SW.reach), pred);
     if (!pick?.hit) continue;
     const pt = pick.pickedPoint;
+    if (pick.pickedMesh.metadata.pick === 'player') {
+      const { pid, zone } = pick.pickedMesh.metadata;
+      pvpHit(pid, stab ? 'stab' : 'sword', [[zone, SW.dmg]], fwd, pt);
+      player.shake = Math.max(player.shake, 0.08);
+      return;
+    }
     if (pick.pickedMesh.metadata.pick === 'zone') {
       const { zone, sk } = pick.pickedMesh.metadata;
       if (isGuest()) {
@@ -1111,9 +1130,9 @@ function woundZone(from, blocked) {
   for (const [k, v] of Object.entries(w)) { r -= v; if (r <= 0) return k; }
   return 'torso';
 }
-function woundMe(dmg, from, blocked) {
-  if (!dmg || !player.wounds) return;
-  const z = woundZone(from, blocked);
+function woundMe(dmg, from, blocked) { woundAt(woundZone(from, blocked), dmg); }
+function woundAt(z, dmg) {
+  if (!dmg || !player.wounds || !(z in player.wounds)) return;
   player.wounds[z] += dmg;
   woundHp = player.hp;
   drawMe(z);
@@ -1139,6 +1158,7 @@ function drawMe(flashZone) {
   $('mzlist').innerHTML = list.join('');
 }
 function hurtMe(from, down) {
+  if (down && from?.label) player.killedBy = `a ${from.label.toLowerCase()}`;
   player.shake = 0.35;
   sound.hurt(); if (from) hitSound(from, from, false);
   const v = $('vignette'); v.classList.remove('hurt'); void v.offsetWidth; v.classList.add('hurt');
@@ -1147,12 +1167,20 @@ function hurtMe(from, down) {
 }
 function goDown() {
   if (!net) { die(); return; }
+  if (dm) {
+    sound.death();
+    const by = player.killedBy ? ` by ${player.killedBy}` : '';
+    $('downMsg').textContent = dm.rule === 'respawn' ? `You were killed${by}. Back in a moment…` : `You are out${by}. Watch the others fight it out.`;
+    $('downMsg').hidden = false;
+    return;
+  }
   sound.death();
   $('downMsg').hidden = false;
 }
 // host / solo: everyone down = lost; every skeleton gone = won
 function checkOutcome() {
   if (!isHost() || state === 'menu' || stats.over) return;
+  if (dm) { dmOutcome(); return; }
   const ps = allPlayers();
   if (ps.every(p => p.dead)) { stats.over = true; if (net) { net.send({ t: 'over', win: false }); die(); } }
   else if (skeletons.length && skeletons.every(s => s.body.dead)) { stats.over = true; if (net) net.send({ t: 'over', win: true }); win(); }
@@ -1232,7 +1260,7 @@ function summary() {
   const tries = stats.shots + stats.swings;
   const acc = tries ? Math.round(stats.hits / tries * 100) : 0;
   const m = Math.floor(stats.t / 60), s = Math.floor(stats.t % 60).toString().padStart(2, '0');
-  return `Time ${m}:${s}<br>Laid to rest ${stats.kills} of ${skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
+  return dmSummary() + `Time ${m}:${s}<br>Laid to rest ${stats.kills} of ${skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
 }
 
 input.onLockChange = locked => { if (!locked && state === 'playing' && !TOUCH) pause(); };
@@ -1271,15 +1299,18 @@ function cycleBolt() {
   showWeapon();
   logLine(player.boltKind === 'fire' ? 'Fire bolts' : 'Plain bolts');
 }
-$('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; newGame(); begin(); };
+$('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; setMode('coop'); newGame(); begin(); };
+$('modeSel').value = localStorage.getItem('cata.mode') || 'coop';
+$('modeSel').onchange = e => localStorage.setItem('cata.mode', e.target.value);
 $('resume').onclick = resume;
 $('restart1').onclick = () => { if (isGuest()) return; startRound(); };
 $('retry').onclick = () => startRound();
 $('again').onclick = () => startRound();
 // solo or host: start a fresh round (and bring guests along)
 function startRound() {
+  setMode(net ? $('modeSel').value : 'coop');
   newGame();
-  if (net) net.send({ t: 'start' });
+  if (net) net.send({ t: 'start', mode: dm ? dm.rule : 'coop' });
   begin();
 }
 $('tPause').onclick = () => pause();
@@ -1403,7 +1434,7 @@ function tick(dt) {
     else updateSkeleton(sk, dt, w);
     if (Math.floor(sk.phase / Math.PI) !== before && !sk.body.dead) { if (sk.kind === 'brute') sound.stomp(sk); else sound.shuffle(sk); }
   }
-  if (isHost()) { reviveTick(dt); flushEvents(); }
+  if (isHost()) { reviveTick(dt); dmTick(dt); flushEvents(); }
   debris.update(dt);
   fireTick(dt);
   automap.reveal(player.x, player.z);
@@ -1413,7 +1444,7 @@ function tick(dt) {
 // co-op revive: stand next to a downed partner for a moment
 const REVIVE = { dist: 1.7, time: 2.5, hp: 50 };
 function reviveTick(dt) {
-  if (!net) return;
+  if (!net || dm) return;
   const ps = allPlayers();
   for (const p of ps) {
     if (!p.dead) continue;
@@ -1515,6 +1546,7 @@ function render(dt, cmd) {
   for (const t of built.torches) t.light.intensity = t.moon ? t.base : t.base * fl(t.seed);
   for (const rp of remotes.values()) if (rp.avatar) {
     rp.avatar.root.scaling.setAll(BODY);
+    rp.avatar.setHittable(!!dm && !rp.dead);
     rp.avatar.update(rp, dt, time);
     // name tag above their head
     const pos = Vector3.Project(new Vector3(rp.avatar.cur.x, rp.avatar.cur.h + 2.0, rp.avatar.cur.z), Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
@@ -1546,7 +1578,7 @@ function render(dt, cmd) {
   for (const rp of remotes.values()) if (rp.dead && !player.dead && Math.hypot(rp.x - player.x, rp.z - player.z) < REVIVE.dist) rev = rp;
   $('revive').hidden = !rev;
   if (rev) $('revive').textContent = `Reviving ${rev.name}… ${Math.min(100, Math.round((rev.revive || 0) / REVIVE.time * 100))}%`;
-  if (player.dead && net) $('downMsg').textContent = player.revive > 0 ? `Being revived… ${Math.min(100, Math.round(player.revive / REVIVE.time * 100))}%` : 'You are down. Your partner can revive you by standing next to you.';
+  if (player.dead && net && !dm) $('downMsg').textContent = player.revive > 0 ? `Being revived… ${Math.min(100, Math.round(player.revive / REVIVE.time * 100))}%` : 'You are down. Your partner can revive you by standing next to you.';
   automap.draw(player, input.yaw, skeletons, built.torches, [...remotes.values()]);
   sound.setListener(player.x, player.z, input.yaw);
   // the open night beyond the ledge (only drawn when you are near it) and the water's slow ripples
@@ -1607,6 +1639,164 @@ scene.executeWhenReady(() => {
   for (const id of ['hostBtn', 'joinBtn']) $(id).disabled = false;
 });
 
+// ------------------------------------------------------------------ deathmatch
+// Players can hurt each other (the undead are still about). The shooter finds the zone it hit on a partner's body
+// and asks the host; the host checks the shield, takes the damage off and tells everyone. Two rules, chosen by the
+// host in the lobby: 'respawn' (back after a few seconds, first to DM.toWin kills wins) and 'last' (no coming back,
+// the last one alive wins). There is no reviving in a deathmatch.
+const DM = { respawn: 3, toWin: 10 };
+function setMode(mode) {
+  dm = net && (mode === 'respawn' || mode === 'last') ? { rule: mode, score: new Map() } : null;
+  document.body.classList.toggle('dm', !!dm);
+  $('scoreBoard').hidden = !dm;
+  drawScore();
+}
+// spawn points spread over the upper floors, away from the undead's resting places: each next one as far as can be
+// from those already picked
+let dmSpawnList = null;
+function dmSpawns() {
+  if (dmSpawnList) return dmSpawnList;
+  const cells = [];
+  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+    const ch = charAt(level, c, r);
+    if ((ch === '.' || ch === 'P') && !level.skeletons.some(k => Math.abs(k.c - c) + Math.abs(k.r - r) < 3)) cells.push({ c, r });
+  }
+  const pick = [cells.find(q => q.c === level.start.c && q.r === level.start.r) || cells[0]];
+  while (pick.length < 8 && pick.length < cells.length) {
+    let best = null, bd = -1;
+    for (const q of cells) { const d = Math.min(...pick.map(p => Math.hypot(p.c - q.c, p.r - q.r))); if (d > bd) { bd = d; best = q; } }
+    pick.push(best);
+  }
+  return (dmSpawnList = pick.map(q => cellCenter(q.c, q.r)));
+}
+// a respawn: the spawn point farthest from everyone still standing
+function dmRespawnPoint(p) {
+  const others = allPlayers().filter(q => q !== p && !q.dead);
+  let best = dmSpawns()[0], bd = -1;
+  for (const sp of dmSpawns()) { const d = others.length ? Math.min(...others.map(q => Math.hypot(q.x - sp.x, q.z - sp.z))) : Math.random(); if (d > bd) { bd = d; best = sp; } }
+  return best;
+}
+const score = id => { if (!dm.score.has(id)) dm.score.set(id, { k: 0, d: 0 }); return dm.score.get(id); };
+const scoreList = () => dm ? [...dm.score].map(([id, v]) => [id, v.k, v.d]) : [];
+function setScore(list) {
+  if (!dm || !Array.isArray(list)) return;
+  for (const [id, k, d] of list) dm.score.set(id, { k, d });
+  drawScore();
+}
+function drawScore() {
+  if (!dm) { $('scoreBoard').innerHTML = ''; return; }
+  const ps = allPlayers().map(p => ({ id: p.id, name: nameOf(p.id), dead: p.dead, ...(dm.score.get(p.id) || { k: 0, d: 0 }) }));
+  ps.sort((a, b) => b.k - a.k || a.d - b.d);
+  const head = dm.rule === 'respawn' ? `First to ${DM.toWin}` : 'Last one standing';
+  $('scoreBoard').innerHTML = `<div class="sbHead">${head}</div>` + ps.map(p => `<div class="${p.dead ? 'out' : ''}" style="color:${COLORS[p.id % COLORS.length]}"><span>${escapeHtml(p.name)}${p.id === myId ? ' (you)' : ''}</span><b>${p.k}</b></div>`).join('');
+}
+// you hit a partner: show it at once, then let the host decide
+function pvpHit(pid, w, list, dir, pt) {
+  if (!dm || !list.length) return;
+  bloodChips(pt, 14); sound.fleshHit(pt, list.some(([z]) => z === 'head'));
+  if (isHost()) authPvp(myId, pid, w, list, dir);
+  else net.send({ t: 'phit', pid, w, list, dir: [dir.x, dir.y, dir.z] });
+}
+// host: the damage (zones as for the undead), the shield, a kill
+function authPvp(by, pid, w, list, dir) {
+  if (!dm || stats.over || by === pid) return;
+  const p = pid === myId ? player : remotes.get(pid), att = by === myId ? player : remotes.get(by);
+  if (!p || p.dead || !att) return;
+  const cap = { bow: BOLT.dmg, sword: SWORD.dmg, stab: STAB.dmg, gun: GUN.dmg }[w] ?? BOLT.dmg;
+  let dmg = 0, zone = 'torso', top = -1;
+  const per = {};
+  for (const [z, d] of list.slice(0, GUN.pellets)) {
+    if (!ZONES[z]) continue;
+    const x = Math.min(cap, Math.max(0, +d || 0)) * ZONES[z].mult;
+    dmg += x; per[z] = (per[z] || 0) + x;
+    if (per[z] > top) { top = per[z]; zone = z; }
+  }
+  const blk = shieldBlocks(p, att);
+  if (blk) dmg = blk.perfect ? 0 : dmg * SHIELD.chip;
+  dmg = Math.round(dmg);
+  p.hp -= dmg;
+  const down = p.hp <= 0;
+  if (down) { p.hp = 0; p.dead = true; p.revive = 0; score(by).k++; }
+  const e = { k: 'phurt', id: pid, by, w, zone, dmg, down, blk: blk ? (blk.perfect ? 2 : 1) : 0, score: down ? scoreList() : undefined };
+  if (net) net.send({ t: 'ev', list: [e] });
+  onPvp(e);
+  checkOutcome();
+}
+// everyone: what a partner's blow did
+function onPvp(e) {
+  if (!dm) return;
+  if (e.score) setScore(e.score);
+  const victim = e.id === myId, mine = e.by === myId;
+  if (victim) {
+    if (isGuest()) { player.hp = Math.max(0, player.hp - e.dmg); if (e.down) player.dead = true; }
+    if (e.down) player.killedBy = nameOf(e.by);
+    if (e.blk) { woundAt('armL', e.dmg); blockedMe(e.blk === 2, e.dmg); }
+    else { woundAt(e.zone, e.dmg); hurtMe(null, e.down); }
+  } else if (e.blk) sound.block(e.blk === 2);
+  if (mine && !victim) {
+    stats.hits++;
+    const what = e.blk === 2 ? 'perfect block' : e.blk ? `blocked −${e.dmg}` : `${ZONES[e.zone]?.label || ''} −${e.dmg}`;
+    $('popup').innerHTML = `<span class="${e.down ? 'kill' : e.zone === 'head' ? 'crit' : ''}">${escapeHtml(nameOf(e.id))} · ${what}${e.down ? ' · killed' : ''}</span>`;
+    $('popup').classList.add('on'); popupT = 0.05;
+    const hm = $('hitmark'); hm.classList.add('on'); hm.classList.toggle('kill', e.down); hitT = 0.08;
+  }
+  if (e.down) logLine(`${nameOf(e.by)} killed ${nameOf(e.id)}`, true);
+  drawScore();
+}
+// everyone: someone is back in the fight somewhere else
+function onRespawn(e) {
+  const p = e.id === myId ? player : remotes.get(e.id);
+  if (!p) return;
+  p.x = e.x; p.z = e.z; p.h = heightAt(level, e.x, e.z); p.dead = false; p.hp = P.hp; p.revive = 0;
+  if (p === player) {
+    player.vx = player.vy = player.vz = 0; player.killedBy = null; player.swing = 0; player.blocking = false;
+    for (const z in player.wounds) player.wounds[z] = 0;
+    woundHp = P.hp; drawMe();
+    $('downMsg').hidden = true; sound.rattle(null); logLine('Back in the fight!'); updateHUD();
+  } else if (p.avatar) p.avatar.cur = null;
+  drawScore();
+}
+// host, each tick: count the fallen (to anything), bring them back after a while (respawn rule)
+function dmTick(dt) {
+  if (!dm || !net) return;
+  let changed = false;
+  for (const p of allPlayers()) {
+    if (p.dead && !p.dmDown) { p.dmDown = true; p.respawnT = 0; score(p.id).d++; changed = true; }
+    if (!p.dead) { p.dmDown = false; continue; }
+    if (dm.rule !== 'respawn' || stats.over) continue;
+    p.respawnT += dt;
+    if (p.respawnT >= DM.respawn) {
+      const sp = dmRespawnPoint(p), e = { k: 'respawn', id: p.id, x: sp.x, z: sp.z };
+      net.send({ t: 'ev', list: [e] }); onRespawn(e);
+    }
+  }
+  if (changed) { net.send({ t: 'ev', list: [{ k: 'score', score: scoreList() }] }); drawScore(); checkOutcome(); }
+}
+// host: has someone won?
+function dmOutcome() {
+  const ps = allPlayers();
+  let winner = null;
+  if (dm.rule === 'respawn') { for (const p of ps) if (score(p.id).k >= DM.toWin) winner = p.id; }
+  else if (ps.length > 1) { const alive = ps.filter(p => !p.dead); if (alive.length <= 1) winner = alive.length ? alive[0].id : -1; }
+  if (winner === null) return;
+  stats.over = true;
+  net.send({ t: 'over', dm: true, winner, score: scoreList() });
+  dmOver(winner, scoreList());
+}
+function dmOver(winner, list) {
+  setScore(list);
+  dm.winner = winner;
+  $('won').querySelector('h2').textContent = 'You win the deathmatch!';
+  $('dead').querySelector('h2').textContent = winner === -1 ? 'Nobody is left standing' : `${nameOf(winner)} wins the deathmatch`;
+  if (winner === myId) win(); else die();
+}
+function dmSummary() {
+  if (!dm) return '';
+  const ps = allPlayers().map(p => ({ id: p.id, name: nameOf(p.id), ...(dm.score.get(p.id) || { k: 0, d: 0 }) })).sort((a, b) => b.k - a.k || a.d - b.d);
+  const w = dm.winner == null ? '' : dm.winner === -1 ? 'Nobody is left standing.<br>' : (dm.winner === myId ? 'You win the deathmatch!<br>' : `${escapeHtml(nameOf(dm.winner))} wins the deathmatch!<br>`);
+  return w + ps.map(p => `<span style="color:${COLORS[p.id % COLORS.length]}">${escapeHtml(p.name)}</span> · ${p.k} kill${p.k === 1 ? '' : 's'} · ${p.d} death${p.d === 1 ? '' : 's'}`).join('<br>') + '<br><br>';
+}
+
 // ------------------------------------------------------------------ co-op lobby and messages
 function makeRemote(id, name, look = 'm') {
   const sp = spawnFor(id);
@@ -1652,12 +1842,13 @@ async function hostGame() {
   clearRemotes();
   net = new Net(); myId = 0;
   net.onStatus = lobbyStatus;
-  showLobby(true); $('roomCode').textContent = '····'; $('startCoop').hidden = true; $('enterBtn').hidden = true;
+  setMode('coop');
+  showLobby(true); $('roomCode').textContent = '····'; $('startCoop').hidden = true; $('enterBtn').hidden = true; $('modeRow').hidden = true;
   try {
     const code = await net.host(myName);
     $('roomCode').textContent = code;
     lobbyStatus('Tell your partner this code. Start when everyone is in.');
-    $('startCoop').hidden = false;
+    $('startCoop').hidden = false; $('modeRow').hidden = false;
     renderRoster();
   } catch (e) { lobbyStatus('Could not open a room: ' + (e.type || e.message) + '. Check the internet connection and try again.'); }
   net.onJoin = (id, name, look) => {
@@ -1667,7 +1858,7 @@ async function hostGame() {
     renderRoster();
     logLine(`${name} joined`, true);
     // joining a game already under way: bring them straight in
-    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true });
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: dm ? dm.rule : 'coop', score: dm ? scoreList() : null });
     sound.rattle(null);
     return rp;
   };
@@ -1694,6 +1885,7 @@ function onHostMessage(m, from) {
   else if (m.t === 'blast' && Array.isArray(m.list)) {
     blastHits(from, m.list.slice(0, GUN.pellets).map(h => ({ sk: skeletons.find(k => k.id === h.sk), zone: h.zone, dmg: h.dmg, d: new Vector3(...h.dir), pt: new Vector3(...h.pt) })));
   }
+  else if (m.t === 'phit' && Array.isArray(m.list) && Array.isArray(m.dir)) authPvp(from, m.pid, m.w, m.list, new Vector3(...m.dir));
   else if (m.t === 'hit') {
     const sk = skeletons.find(k => k.id === m.sk);
     authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt), DMG[m.w] || BOLT.dmg);
@@ -1719,7 +1911,8 @@ async function joinGame() {
     setState('menu');
     __showErr?.('Lost the connection to the host.');
   };
-  showLobby(true); $('roomCode').textContent = code; $('startCoop').hidden = true; $('enterBtn').hidden = true;
+  setMode('coop');
+  showLobby(true); $('roomCode').textContent = code; $('startCoop').hidden = true; $('enterBtn').hidden = true; $('modeRow').hidden = true;
   try {
     await net.join(code, myName, myLook);
     lobbyStatus('Connected. Waiting for the host to start…');
@@ -1743,11 +1936,13 @@ function onGuestMessage(m) {
   if (m.t === 'welcome') { myId = m.id; setRoster(m.roster); }
   else if (m.t === 'roster') setRoster(m.roster);
   else if (m.t === 'start') {
+    setMode(m.mode);
     newGame();
+    if (m.score) setScore(m.score);
     if (state === 'menu' || state === 'dead' || state === 'won') {
       setState('menu');
       showLobby(true); $('enterBtn').hidden = false;
-      lobbyStatus(m.late ? 'The game is already on. Jump in!' : 'The host started. Jump in!');
+      lobbyStatus((m.late ? 'The game is already on. Jump in!' : 'The host started. Jump in!') + (dm ? (dm.rule === 'respawn' ? ` Deathmatch: first to ${DM.toWin} kills.` : ' Deathmatch: last one standing.') : ''));
     } else begin();
   }
   else if (m.t === 's') {
@@ -1777,7 +1972,10 @@ function onGuestMessage(m) {
       } else if (e.k === 'block') {
         if (e.id === myId) { player.hp = Math.max(1, player.hp - e.dmg); woundMe(e.dmg, sk, true); blockedMe(e.perfect, e.dmg); }
         else sound.block(e.perfect);
-      } else if (e.k === 'revived') { if (e.id === myId) revivedMe(); else logLine(`${nameOf(e.id)} is back on their feet`, true); }
+      } else if (e.k === 'phurt') onPvp(e);
+      else if (e.k === 'respawn') onRespawn(e);
+      else if (e.k === 'score') setScore(e.score);
+      else if (e.k === 'revived') { if (e.id === myId) revivedMe(); else logLine(`${nameOf(e.id)} is back on their feet`, true); }
       else if (sk) playSkEvent(e.k, sk);
     }
   }
@@ -1793,7 +1991,7 @@ function onGuestMessage(m) {
   else if (m.t === 'swing' && m.id !== myId) { const rp = remotes.get(m.id); if (rp) { rp.swingT = time; rp.swingKind = m.k ? 'stab' : 'slash'; sound.swing(); } }
   else if (m.t === 'bolt') stickBolt(new Vector3(...m.p), new Vector3(...m.d));
   else if (m.t === 'fbolt') launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end);
-  else if (m.t === 'over') { stats.over = true; if (m.win) win(); else die(); }
+  else if (m.t === 'over') { stats.over = true; if (m.dm) dmOver(m.winner, m.score); else if (m.win) win(); else die(); }
 }
 
 $('nameIn').value = myName;

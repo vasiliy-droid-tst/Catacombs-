@@ -125,11 +125,26 @@ switches either way by hand.
 
 Works over the internet or on the same Wi-Fi. Phones and PCs can play together.
 
-- The dead are shared; each player has their own health. No friendly fire.
+- The dead are shared; each player has their own health. No friendly fire in co-op (see Deathmatch).
 - If you go down, a partner standing next to you for 2.5 seconds revives you at half health.
   You lose only when everyone is down.
 - Partners appear as hooded figures carrying a torch (it really lights the tunnels), with a name tag and an arrow on the map.
 - The host's game runs the skeletons and damage, so the host should keep the game open in front.
+
+## Deathmatch
+
+Before tapping **Start together**, the host picks the game in the lobby:
+
+- **Co-op**: together against the dead (as above).
+- **Deathmatch: respawn, first to 10 kills**: players can hurt each other. When you die you come back after
+  3 seconds at the spawn point farthest from everyone else, healed. First to 10 kills wins.
+- **Deathmatch: last one standing**: no coming back. When you die you watch; the last player alive wins.
+
+The undead are still in the dungeon in both, and they kill players too (no kill credit for them). Every weapon
+works on players with the same hit zones as on the undead (head ×2.5, limbs ×0.6). A raised shield facing the
+blow takes it like an undead's: a fifth gets through, none on a perfect block. There is no reviving in a
+deathmatch. A scoreboard in the top-right shows the kills (crossed out: dead right now), the log says who killed
+whom, and the end screen shows everyone's kills and deaths. Your wounds figure shows exactly where you were hit.
   In co-op, pausing does not stop the game.
 
 Connections use WebRTC through [PeerJS](https://peerjs.com/) (MIT): its free public server only
