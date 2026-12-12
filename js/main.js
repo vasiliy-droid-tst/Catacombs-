@@ -26,10 +26,13 @@ const SWORD = { dmg: 34, time: 0.5, hitAt: 0.4, reach: 2.4 };
 // shield: blocks blows from the front; raise it just before a blow lands to knock the attacker off balance
 const SHIELD = { arc: 1.25, chip: 0.2, perfect: 0.3, slow: 0.55 };
 // shotgun: a spread of pellets, each hitting its own zone; full damage up close, fading with distance
-const GUN = { pellets: 8, dmg: 11, spread: 0.065, range: 24, full: 6, fade: 14, reload: 1.1 };
+// two barrels, one shell each: fire both, then break it open and reload (R, or on its own when both are spent)
+const GUN = { pellets: 8, dmg: 11, spread: 0.065, range: 24, full: 6, fade: 14, shells: 2, between: 0.3, reload: 1.5 };
+// the reload, in seconds from its start: break open, throw out the empties, bring two shells in, push them home, snap shut
+const GR = { open: 0.25, eject: 0.3, reach: [0.45, 0.75], seat: [0.75, 1.02], away: [1.02, 1.2], close: [1.2, 1.32] };
 const DMG = { bow: BOLT.dmg, sword: SWORD.dmg, gun: GUN.dmg };
 const WEAPONS = ['bow', 'sword', 'gun'];
-const RELOAD = { bow: BOLT.reload, gun: GUN.reload };
+const RELOAD = { bow: BOLT.reload };
 const LEAN = { dist: 1.0, roll: 0.2 };
 // crouching: lower eye, slower, and blows land less squarely
 const CROUCH = { eye: 1.02, speed: 0.5, dmg: 0.6 };
@@ -189,39 +192,116 @@ fpArm(shield, new Vector3(0.02, -0.02, -0.07), new Vector3(-0.25, -0.35, -0.9), 
 fpArm(bow, new Vector3(0, -0.1, -0.14), new Vector3(0.2, -0.45, -0.85));                                // crossbow grip
 fpArm(torchHand, new Vector3(0, -0.02, 0), new Vector3(-0.2, -0.55, -0.8), { fist: [0.09, 0.11, 0.09] }); // torch hand
 
-// double-barrelled shotgun in the right hand; the left hand joins it on the fore-end once the torch is put away
+// double-barrelled shotgun in the right hand; the left hand joins it on the fore-end once the torch is put away.
+// The barrels hang on a hinge at the front of the action, so the gun can break open to reload.
 const gun = new TransformNode('shotgun', scene); gun.parent = held; gun.position.set(0.075, -0.2, 0.47); gun.rotation.y = -0.03; gun.scaling.setAll(0.8);
+const gunBarrels = new TransformNode('shotgunBarrels', scene); gunBarrels.parent = gun; gunBarrels.position.set(0, 0.004, 0);
 const boreMat = new StandardMaterial('gunBore', scene); boreMat.diffuseColor = new Color3(0.02, 0.02, 0.02); boreMat.specularColor = Color3.Black();
 const brass = new StandardMaterial('gunBrass', scene); brass.diffuseColor = new Color3(0.62, 0.48, 0.22); brass.specularColor = new Color3(0.8, 0.65, 0.35); brass.emissiveColor = new Color3(0.12, 0.09, 0.04);
-const gcyl = (n, h, d, mat, x, y, z, t = 12) => { const m = heldMesh(MeshBuilder.CreateCylinder(n, { height: h, diameter: d, tessellation: t }, scene), mat, gun); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); return m; };
-const gbox = (n, w, h, d, mat, x, y, z, rx = 0) => { const m = heldMesh(MeshBuilder.CreateBox(n, { width: w, height: h, depth: d }, scene), mat, gun); m.position.set(x, y, z); m.rotation.x = rx; return m; };
+const blued = new StandardMaterial('gunBlued', scene); blued.diffuseColor = new Color3(0.2, 0.22, 0.26); blued.specularColor = new Color3(0.7, 0.72, 0.8); blued.specularPower = 48;
+const walnut = new StandardMaterial('gunWalnut', scene); walnut.diffuseColor = new Color3(0.42, 0.22, 0.1); walnut.specularColor = new Color3(0.3, 0.2, 0.12); walnut.specularPower = 24;
+const hullMat = new StandardMaterial('shellHull', scene); hullMat.diffuseColor = new Color3(0.6, 0.09, 0.07); hullMat.specularColor = new Color3(0.25, 0.1, 0.1);
+// parts along z (cylinders are turned so their top points down the barrel)
+const gcyl = (n, h, d, mat, x, y, z, { t = 12, top = d, par = gun } = {}) => {
+  const m = heldMesh(MeshBuilder.CreateCylinder(n, { height: h, diameterTop: top, diameterBottom: d, tessellation: t }, scene), mat, par);
+  m.rotation.x = Math.PI / 2; m.position.set(x, y, z); return m;
+};
+const gbox = (n, w, h, d, mat, x, y, z, rx = 0, par = gun) => { const m = heldMesh(MeshBuilder.CreateBox(n, { width: w, height: h, depth: d }, scene), mat, par); m.position.set(x, y, z); m.rotation.x = rx; return m; };
+const gball = (n, d, mat, x, y, z, par = gun) => { const m = heldMesh(MeshBuilder.CreateSphere(n, { diameter: d, segments: 8 }, scene), mat, par); m.position.set(x, y, z); return m; };
+// barrels: tapered tubes with a solid rib between them, brass beads, a choke ring and a sling swivel
 for (const sx of [-1, 1]) {
-  gcyl('gbarrel', 0.62, 0.03, steel, sx * 0.016, 0.035, 0.25);
-  gcyl('gmuzzle', 0.025, 0.035, iron, sx * 0.016, 0.035, 0.55);
-  gcyl('gbore', 0.006, 0.021, boreMat, sx * 0.016, 0.035, 0.561, 8);
-  gbox('ghammer', 0.012, 0.035, 0.02, iron, sx * 0.02, 0.07, -0.115, -0.5);
-  gbox('gplate', 0.004, 0.06, 0.11, brass, sx * 0.038, 0.018, -0.06);          // engraved side plates
+  gcyl('gbarrel', 0.62, 0.034, blued, sx * 0.0165, 0.032, 0.31, { top: 0.029, par: gunBarrels, t: 14 });
+  gcyl('gmuzzle', 0.018, 0.032, steel, sx * 0.0165, 0.032, 0.612, { par: gunBarrels, t: 14 });
+  gcyl('gbore', 0.006, 0.02, boreMat, sx * 0.0165, 0.032, 0.622, { t: 10, par: gunBarrels });
+  gcyl('gchamber', 0.004, 0.024, boreMat, sx * 0.0165, 0.032, -0.001, { t: 10, par: gunBarrels });   // seen when broken open
 }
-gbox('grib', 0.012, 0.008, 0.6, iron, 0, 0.054, 0.25);
-heldMesh(MeshBuilder.CreateSphere('gbead', { diameter: 0.012, segments: 6 }, scene), brass, gun).position.set(0, 0.062, 0.535);
-gbox('glug', 0.03, 0.02, 0.1, iron, 0, 0.012, 0.03);
-const fore = gcyl('gfore', 0.22, 0.07, wood, 0, 0.004, 0.15); fore.scaling.set(0.95, 1, 0.62);   // rounded beavertail fore-end
-gbox('greceiver', 0.068, 0.07, 0.13, steel, 0, 0.018, -0.06);
-const lever = gbox('glever', 0.014, 0.01, 0.06, steel, 0.012, 0.062, -0.08); lever.rotation.y = 0.35;  // top lever
-const guard = heldMesh(MeshBuilder.CreateTorus('gguard', { diameter: 0.05, thickness: 0.007, tessellation: 14 }, scene), iron, gun);
-guard.position.set(0, -0.032, -0.08); guard.rotation.z = Math.PI / 2;
-gbox('gtrigger', 0.008, 0.028, 0.008, steel, 0, -0.028, -0.07, 0.3);
-gbox('gwrist', 0.05, 0.068, 0.16, wood, 0, 0.012, -0.2, 0.16);
-gbox('gcomb', 0.044, 0.03, 0.12, wood, 0, 0.04, -0.22, 0.1);
-gbox('gbutt', 0.052, 0.1, 0.2, wood, 0, -0.085, -0.32, 0.55);    // dropping away under the view, into the shoulder
+gbox('grib', 0.012, 0.009, 0.6, steel, 0, 0.05, 0.31, 0, gunBarrels);
+gbox('gribLow', 0.01, 0.012, 0.5, blued, 0, 0.012, 0.33, 0, gunBarrels);
+gball('gbead', 0.011, brass, 0, 0.058, 0.6, gunBarrels);
+gball('gbeadMid', 0.007, brass, 0, 0.056, 0.36, gunBarrels);
+const swivel = heldMesh(MeshBuilder.CreateTorus('gswivel', { diameter: 0.022, thickness: 0.004, tessellation: 10 }, scene), steel, gunBarrels);
+swivel.position.set(0, 0.0, 0.5); swivel.rotation.z = Math.PI / 2;
+gbox('glump', 0.026, 0.022, 0.06, steel, 0, 0.008, 0.035, 0, gunBarrels);           // hinge lump under the chambers
+// fore-end: rounded walnut with a steel latch at its tip
+const fore = gcyl('gfore', 0.22, 0.07, walnut, 0, 0.002, 0.17, { top: 0.062, par: gunBarrels, t: 16 }); fore.scaling.set(0.95, 1, 0.6);
+gbox('gforeTip', 0.03, 0.016, 0.02, steel, 0, -0.008, 0.285, 0, gunBarrels);
+// the action: a steel body with a rounded belly, a standing breech with ball fences, engraved brass side plates
+gbox('greceiver', 0.064, 0.05, 0.125, steel, 0, 0.03, -0.063);
+const belly = gcyl('gbelly', 0.125, 0.064, steel, 0, 0.006, -0.063, { t: 16 }); belly.scaling.set(1, 1, 0.55);
+gbox('gbreech', 0.064, 0.07, 0.014, steel, 0, 0.036, -0.12);
+for (const sx of [-1, 1]) {
+  gball('gfence', 0.026, steel, sx * 0.022, 0.06, -0.118);
+  gbox('gplate', 0.004, 0.05, 0.1, brass, sx * 0.0335, 0.022, -0.065);
+  gball('gscrew', 0.008, steel, sx * 0.036, 0.03, -0.035);
+  const hammer = gbox('ghammer', 0.01, 0.04, 0.016, blued, sx * 0.018, 0.075, -0.13, -0.55);
+  gbox('gspur', 0.012, 0.008, 0.022, blued, 0, 0.022, -0.008, 0.5, hammer);             // thumb spur
+}
+const lever = gbox('glever', 0.013, 0.009, 0.065, blued, 0.01, 0.064, -0.09); lever.rotation.y = 0.3;   // top lever: swings over to open
+gbox('gtang', 0.016, 0.006, 0.05, blued, 0, 0.068, -0.15, 0.1);                                    // safety tang
+const guard = heldMesh(MeshBuilder.CreateTorus('gguard', { diameter: 0.055, thickness: 0.006, tessellation: 16 }, scene), blued, gun);
+guard.position.set(0, -0.032, -0.085); guard.rotation.z = Math.PI / 2; guard.scaling.set(1, 1.25, 1);
+gbox('gtrigger', 0.006, 0.026, 0.007, steel, 0, -0.026, -0.075, 0.35);
+gbox('gtrigger2', 0.006, 0.024, 0.007, steel, 0, -0.026, -0.093, 0.35);
+// stock: a slim wrist with a pistol-grip cap, a raised comb and a butt dropping away into the shoulder
+gbox('gwrist', 0.046, 0.062, 0.16, walnut, 0, 0.012, -0.2, 0.16);
+gbox('ggrip', 0.044, 0.06, 0.05, walnut, 0, -0.035, -0.2, -0.5);
+gbox('ggripCap', 0.044, 0.008, 0.045, blued, 0, -0.064, -0.215, -0.5);
+gbox('gcomb', 0.042, 0.03, 0.12, walnut, 0, 0.04, -0.22, 0.1);
+gbox('gbutt', 0.05, 0.1, 0.2, walnut, 0, -0.085, -0.32, 0.55);
+// shells: the two in the chambers (thrown out on a reload) and the two the left hand brings in
+function makeShell(parent) {
+  const sh = new TransformNode('shell', scene); sh.parent = parent;
+  gcyl('shellHull', 0.064, 0.022, hullMat, 0, 0, 0.036, { par: sh, t: 10 });
+  gcyl('shellBase', 0.016, 0.0235, brass, 0, 0, 0.008, { par: sh, t: 10 });
+  gcyl('shellRim', 0.003, 0.027, brass, 0, 0, 0.0, { par: sh, t: 10 });
+  return sh;
+}
+const spent = [-1, 1].map(sx => { const sh = makeShell(gunBarrels); sh.position.set(sx * 0.0165, 0.032, -0.002); sh.setEnabled(false); sh.sx = sx; return sh; });
+const loader = new TransformNode('shellHand', scene); loader.parent = gunBarrels; loader.setEnabled(false);
+const fresh = [-1, 1].map(sx => { const sh = makeShell(loader); sh.position.set(sx * 0.0165, 0, 0); return sh; });
+fpArm(loader, new Vector3(0, -0.04, -0.01), new Vector3(-0.72, -0.62, 0.05), { fist: [0.075, 0.05, 0.06] });   // the forearm runs off to the lower left while the gun is turned
 fpArm(gun, new Vector3(0, -0.05, -0.17), new Vector3(0.2, -0.45, -0.85));
-const gunHand = new TransformNode('gunHand', scene); gunHand.parent = gun;
-fpArm(gunHand, new Vector3(-0.01, -0.03, 0.16), new Vector3(-0.45, -0.5, -0.74), { fist: [0.09, 0.075, 0.11] });
+// the reload as it looks: called every frame
+const smooth = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+let reloadDip = 0;            // how far the torch hand drops out of the way (0..1)
+function poseReload() {
+  const on = player.weapon === 'gun' && player.gunReload > 0;
+  const e = on ? GUN.reload - player.gunReload : -1;
+  const o = on ? smooth(0, GR.open, e) * (1 - smooth(GR.close[0], GR.close[1], e)) : 0;
+  gunBarrels.rotation.x = 0.62 * o;                          // muzzles drop, chambers come up
+  lever.rotation.y = 0.3 - 0.9 * o;
+  // tip the gun up and over a little so you look into the open chambers
+  // turn the gun side-on and push it out a little, so the dropped barrels and open chambers are in view
+  gun.rotation.x += 0.06 * o; gun.rotation.y = -0.03 - 0.6 * o; gun.rotation.z = 0.2 * o;
+  gun.position.set(0.075 - 0.1 * o, -0.2 - 0.015 * o, 0.47 + 0.12 * o);
+  const n = player.spentN || 0;
+  const t = Math.max(0, (e - GR.eject) / 0.28);              // the empties' flight
+  for (let i = 0; i < 2; i++) {
+    const sh = spent[i], used = i >= 2 - n;                // with one spent shell, it's the right barrel's
+    const flying = on && used && e >= GR.eject && t < 1;
+    const seated = !on || e < GR.eject || e >= GR.seat[1] || !used;
+    sh.setEnabled(on && (flying || seated));
+    if (flying) { sh.position.set(sh.sx * 0.0165 + sh.sx * 0.05 * t, 0.032 + 0.16 * t - 0.3 * t * t, -0.002 - 0.32 * t); sh.rotation.set(-5 * t, 0, sh.sx * 3 * t); }
+    else { sh.position.set(sh.sx * 0.0165, 0.032, -0.002); sh.rotation.set(0, 0, 0); }
+    fresh[i].setEnabled(used && e < GR.seat[1]);
+  }
+  // the left hand brings the shells in, pushes them home, and goes back to the torch
+  const inHand = on && e >= GR.reach[0] && e < GR.away[1];
+  loader.setEnabled(inHand);
+  if (inHand) {
+    const r = smooth(GR.reach[0], GR.reach[1], e), p = smooth(GR.seat[0], GR.seat[1], e), a = smooth(GR.away[0], GR.away[1], e);
+    const out = (1 - r) + a;                                  // away from the chambers: down and to the left
+    loader.position.set(-0.16 * out, 0.032 - 0.14 * out, -0.09 + 0.088 * p - 0.02 * out);
+  }
+  reloadDip = on ? smooth(GR.reach[0] - 0.2, GR.reach[0], e) * (1 - smooth(GR.away[0], GR.away[1] + 0.1, e)) : 0;
+}
+const gunHand = new TransformNode('gunHand', scene); gunHand.parent = gunBarrels;
+fpArm(gunHand, new Vector3(-0.01, -0.03, 0.17), new Vector3(-0.45, -0.5, -0.74), { fist: [0.09, 0.075, 0.11] });
 gunHand.setEnabled(false);
 const flashMat = new StandardMaterial('muzzleFlash', scene);
 flashMat.emissiveColor = new Color3(1, 0.75, 0.35); flashMat.disableLighting = true; flashMat.alpha = 0.9; flashMat.fogEnabled = false;
-const flash = fpMesh(MeshBuilder.CreateSphere('gflash', { diameter: 0.16, segments: 6 }, scene), flashMat, gun);
-flash.position.set(0, 0.035, 0.64); flash.scaling.set(1, 1, 2.2); flash.isVisible = false;
+const flash = fpMesh(MeshBuilder.CreateSphere('gflash', { diameter: 0.16, segments: 6 }, scene), flashMat, gunBarrels);
+flash.position.set(0, 0.032, 0.7); flash.scaling.set(1, 1, 2.2); flash.isVisible = false;
 const flashLight = new PointLight('muzzleLight', new Vector3(0.15, -0.1, 1.0), scene);
 flashLight.parent = camera; flashLight.diffuse = new Color3(1, 0.7, 0.35); flashLight.specular = new Color3(0.4, 0.3, 0.15);
 flashLight.intensity = 3; flashLight.range = 14; flashLight.setEnabled(false);
@@ -370,7 +450,7 @@ function newGame() {
   for (const b of stuck.splice(0)) b.dispose();
   const s = spawnFor(myId);
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
-    weapon: player?.weapon || 'bow', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0 };
+    weapon: player?.weapon || 'bow', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0 };
   for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 }); if (rp.avatar) rp.avatar.cur = null; }
   skSnaps.clear();
   makeSelf();
@@ -424,9 +504,11 @@ function fire() {
 }
 // one blast: every pellet takes its own path and hits its own zone
 function fireGun() {
-  if (player.reload > 0 || player.dead) return;
-  player.reload = GUN.reload; player.recoil = 1.6; player.shake = Math.max(player.shake, 0.22); stats.shots++;
-  player.pumped = false; player.litT = stats.t + TORCH.blastShow;
+  if (player.reload > 0 || player.dead || player.gunReload > 0 || player.swap > 0) return;
+  if (player.shells <= 0) { startReload(); return; }
+  player.shells--; showShells();
+  player.reload = GUN.between; player.recoil = 1.6; player.shake = Math.max(player.shake, 0.22); stats.shots++;
+  player.litT = stats.t + TORCH.blastShow;
   sound.boom();
   flashT = 0.06; flash.isVisible = true; flashLight.setEnabled(true);
   const origin = camera.globalPosition.clone();
@@ -524,8 +606,27 @@ function swordBlow() {
   }
   if (wallHit) { stoneChips(wallHit, 8); sound.clang(wallHit); player.shake = 0.12; }
 }
+// break the shotgun open and load both barrels (only if one is spent)
+function startReload() {
+  if (player.weapon !== 'gun' || player.dead || player.gunReload > 0 || player.shells >= GUN.shells || player.swap > 0) return;
+  player.gunReload = GUN.reload; player.reloadStep = 0;
+  player.spentN = GUN.shells - player.shells;          // how many empties fly out
+}
+// the reload's sounds and the moment the shells are in
+function reloadTick(dt) {
+  if (player.gunReload <= 0) return;
+  const e0 = GUN.reload - player.gunReload;
+  player.gunReload = Math.max(0, player.gunReload - dt);
+  const e = GUN.reload - player.gunReload;
+  const at = t => e0 < t && e >= t;
+  if (e0 === 0) sound.breakOpen();
+  if (at(GR.eject)) sound.shellsOut(player.spentN);
+  if (at(GR.seat[0] + 0.12)) sound.reload();
+  if (at(GR.close[1] - 0.02)) { sound.snapShut(); player.shells = GUN.shells; showShells(); }
+}
 function setWeapon(w) {
   if (player.dead || player.weapon === w) return;
+  if (player.gunReload > 0) player.gunReload = 0;      // putting the gun away mid-reload: the shells stay as they were
   player.weapon = w; player.swing = 0; player.swap = 0.3; player.blocking = false;
   sound.draw();
   showWeapon();
@@ -535,6 +636,12 @@ function showWeapon() {
   $('tBlock').hidden = player.weapon !== 'sword';
   $('tFire').textContent = player.weapon === 'sword' ? 'SWING' : 'FIRE';
   $('tSwap').textContent = { bow: '⇄ 1', sword: '⇄ 2', gun: '⇄ 3' }[player.weapon];
+  $('tReload').hidden = player.weapon !== 'gun';
+  showShells();
+}
+function showShells() {
+  const n = player.shells ?? GUN.shells;
+  $('shells').textContent = '●'.repeat(n) + '○'.repeat(GUN.shells - n);
 }
 // is this player holding the shield up towards the attacker?
 function shieldBlocks(p, sk) {
@@ -807,6 +914,7 @@ input.onKey = code => {
     else if (code === 'Digit3') setWeapon('gun');
     else if (code === 'Swap') cycleWeapon(1);
     else if (code === 'KeyT' || code === 'Torch') toggleTorch();
+    else if (code === 'KeyR' || code === 'Reload') startReload();
   }
 };
 const cycleWeapon = step => setWeapon(WEAPONS[(WEAPONS.indexOf(player.weapon) + step + WEAPONS.length) % WEAPONS.length]);
@@ -834,7 +942,7 @@ $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('c
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {
-  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch') });
+  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload') });
   const checkRot = () => { $('rotate').hidden = !(innerHeight > innerWidth && state !== 'menu'); };
   addEventListener('resize', checkRot); setInterval(checkRot, 800);
 }
@@ -893,6 +1001,8 @@ function tick(dt) {
   player.swap = Math.max(0, player.swap - dt);
   player.shieldKick = Math.max(0, player.shieldKick - dt * 4);
   player.reload = Math.max(0, player.reload - dt);
+  reloadTick(dt);
+  if (player.weapon === 'gun' && player.shells <= 0 && player.reload <= 0) startReload();   // both barrels spent: reload by itself
   player.recoil = Math.max(0, player.recoil - dt * 5);
   player.shake = Math.max(0, player.shake - dt);
 
@@ -955,6 +1065,7 @@ function render(dt, cmd) {
   held.position.set(sway * 0.6, bob * 0.5 - player.recoil * 0.02 - swapDip, -player.recoil * 0.08);
   bow.rotation.x = -player.recoil * 0.25;
   gun.rotation.x = -player.recoil * 0.28;
+  poseReload();
   if (flashT > 0 && (flashT -= dt) <= 0) { flash.isVisible = false; flashLight.setEnabled(false); }
   if (flash.isVisible) flash.rotation.z = Math.random() * 6;
   held.setEnabled(!player.dead);
@@ -963,8 +1074,8 @@ function render(dt, cmd) {
   const tk = player.torchK = player.torchK + ((player.torch ? 1 : 0) - player.torchK) * Math.min(1, dt * 7);
   const torchUp = !swordOut && tk > 0.03;
   bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
-  torchHand.position.y = -0.27 - (1 - tk) * 0.55; torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
-  gunHand.setEnabled(gunOut && tk < 0.5);
+  torchHand.position.y = -0.27 - (1 - tk) * 0.55 - reloadDip * 0.45; torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
+  gunHand.setEnabled(gunOut && tk < 0.5 && player.gunReload <= 0);
   swordCuff.setEnabled(swordOut); swordArm.setEnabled(swordOut);
   if (torchUp !== handFlameOn) { handFlameOn = torchUp; if (!torchUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
   if (swordOut) {
@@ -1011,11 +1122,10 @@ function render(dt, cmd) {
   sound.setListener(player.x, player.z, input.yaw);
   sound.update(dt);
   // HUD timers
-  const rl = RELOAD[player.weapon];
-  $('reload').classList.toggle('on', player.reload > 0 && !!rl);
-  if (rl) $('reload').firstElementChild.style.width = Math.max(0, 1 - player.reload / rl) * 100 + '%';
-  // break the shotgun open and slide in fresh shells
-  if (player.weapon === 'gun' && player.reload > 0 && player.reload < 0.45 && !player.pumped) { player.pumped = true; sound.reload(); }
+  const rl = RELOAD[player.weapon], gr = player.weapon === 'gun' && player.gunReload > 0;
+  $('reload').classList.toggle('on', gr || (player.reload > 0 && !!rl));
+  if (gr) $('reload').firstElementChild.style.width = (1 - player.gunReload / GUN.reload) * 100 + '%';
+  else if (rl) $('reload').firstElementChild.style.width = Math.max(0, 1 - player.reload / rl) * 100 + '%';
   if (popupT > 0 && (popupT -= dt) <= 0) $('popup').classList.remove('on');
   if (hitT > 0 && (hitT -= dt) <= 0) $('hitmark').classList.remove('on');
 }
@@ -1258,7 +1368,7 @@ window.__cata = {
   // point the camera at a world position (for tests)
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
   put(x, z, h = null) { player.x = x; player.z = z; if (h !== null) player.h = h; },
-  clear: (x0, z0, x1, z1) => lineOfSight(level, x0, z0, x1, z1), toggleTorch, isLit: p => isLit(p),
+  clear: (x0, z0, x1, z1) => lineOfSight(level, x0, z0, x1, z1), toggleTorch, isLit: p => isLit(p), startReload,
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
   setWeapon, attack, camera, get stats() { return stats; },

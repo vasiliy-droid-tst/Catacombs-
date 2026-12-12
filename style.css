@@ -133,6 +133,9 @@ body:not(.coop) .coopNote { display: none; }
 body.touch #weapon { display: none; }
 #tBlock { position: absolute; right: calc(122px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); width: 72px; height: 72px; border-radius: 50%; pointer-events: auto; touch-action: none; background: rgba(60,50,40,0.5); border: 2px solid rgba(200,180,150,0.6); font-size: 12px; letter-spacing: 0.06em; margin: 0; }
 #tBlock.down { background: rgba(200,180,150,0.45); }
+#tReload { position: absolute; right: calc(96px + env(safe-area-inset-right)); bottom: calc(126px + env(safe-area-inset-bottom)); width: 76px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 12px; letter-spacing: 0.05em; padding: 0; margin: 0; }
+#tReload[hidden] { display: none; }
+#weapon #shells { color: var(--ember); font-weight: normal; letter-spacing: 1px; margin-left: 3px; }
 #tSwap { position: absolute; right: calc(30px + env(safe-area-inset-right)); bottom: calc(126px + env(safe-area-inset-bottom)); width: 56px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 20px; padding: 0; margin: 0; }
 .lean { position: absolute; top: calc(56px + env(safe-area-inset-top)); width: 50px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 18px; padding: 0; margin: 0; }
 #tLeanL { left: calc(16px + env(safe-area-inset-left)); }

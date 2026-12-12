@@ -37,9 +37,11 @@ and a club blow pushes almost half its damage through a raised shield, so time y
 - **Crossbow** (1): 25 damage, long range, one bolt every 0.85 s. The twang wakes the dead nearby.
 - **Sword and shield** (2): 34 damage per blow, about 2.4 m reach, one swing every 0.5 s. The blade hits whatever
   zone you aim at, so a blow to the head counts ×2.5 like a headshot.
-- **Shotgun** (3): a double barrel firing 8 pellets of 11 damage, each hitting its own zone. Full damage up to 6 m,
-  fading to 30% further out (about −75 at 3 m, −20 at 12 m). 1.1 s to reload. The boom wakes the dead in a wide
-  radius, and the flash shows where you are.
+- **Shotgun** (3): a double barrel, one shell per barrel, each shot 8 pellets of 11 damage hitting their own zones.
+  Full damage up to 6 m, fading to 30% further out (about −75 at 3 m, −20 at 12 m). Fire both barrels (0.3 s apart),
+  then reload: press R any time a barrel is spent, or it reloads by itself when both are. The reload takes 1.5 s:
+  the gun breaks open, the empties fly out, your hand brings in two shells and it snaps shut. The boom wakes the
+  dead in a wide radius, and the flash shows where you are.
 - **Shield**: hold right click (phone: BLOCK). It stops blows from the front: only a fifth of the damage gets through,
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
   no damage, and the attacker reels back, open to a counter-blow.
@@ -71,6 +73,7 @@ With the torch put away, you hold the shotgun in both hands.
 | Raise shield | Hold right click | Hold BLOCK |
 | Peek round a corner | Hold Q / E | Hold ◁ / ▷ |
 | Crouch | Hold Ctrl (or C) | CROUCH (tap on / off) |
+| Reload the shotgun | R (or fire when empty) | RELOAD |
 | Torch away / light it | T | TORCH (tap) |
 | Map on / off | Tab or M | MAP button |
 | Show hit zones | H | Pause menu |

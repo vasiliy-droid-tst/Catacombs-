@@ -92,6 +92,10 @@ export class Sound {
     this.noise(0.08, 3000, pos ? 0.4 : 0.7, { decay: 4, pos });
     this.tone(90, 35, 0.4, pos ? 0.3 : 0.5, { type: 'sawtooth', pos });
   }
+  // shotgun reload: the top lever and hinge, empties ringing on the stone, the action snapping shut
+  breakOpen() { this.noise(0.06, 1500, 0.3, { q: 3, decay: 4 }); this.tone(520, 380, 0.08, 0.08, { type: 'square', delay: 0.05 }); setTimeout(() => this.noise(0.1, 700, 0.15, { decay: 3 }), 120); }
+  shellsOut(n = 2) { for (let i = 0; i < n; i++) { const d = 0.35 + i * 0.09; this.tone(2300 + i * 300, 2100, 0.06, 0.05, { type: 'triangle', delay: d }); this.tone(1800, 1700, 0.05, 0.03, { type: 'triangle', delay: d + 0.08 }); } }
+  snapShut() { this.noise(0.05, 1100, 0.6, { q: 2, decay: 5 }); this.tone(300, 180, 0.07, 0.2, { type: 'square' }); setTimeout(() => this.noise(0.04, 2600, 0.2, { decay: 5 }), 50); }
   reload() { this.noise(0.05, 1200, 0.15, { decay: 4 }); this.tone(900, 700, 0.04, 0.06, { type: 'square', delay: 0.06 }); }
   stoneHit(pos) { this.noise(0.08, 2600, 0.55, { pos, decay: 4 }); this.noise(0.15, 500, 0.3, { pos, type: 'lowpass' }); }
   boneHit(pos, crit) {

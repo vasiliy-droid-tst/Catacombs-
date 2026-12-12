@@ -123,6 +123,7 @@ export class Input {
     ui.crouch.addEventListener('pointerdown', e => { stop(e); this.touchCrouch = !this.touchCrouch; ui.crouch.classList.toggle('down', this.touchCrouch); });
     // torch: a tap puts it away or lights it again
     if (ui.torch) ui.torch.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Torch'); });
+    if (ui.reload) ui.reload.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Reload'); });
     this.touchUI = ui;
   }
 
