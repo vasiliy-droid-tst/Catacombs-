@@ -277,11 +277,17 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   mk(lathe(scene, 'atorchw', 0.1, t => 0.032 + 0.006 * Math.sin(t * Math.PI), { tess: 8, round: 0.2 }), M.iron, torch, V(0, 0.4, 0));
   const flameAt = MeshBuilder.CreateBox('aflame', { size: 0.01 }, scene); flameAt.parent = torch; flameAt.position.y = 0.48; flameAt.isVisible = false; flameAt.isPickable = false;
   const flame = makeFlame(scene, flameAt, 0.8);
-  const shield = node('ashield', elL, V(-0.07, -0.14, 0));
+  // shield: strapped on the forearm and held by a grip, the arm lying along its back (enarmes), so the face points
+  // away from the arm and nothing of the arm passes through it. In the forearm's frame the arm runs down -y; the
+  // shield's face points to -x (outward, then forward once the arm is carried across the body).
+  const shield = node('ashield', elL, V(-0.097, -0.15, 0)); shield.rotation.z = Math.PI / 2;
   mk(cyl('ashd', 0.04, 0.55, 0.55, 20), M.wood, shield);
   mk(torus('ashrim', 0.55, 0.03, 24), M.iron, shield);
-  mk(ball('ashb', 0.12, 10), M.iron, shield, V(0, -0.03, 0));
-  for (const a of [0, Math.PI / 2]) mk(box('ashband', 0.52, 0.045, 0.03), M.iron, shield, V(0, -0.015, 0), V(0, a, 0));
+  mk(ball('ashb', 0.12, 10), M.iron, shield, V(0, 0.03, 0));
+  for (const a of [0, Math.PI / 2]) mk(box('ashband', 0.52, 0.045, 0.03), M.iron, shield, V(0, 0.015, 0), V(0, a, 0));
+  // on the back: the grip the fist closes on, and the strap round the forearm below the elbow
+  mk(box('ashgrip', 0.11, 0.024, 0.024), M.wood, elL, V(-0.03, -0.305, 0.03));
+  const strap = mk(torus('ashstrap2', 0.125, 0.014, 12), S.dleather, elL, V(-0.01, -0.06, 0)); strap.scaling.x = 1.25;
 
   // right hand: crossbow (along the arm, so it aims where the arm points) or sword
   const bow = node('abow', elR, V(0, -0.3, 0.04));
@@ -488,7 +494,8 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           shR.rotation.set(-0.9 - wind * 1.6 + chop * 0.9 + s * 0.08 * w, 0, 0.15 + wind * 0.2); elR.rotation.x = -0.6 + chop * 0.4;
           const up = target.blk === 1 ? 1 : 0;
           a.blk = lerp(a.blk || 0, up, Math.min(1, dt * 14));
-          shL.rotation.set(-0.5 - a.blk * 1.0 - s * 0.08 * w, 0, -0.15 + a.blk * 0.6); elL.rotation.x = -0.9 - a.blk * 0.5;
+          // shield arm carried across the body (forearm level, pointing in), so the shield faces forward; up to the face to block
+          shL.rotation.set(-0.35 - a.blk * 0.85 - s * 0.06 * w, 1.35 + a.blk * 0.15, -0.3); elL.rotation.x = -1.45 + a.blk * 0.15;
         }
       }
       flameAt.computeWorldMatrix(true);
