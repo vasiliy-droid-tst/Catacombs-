@@ -1,4 +1,4 @@
-// A player as others see them (and as you see yourself in a mirror): a hooded adventurer with jointed
+// A player as others see them (and as you see yourself in a mirror): a hooded adventurer, man or woman, with jointed
 // arms and legs, a cloak in the player's colour, a torch and crossbow or a sword and shield, and a name tag.
 // The weapon not in hand is carried: the sword sheathed at the hip, the crossbow slung on the back.
 import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, PointLight } from '../vendor/babylon.js';
@@ -20,12 +20,15 @@ function sharedMats(scene) {
     brass: mk('avBrass', new Color3(0.6, 0.45, 0.2), 0.5),
     steel: mk('avSteel', new Color3(0.5, 0.52, 0.55), 0.8),
     eye: mk('avEye', new Color3(0.05, 0.04, 0.03), 0.3),
+    auburn: mk('avAuburn', new Color3(0.42, 0.17, 0.08), 0.15),
+    lips: mk('avLips', new Color3(0.62, 0.3, 0.27), 0.1),
   };
   return shared;
 }
 
-export function createAvatar(scene, M, id, name, hud, { self = false } = {}) {
+export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm' } = {}) {
   const S = sharedMats(scene);
+  const F = look === 'f';   // woman: slimmer build, long braided hair, a belted tunic-dress
   const col = Color3.FromHexString(COLORS[id % COLORS.length]);
   const cloth = new StandardMaterial('cloak' + id + (self ? 's' : ''), scene);
   cloth.diffuseColor = col.scale(0.55); cloth.specularColor = new Color3(0.04, 0.04, 0.04); cloth.maxSimultaneousLights = 10;
@@ -34,6 +37,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false } = {}) {
 
   const root = new TransformNode('avatar' + id, scene);
   const body = new TransformNode('abody', scene); body.parent = root;
+  if (F) body.scaling.set(0.94, 0.96, 0.94);
   const meshes = [];
   const mk = (m, mat, parent, pos, rot) => {
     m.parent = parent; m.material = mat; m.isPickable = false;
@@ -47,7 +51,8 @@ export function createAvatar(scene, M, id, name, hud, { self = false } = {}) {
 
   // ---- hips and legs
   const hips = node('ahips', body, V(0, 0.93, 0));
-  mk(cyl('apelvis', 0.2, 0.34, 0.36), tunic, hips, V(0, 0, 0)).scaling.z = 0.7;
+  mk(cyl('apelvis', 0.2, 0.34, F ? 0.4 : 0.36), tunic, hips, V(0, 0, 0)).scaling.z = 0.7;
+  if (F) mk(cyl('askirt', 0.36, 0.38, 0.52, 14), tunic, hips, V(0, -0.2, 0)).scaling.z = 0.78;   // tunic-dress to the knee
   mk(MeshBuilder.CreateTorus('abelt', { diameter: 0.35, thickness: 0.045, tessellation: 16 }, scene), S.leather, hips, V(0, 0.08, 0)).scaling.z = 0.72;
   mk(box('abuckle', 0.06, 0.05, 0.02), S.brass, hips, V(0, 0.08, 0.13));
   mk(box('apouch', 0.1, 0.11, 0.06), S.dleather, hips, V(0.15, -0.02, 0.07)).rotation.y = -0.5;
@@ -65,11 +70,12 @@ export function createAvatar(scene, M, id, name, hud, { self = false } = {}) {
 
   // ---- torso: tunic, leather jerkin, mantle and a cloak down the back
   const torso = node('atorso', hips, V(0, 0.08, 0));
-  mk(cyl('atunic', 0.52, 0.42, 0.36), tunic, torso, V(0, 0.26, 0)).scaling.z = 0.68;
-  mk(cyl('ajerkin', 0.4, 0.43, 0.39), S.leather, torso, V(0, 0.3, -0.005)).scaling.z = 0.7;
+  mk(cyl('atunic', 0.52, F ? 0.36 : 0.42, F ? 0.3 : 0.36), tunic, torso, V(0, 0.26, 0)).scaling.z = 0.68;
+  mk(cyl('ajerkin', 0.4, F ? 0.37 : 0.43, F ? 0.31 : 0.39), S.leather, torso, V(0, 0.3, -0.005)).scaling.z = 0.7;
+  if (F) mk(MeshBuilder.CreateTorus('asash', { diameter: 0.32, thickness: 0.035, tessellation: 16 }, scene), S.dleather, torso, V(0, 0.12, 0)).scaling.z = 0.72;
   mk(box('alacing', 0.04, 0.3, 0.02), S.dleather, torso, V(0, 0.3, 0.145));
   mk(box('astrap', 0.05, 0.62, 0.03), S.dleather, torso, V(0, 0.3, 0.15), V(0, 0, 0.62));
-  const mantle = mk(cyl('amantle', 0.14, 0.3, 0.52), cloth, torso, V(0, 0.55, 0)); mantle.scaling.z = 0.75;
+  const mantle = mk(cyl('amantle', 0.14, 0.3, F ? 0.46 : 0.52), cloth, torso, V(0, 0.55, 0)); mantle.scaling.z = 0.75;
   const cape = node('acape', torso, V(0, 0.58, -0.15));
   mk(box('acloak', 0.48, 1.05, 0.03), cloth, cape, V(0, -0.52, -0.02));
   mk(box('ahem', 0.5, 0.06, 0.035), S.dleather, cape, V(0, -1.04, -0.02));
@@ -82,14 +88,23 @@ export function createAvatar(scene, M, id, name, hud, { self = false } = {}) {
   const neck = node('aneck', torso, V(0, 0.62, 0.01));
   mk(cyl('aneckm', 0.1, 0.09, 0.1), S.skin, neck, V(0, 0.03, 0));
   const head = node('ahead', neck, V(0, 0.14, 0));
-  const face = mk(ball('aface', 0.22, 12), S.skin, head, V(0, 0, 0.01)); face.scaling.set(0.92, 1.05, 1);
-  mk(box('anose', 0.03, 0.05, 0.04), S.skin, head, V(0, -0.005, 0.11));
-  mk(box('achin', 0.1, 0.04, 0.05), S.skin, head, V(0, -0.08, 0.075));
+  const face = mk(ball('aface', 0.22, 12), S.skin, head, V(0, 0, 0.01)); face.scaling.set(F ? 0.86 : 0.92, 1.05, F ? 0.96 : 1);
+  mk(box('anose', F ? 0.024 : 0.03, F ? 0.04 : 0.05, F ? 0.032 : 0.04), S.skin, head, V(0, -0.005, 0.108));
+  mk(box('achin', F ? 0.07 : 0.1, 0.04, 0.05), S.skin, head, V(0, -0.08, F ? 0.07 : 0.075));
   for (const sx of [-1, 1]) {
-    mk(ball('aeye', 0.026, 6), S.eye, head, V(sx * 0.042, 0.025, 0.095));
-    mk(box('abrow', 0.05, 0.012, 0.02), S.hair, head, V(sx * 0.044, 0.055, 0.1), V(0, 0, sx * -0.15));
+    mk(ball('aeye', F ? 0.03 : 0.026, 6), S.eye, head, V(sx * 0.042, 0.025, 0.093));
+    mk(box('abrow', 0.05, F ? 0.008 : 0.012, 0.02), F ? S.auburn : S.hair, head, V(sx * 0.044, F ? 0.06 : 0.055, 0.098), V(0, 0, sx * (F ? 0.12 : -0.15)));
+    if (F) mk(ball('aearring', 0.022, 5), S.brass, head, V(sx * 0.1, -0.035, 0.0));
   }
-  mk(box('abeard', 0.12, 0.05, 0.04), S.hair, head, V(0, -0.075, 0.085));
+  if (F) {
+    mk(box('alips', 0.045, 0.014, 0.02), S.lips, head, V(0, -0.05, 0.1));
+    // long hair: a fringe under the hood, hair down the back, and a braid over the right shoulder
+    const fringe = mk(MeshBuilder.CreateSphere('afringe', { diameter: 0.235, segments: 10, slice: 0.42 }, scene), S.auburn, head, V(0, 0.025, -0.005));
+    fringe.rotation.x = -0.25;
+    mk(box('ahairback', 0.2, 0.42, 0.06), S.auburn, head, V(0, -0.2, -0.1), V(0.12, 0, 0));
+    for (let i = 0; i < 6; i++) mk(ball('abraid', 0.065 - i * 0.004, 6), S.auburn, head, V(0.085 + i * 0.012, -0.11 - i * 0.055, 0.04 + Math.min(i, 3) * 0.022));
+    mk(cyl('abraidtie', 0.025, 0.05, 0.05, 6), S.leather, head, V(0.16, -0.43, 0.1));
+  } else mk(box('abeard', 0.12, 0.05, 0.04), S.hair, head, V(0, -0.075, 0.085));
   const hood = mk(MeshBuilder.CreateSphere('ahood', { diameter: 0.31, segments: 12, slice: 0.6 }, scene), cloth, head, V(0, 0.03, -0.025));
   hood.rotation.x = -Math.PI / 2 + 0.45;
   mk(cyl('ahoodback', 0.16, 0.2, 0.28), cloth, head, V(0, -0.1, -0.06), V(0.4, 0, 0));
@@ -97,9 +112,9 @@ export function createAvatar(scene, M, id, name, hud, { self = false } = {}) {
   // ---- arms
   const arms = {};
   for (const [side, sx] of [['L', -1], ['R', 1]]) {
-    const sh = node('ashoulder' + side, torso, V(sx * 0.23, 0.52, 0));
-    mk(ball('apauldron', 0.15, 8), S.leather, sh, V(sx * 0.01, 0.01, 0)).scaling.set(1, 0.75, 1);
-    mk(cyl('aupper', 0.28, 0.1, 0.085), tunic, sh, V(0, -0.14, 0));
+    const sh = node('ashoulder' + side, torso, V(sx * (F ? 0.2 : 0.23), 0.52, 0));
+    mk(ball('apauldron', F ? 0.13 : 0.15, 8), S.leather, sh, V(sx * 0.01, 0.01, 0)).scaling.set(1, 0.75, 1);
+    mk(cyl('aupper', 0.28, F ? 0.088 : 0.1, F ? 0.075 : 0.085), tunic, sh, V(0, -0.14, 0));
     const el = node('aelbow' + side, sh, V(0, -0.28, 0));
     mk(cyl('afore', 0.25, 0.085, 0.075), S.linen, el, V(0, -0.11, 0));
     mk(cyl('aglove', 0.12, 0.095, 0.085), S.leather, el, V(0, -0.17, 0));
@@ -163,7 +178,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false } = {}) {
   setSword(false);
 
   const a = {
-    id, name, root, tag, light, flame, flameAt, meshes, cur: null, phase: 0,
+    id, name, look, root, tag, light, flame, flameAt, meshes, cur: null, phase: 0,
     setName(n) { a.name = n; tag.textContent = n; },
     makeSword() {},   // kept for older callers: the sword is always built now
     // only cameras whose layer mask includes this layer see the model (used for your own reflection)

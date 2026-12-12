@@ -86,7 +86,8 @@ and nearby, so it costs nothing elsewhere.
 
 ## Players
 
-Each player is a hooded adventurer in their colour, with jointed arms and legs that walk, a cloak, a torch
+Choose **Man** or **Woman** on the start screen (remembered on each device; partners see your choice, even if you
+change it in the lobby). Each player is a hooded adventurer in their colour, with jointed arms and legs that walk, a cloak, a torch
 and crossbow or a sword and shield. The weapon not in hand is carried: the sword sheathed at the hip,
 the crossbow slung on the back. Partners see each other aim, swing and raise their shields.
 

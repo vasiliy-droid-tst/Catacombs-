@@ -138,3 +138,8 @@ body.touch #weapon { display: none; }
 #tLeanL { left: calc(16px + env(safe-area-inset-left)); }
 #tLeanR { left: calc(74px + env(safe-area-inset-left)); }
 .lean.down, #tSwap.down { border-color: var(--ember); color: var(--ember); }
+
+/* character choice */
+.lookRow { align-items: center; gap: 8px; margin: 10px 0 4px; }
+button.look { padding: 7px 16px; font-size: 14px; opacity: 0.6; }
+button.look.on { opacity: 1; border-color: var(--ember); color: var(--ember); }

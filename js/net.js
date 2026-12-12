@@ -20,7 +20,7 @@ export class Net {
     this.conns = new Map();     // guest id -> connection (host side)
     this.hostConn = null;       // connection to the host (guest side)
     this.onMessage = null;      // (msg, fromId) => void
-    this.onJoin = null;         // (id, name) => void      host only
+    this.onJoin = null;         // (id, name, look) => void      host only
     this.onLeave = null;        // (id) => void            host: a guest left; guest: lost the host
     this.onStatus = null;       // (text) => void
     this.nextId = 1;
@@ -46,7 +46,7 @@ export class Net {
           conn.gid = id;
           this.conns.set(id, conn);
           conn.on('data', msg => {
-            if (msg.t === 'hello') this.onJoin?.(id, String(msg.name || 'Guest').slice(0, 16));
+            if (msg.t === 'hello') this.onJoin?.(id, String(msg.name || 'Guest').slice(0, 16), msg.look === 'f' ? 'f' : 'm');
             else this.onMessage?.(msg, id);
           });
           conn.on('close', () => { this.conns.delete(id); this.onLeave?.(id); });
@@ -57,7 +57,7 @@ export class Net {
     });
   }
 
-  join(code, name) {
+  join(code, name, look = 'm') {
     return new Promise((resolve, reject) => {
       this.role = 'guest'; this.code = code.toUpperCase().trim();
       this.status('Looking for room ' + this.code + '…');
@@ -70,7 +70,7 @@ export class Net {
         const timer = setTimeout(() => fail('The host did not answer. Try again, or both use the same Wi-Fi.'), 15000);
         conn.on('open', () => {
           clearTimeout(timer);
-          conn.send({ t: 'hello', name });
+          conn.send({ t: 'hello', name, look });
           this.status('Connected');
         });
         conn.on('data', msg => {

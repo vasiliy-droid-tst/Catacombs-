@@ -209,9 +209,9 @@ function updateMirrors() {
 }
 let selfAv = null;
 function makeSelf() {
-  if (selfAv && selfAv.id === myId) return;
+  if (selfAv && selfAv.id === myId && selfAv.look === myLook) return;
   selfAv?.dispose();
-  selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true });
+  selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true, look: myLook });
   selfAv.setLayer(SELF_LAYER);
 }
 
@@ -259,6 +259,7 @@ let player, skeletons, debris, stats, lastTarget = null, showZones = false;
 // co-op: net is null when playing alone. The host simulates; guests follow the host's snapshots.
 let net = null, myId = 0;
 let myName = localStorage.getItem('cata.name') || '';
+let myLook = localStorage.getItem('cata.look') === 'f' ? 'f' : 'm';   // character: 'm' man, 'f' woman
 const remotes = new Map();     // id -> remote player { id, name, x, z, h, yaw, pitch, hp, dead, r, solid, avatar }
 const skSnaps = new Map();     // guest: skeleton id -> latest snapshot from the host
 const isHost = () => !net || net.role === 'host';
@@ -823,17 +824,24 @@ scene.executeWhenReady(() => {
 });
 
 // ------------------------------------------------------------------ co-op lobby and messages
-function makeRemote(id, name) {
+function makeRemote(id, name, look = 'm') {
   const sp = spawnFor(id);
-  const rp = { id, name, color: COLORS[id % COLORS.length], x: sp.x, z: sp.z, h: 0, yaw: 0, pitch: 0, hp: P.hp, dead: false, revive: 0, r: P.radius, solid: true };
-  rp.avatar = createAvatar(scene, M, id, name, $('hud'));
+  const rp = { id, name, look, color: COLORS[id % COLORS.length], x: sp.x, z: sp.z, h: 0, yaw: 0, pitch: 0, hp: P.hp, dead: false, revive: 0, r: P.radius, solid: true };
+  rp.avatar = createAvatar(scene, M, id, name, $('hud'), { look });
   rp.avatar.light.excludedMeshes = heldMeshes;
   rp.avatar.makeSword(steel);
   remotes.set(id, rp);
   return rp;
 }
 function clearRemotes() { for (const rp of remotes.values()) rp.avatar?.dispose(); remotes.clear(); renderRoster(); }
-function roster() { return [[myId, myName || (isHost() ? 'Host' : 'Guest')], ...[...remotes.values()].map(r => [r.id, r.name])].sort((a, b) => a[0] - b[0]); }
+function roster() { return [[myId, myName || (isHost() ? 'Host' : 'Guest'), myLook], ...[...remotes.values()].map(r => [r.id, r.name, r.look])].sort((a, b) => a[0] - b[0]); }
+// a partner chose another character: rebuild their model where they stand
+function relook(rp, look) {
+  if (rp.look === look) return;
+  rp.look = look; rp.avatar?.dispose();
+  rp.avatar = createAvatar(scene, M, rp.id, rp.name, $('hud'), { look });
+  rp.avatar.light.excludedMeshes = heldMeshes;
+}
 function renderRoster() {
   $('roster').innerHTML = roster().map(([id, n]) => `<li style="color:${COLORS[id % COLORS.length]}">${escapeHtml(n)}${id === myId ? ' (you)' : ''}${id === 0 ? ' · host' : ''}</li>`).join('');
 }
@@ -866,8 +874,8 @@ async function hostGame() {
     $('startCoop').hidden = false;
     renderRoster();
   } catch (e) { lobbyStatus('Could not open a room: ' + (e.type || e.message) + '. Check the internet connection and try again.'); }
-  net.onJoin = (id, name) => {
-    const rp = makeRemote(id, name);
+  net.onJoin = (id, name, look) => {
+    const rp = makeRemote(id, name, look);
     net.sendTo(id, { t: 'welcome', id, roster: roster() });
     net.send({ t: 'roster', roster: roster() });
     renderRoster();
@@ -894,6 +902,7 @@ function onHostMessage(m, from) {
     [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0] = m.p;
     if (rp.blk && !wasUp) rp.blkSince = stats.t;
   }
+  else if (m.t === 'look' && rp) { relook(rp, m.look === 'f' ? 'f' : 'm'); net.send({ t: 'roster', roster: roster() }); }
   else if (m.t === 'swing') { if (rp) { rp.swingT = time; sound.swing(); } net.send(m, from); }
   else if (m.t === 'fire') { wakeNear(m.x, m.z); sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
   else if (m.t === 'hit') {
@@ -922,18 +931,19 @@ async function joinGame() {
   };
   showLobby(true); $('roomCode').textContent = code; $('startCoop').hidden = true; $('enterBtn').hidden = true;
   try {
-    await net.join(code, myName);
+    await net.join(code, myName, myLook);
     lobbyStatus('Connected. Waiting for the host to start…');
   } catch (e) { lobbyStatus(e.message); net = null; }
 }
 
 function setRoster(list) {
   const ids = new Set();
-  for (const [id, name] of list) {
+  for (const [id, name, look = 'm'] of list) {
     if (id === myId) continue;
     ids.add(id);
-    const rp = remotes.get(id) || makeRemote(id, name);
+    const rp = remotes.get(id) || makeRemote(id, name, look);
     if (rp.name !== name) { rp.name = name; rp.avatar.setName(name); }
+    relook(rp, look);
   }
   for (const [id, rp] of remotes) if (!ids.has(id)) { rp.avatar?.dispose(); remotes.delete(id); }
   renderRoster();
@@ -995,6 +1005,17 @@ function onGuestMessage(m) {
 }
 
 $('nameIn').value = myName;
+// character choice: remembered on this device, shown to partners in co-op
+function setLook(look) {
+  myLook = look; localStorage.setItem('cata.look', look);
+  $('lookM').classList.toggle('on', look === 'm'); $('lookF').classList.toggle('on', look === 'f');
+  $('lookM').setAttribute('aria-pressed', look === 'm'); $('lookF').setAttribute('aria-pressed', look === 'f');
+  makeSelf();
+  if (net) { if (isHost()) net.send({ t: 'roster', roster: roster() }); else net.send({ t: 'look', look }); }
+}
+$('lookM').onclick = () => setLook('m');
+$('lookF').onclick = () => setLook('f');
+setLook(myLook);
 $('hostBtn').onclick = hostGame;
 $('joinBtn').onclick = joinGame;
 $('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') joinGame(); });
