@@ -39,6 +39,11 @@ and a club blow pushes almost half its damage through a raised shield, so time y
 ## Weapons
 
 - **Crossbow** (1): 25 damage, long range, one bolt every 0.85 s. The twang wakes the dead nearby.
+  **Fire bolts**: while aiming (hold right click), turn the mouse wheel to switch between plain and fire bolts
+  (or press B; phone: the BOLT button). A fire bolt burns on the crossbow, flies where you can see it lighting the
+  walls as it passes, and burns where it lands: about 8 s in a wall, a few seconds on one of the dead (it follows them).
+  It hits as hard as a plain bolt, when it gets there. Partners see your fire bolts too. Handy for lighting up a dark
+  hall before you walk into it.
 - **Sword and shield** (2): 34 damage per blow, about 2.4 m reach, one swing every 0.5 s. The blade hits whatever
   zone you aim at, so a blow to the head counts ×2.5 like a headshot.
 - **Shotgun** (3): a double barrel, one shell per barrel, each shot 8 pellets of 11 damage hitting their own zones.
@@ -94,6 +99,7 @@ switches either way by hand.
 | Crouch | Hold Ctrl (or C) | CROUCH (tap on / off) |
 | Reload the shotgun | R (or fire when empty) | RELOAD |
 | Torch away / light it | T | TORCH (tap) |
+| Fire bolts / plain bolts | Mouse wheel while aiming the crossbow, or B | BOLT |
 | First / third person | V | 3RD / 1ST |
 | Map on / off | Tab or M | MAP button |
 | Show hit zones | H | Pause menu |

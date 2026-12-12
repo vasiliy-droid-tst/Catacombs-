@@ -140,6 +140,7 @@ export class Input {
     ui.crouch.addEventListener('pointerdown', e => { stop(e); this.touchCrouch = !this.touchCrouch; ui.crouch.classList.toggle('down', this.touchCrouch); });
     // torch: a tap puts it away or lights it again
     if (ui.torch) ui.torch.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Torch'); });
+    if (ui.bolt) ui.bolt.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Bolt'); });
     if (ui.view) ui.view.addEventListener('pointerdown', e => { stop(e); this.onKey?.('View'); });
     if (ui.reload) ui.reload.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Reload'); });
     if (ui.jump) ui.jump.addEventListener('pointerdown', e => { stop(e); this.jumpPressed = true; ui.jump.classList.add('down'); setTimeout(() => ui.jump.classList.remove('down'), 150); });

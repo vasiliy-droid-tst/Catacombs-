@@ -158,6 +158,10 @@ drawString(BOW_NUT.drawn);
 // the loaded bolt lies in the groove with its back end on the string
 const loadedBolt = heldMesh(MeshBuilder.CreateCylinder('lbolt', { height: 0.36, diameter: 0.012, tessellation: 6 }, scene), wood, bow);
 loadedBolt.rotation.x = Math.PI / 2; loadedBolt.position.set(0, 0.042, BOW_NUT.drawn + 0.18);
+// a fire bolt's head burns while it sits loaded
+const fireTipEm = MeshBuilder.CreateBox('fireTipEm', { size: 0.005 }, scene); fireTipEm.parent = loadedBolt; fireTipEm.position.y = 0.15; fireTipEm.isVisible = false; fireTipEm.isPickable = false;
+const fireTip = makeFlame(scene, fireTipEm, 0.28); fireTip.ps.stop(); fireTip.sp.stop();
+let fireTipOn = false;
 const tip = heldMesh(MeshBuilder.CreateCylinder('ltip', { height: 0.05, diameterTop: 0, diameterBottom: 0.025, tessellation: 6 }, scene), iron, loadedBolt); tip.position.y = 0.2;
 
 // sword in the right hand
@@ -473,6 +477,79 @@ boltTpl.material = wood; boltTpl.isPickable = false; boltTpl.setEnabled(false);
 boltTpl.rotation.x = Math.PI / 2; boltTpl.bakeCurrentTransformIntoVertices();
 const stuck = [];
 
+// ------------------------------------------------------------------ flaming bolts
+// a fire bolt flies where you can see it, lighting the walls as it passes, and burns where it lands for a while.
+// A few are kept ready, each with its own light. An unused one lights nothing at all (it must not take one of the
+// few light slots small props have); when one is lit, the meshes near its path put it near the front of their list.
+const fireNone = MeshBuilder.CreateBox('fireNone', { size: 0.01 }, scene); fireNone.isVisible = false; fireNone.isPickable = false; fireNone.setEnabled(false);
+const FIRE = { speed: 40, burn: 8, burnFlesh: 3.5, fade: 1.5, light: 1.9, range: 9 };
+const fireBolts = [0, 1, 2].map(i => {
+  const node = new TransformNode('fbolt' + i, scene);
+  const mesh = boltTpl.clone('fboltMesh' + i); mesh.parent = node; mesh.position.z = -0.12; mesh.setEnabled(false);
+  const emit = MeshBuilder.CreateBox('fboltEm' + i, { size: 0.01 }, scene); emit.parent = node; emit.isVisible = false; emit.isPickable = false;
+  const flame = makeFlame(scene, emit, 0.55); flame.ps.stop(); flame.sp.stop();
+  const light = new PointLight('fboltL' + i, Vector3.Zero(), scene);
+  light.parent = node; light.diffuse = new Color3(1, 0.58, 0.25); light.specular = new Color3(0.4, 0.25, 0.1);
+  light.intensity = 0; light.range = FIRE.range; light.renderPriority = 2; light.includedOnlyMeshes = [fireNone];
+  return { node, mesh, flame, light, state: 'idle', t: 0, used: 0, seed: i * 2.3 };
+});
+let fireUse = 0;
+function launchFire(from, to, end, onArrive = null, hitMesh = null) {
+  const it = fireBolts.find(f => f.state === 'idle') || fireBolts.reduce((a, b) => (a.used < b.used ? a : b));
+  const dir = to.subtract(from); const len = dir.length(); dir.scaleInPlace(1 / Math.max(len, 1e-3));
+  Object.assign(it, { state: 'fly', t: 0, dur: len / FIRE.speed, from: from.clone(), to: to.clone(), dir, end, onArrive, hitMesh, follow: null, used: ++fireUse });
+  it.node.position.copyFrom(from); it.node.lookAt(to);
+  it.mesh.setEnabled(true); it.flame.ps.start(); it.flame.sp.start();
+  // light up: everything within reach of the path re-sorts its lights so this one counts
+  it.light.includedOnlyMeshes = [];
+  const r = FIRE.range;
+  for (const m of scene.meshes) {
+    const bs = m.getBoundingInfo?.().boundingSphere; if (!bs) continue;
+    const c = bs.centerWorld, t = Math.max(0, Math.min(len, Vector3.Dot(c.subtract(from), dir)));
+    if (Vector3.Distance(c, from.add(dir.scale(t))) - bs.radiusWorld < r) m._resyncLightSources?.();
+  }
+}
+function putOut(it) {
+  if (it.state !== 'idle') it.light.includedOnlyMeshes = [fireNone];
+  it.state = 'idle'; it.mesh.setEnabled(false); it.flame.ps.stop(); it.flame.sp.stop(); it.light.intensity = 0; it.follow = null;
+}
+function fireTick(dt) {
+  for (const it of fireBolts) {
+    if (it.state === 'idle') continue;
+    it.t += dt;
+    const fl = 0.85 + 0.1 * Math.sin(time * 13 + it.seed) + 0.05 * Math.sin(time * 29 + it.seed * 2);
+    if (it.state === 'fly') {
+      const k = Math.min(1, it.t / Math.max(it.dur, 1e-3));
+      Vector3.LerpToRef(it.from, it.to, k, it.node.position);
+      it.light.intensity = FIRE.light * fl;
+      if (k < 1) continue;
+      // landed
+      it.onArrive?.();
+      if (it.end === 'none') { putOut(it); continue; }
+      it.state = 'rest'; it.t = 0; it.mesh.setEnabled(false);      // a wall gets an ordinary stuck bolt; the flame sits on it
+      it.node.position.copyFrom(it.to.subtract(it.dir.scale(0.08)));
+      it.restFor = it.end === 'flesh' ? FIRE.burnFlesh : FIRE.burn;
+      // in the dead: keep burning on the body part it hit as they move
+      if (it.end === 'flesh' && it.hitMesh && !it.hitMesh.isDisposed()) {
+        const inv = it.hitMesh.computeWorldMatrix(true).clone().invert();
+        it.follow = { mesh: it.hitMesh, at: Vector3.TransformCoordinates(it.node.position, inv) };
+      }
+    } else {
+      if (it.follow) {
+        const m = it.follow.mesh;
+        if (m.isDisposed() || !m.isEnabled()) it.follow = null;
+        else Vector3.TransformCoordinatesToRef(it.follow.at, m.getWorldMatrix(), it.node.position);
+      }
+      const left = it.restFor - it.t;
+      it.light.intensity = FIRE.light * 0.8 * fl * Math.min(1, left / FIRE.fade);
+      if (left < 0.6 && it.flame.ps.isStarted()) { it.flame.ps.stop(); it.flame.sp.stop(); }
+      if (left <= 0) putOut(it);
+    }
+  }
+}
+// where a bolt leaves the crossbow (a little ahead of and below where you look from)
+const boltStart = (origin, dir) => origin.add(dir.scale(0.55)).addInPlace(new Vector3(0, -0.12, 0));
+
 // chips of bone and stone
 const chipTex = makeSprite(scene, 'chip', [255, 255, 255], 1.2);
 function chips(color, count) {
@@ -528,9 +605,10 @@ function newGame() {
   for (const s of skeletons || []) s.root.dispose();
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
+  for (const it of fireBolts) putOut(it);
   const s = spawnFor(myId);
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
-    weapon: player?.weapon || 'bow', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0 };
+    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0 };
   for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 }); if (rp.avatar) rp.avatar.cur = null; }
   skSnaps.clear();
   makeSelf();
@@ -593,8 +671,21 @@ function fire() {
   // the noise wakes anything nearby
   if (isHost()) wakeNear(player.x, player.z);
   if (net) net.send({ t: 'fire', id: myId, x: player.x, z: player.z });
+  // a fire bolt is seen to fly: what it hits is decided now, but it lands when it gets there
+  if (player.boltKind === 'fire') {
+    const to = pick?.hit ? pick.pickedPoint : origin.add(dir.scale(BOLT.range));
+    const end = !pick?.hit ? 'none' : pick.pickedMesh.metadata.pick === 'zone' ? 'flesh' : 'wall';
+    const from = boltStart(origin, dir);
+    launchFire(from, to, end, () => boltLands(pick, dir), end === 'flesh' ? pick.pickedMesh : null);
+    if (net) net.send({ t: 'fbolt', o: [from.x, from.y, from.z], p: [to.x, to.y, to.z], end });
+    return;
+  }
+  boltLands(pick, dir);
+}
+function boltLands(pick, dir) {
   if (!pick?.hit) return;
   const pt = pick.pickedPoint;
+  if (pick.pickedMesh.metadata.pick === 'zone' && pick.pickedMesh.metadata.sk.body.dead) return;   // it died while the bolt flew
   if (pick.pickedMesh.metadata.pick === 'zone') {
     const { zone, sk } = pick.pickedMesh.metadata;
     if (isGuest()) {
@@ -745,6 +836,10 @@ function showWeapon() {
   $('tFire').textContent = player.weapon === 'sword' ? 'SWING' : 'FIRE';
   $('tSwap').textContent = { bow: '⇄ 1', sword: '⇄ 2', gun: '⇄ 3' }[player.weapon];
   $('tReload').hidden = player.weapon !== 'gun';
+  $('tBolt').hidden = player.weapon !== 'bow';
+  const fireB = player.boltKind === 'fire';
+  $('tBolt').textContent = fireB ? '🔥 FIRE' : 'BOLT'; $('tBolt').classList.toggle('down', fireB);
+  $('boltKind').textContent = fireB ? ' · fire' : '';
   showShells();
 }
 function showShells() {
@@ -1043,10 +1138,19 @@ input.onKey = code => {
     else if (code === 'KeyT' || code === 'Torch') toggleTorch();
     else if (code === 'KeyR' || code === 'Reload') startReload();
     else if (code === 'KeyV' || code === 'View') setView(!view3);
+    else if (code === 'KeyB' || code === 'Bolt') cycleBolt();
   }
 };
 const cycleWeapon = step => setWeapon(WEAPONS[(WEAPONS.indexOf(player.weapon) + step + WEAPONS.length) % WEAPONS.length]);
-input.onWheel = dir => { if (state === 'playing') cycleWeapon(dir); };
+// the wheel switches weapon; while aiming the crossbow it picks the bolt instead
+input.onWheel = dir => { if (state !== 'playing') return; if (player.aiming && player.weapon === 'bow') cycleBolt(); else cycleWeapon(dir); };
+function cycleBolt() {
+  if (player.weapon !== 'bow' || player.dead) return;
+  player.boltKind = player.boltKind === 'fire' ? 'bolt' : 'fire';
+  sound.draw?.();
+  showWeapon();
+  logLine(player.boltKind === 'fire' ? 'Fire bolts' : 'Plain bolts');
+}
 $('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; newGame(); begin(); };
 $('resume').onclick = resume;
 $('restart1').onclick = () => { if (isGuest()) return; startRound(); };
@@ -1075,7 +1179,7 @@ $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('c
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {
-  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload'), jump: $('tJump'), view: $('tView') });
+  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload'), bolt: $('tBolt'), jump: $('tJump'), view: $('tView') });
   const checkRot = () => { $('rotate').hidden = !(innerHeight > innerWidth && state !== 'menu'); };
   addEventListener('resize', checkRot); setInterval(checkRot, 800);
 }
@@ -1178,6 +1282,7 @@ function tick(dt) {
   }
   if (isHost()) { reviveTick(dt); flushEvents(); }
   debris.update(dt);
+  fireTick(dt);
   automap.reveal(player.x, player.z);
   netTick();
 }
@@ -1277,6 +1382,8 @@ function render(dt, cmd) {
     shield.rotation.set(0.15 - 0.1 * b, -0.75 + 0.7 * b, 0.1);
   }
   loadedBolt.isVisible = player.reload <= 0.15;
+  const tipLit = player.boltKind === 'fire' && player.weapon === 'bow' && loadedBolt.isVisible && !view3 && !player.dead && player.swap <= 0;
+  if (tipLit !== fireTipOn) { fireTipOn = tipLit; if (tipLit) { fireTip.ps.start(); fireTip.sp.start(); } else { fireTip.ps.stop(); fireTip.sp.stop(); } }
   // loosed: the string snaps straight across the tips, then is cranked back to the catch through the reload
   const pull = player.reload > 0 ? Math.min(1, Math.max(0, (1 - player.reload / BOLT.reload) / 0.8)) : 1;
   drawString(BOW_TIP.z + (BOW_NUT.drawn - BOW_TIP.z) * pull * pull * (3 - 2 * pull));
@@ -1468,6 +1575,7 @@ function onHostMessage(m, from) {
     const sk = skeletons.find(k => k.id === m.sk);
     authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt), DMG[m.w] || BOLT.dmg);
   } else if (m.t === 'bolt') { stickBolt(new Vector3(...m.p), new Vector3(...m.d)); net.send(m, from); }
+  else if (m.t === 'fbolt') { launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end); net.send(m, from); }
 }
 
 async function joinGame() {
@@ -1561,6 +1669,7 @@ function onGuestMessage(m) {
   else if (m.t === 'fire' && m.id !== myId) { const fp = remotes.get(m.id); if (fp) fp.firedT = time; if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); }
   else if (m.t === 'swing' && m.id !== myId) { const rp = remotes.get(m.id); if (rp) { rp.swingT = time; sound.swing(); } }
   else if (m.t === 'bolt') stickBolt(new Vector3(...m.p), new Vector3(...m.d));
+  else if (m.t === 'fbolt') launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end);
   else if (m.t === 'over') { stats.over = true; if (m.win) win(); else die(); }
 }
 
@@ -1600,6 +1709,7 @@ window.__cata = {
   makeAvatar: (id, look) => createAvatar(scene, M, id, 'test', $('hud'), { look, ground: groundAt }),
   aimDir: (x, y, z) => aimDir(x, y, z), get aimPivot() { return aimPivot; },
   setView, get view3() { return view3; },
+  get fireBolts() { return fireBolts.map(f => ({ state: f.state, light: +f.light.intensity.toFixed(2), t: +f.t.toFixed(2) })); },
   look(yaw, pitch) { input.yaw = yaw; input.pitch = pitch; render(0); camera.computeWorldMatrix(true); },
   // point the camera at a world position (for tests)
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
