@@ -77,6 +77,10 @@ With the torch put away, you hold the shotgun in both hands.
 
 ## Controls
 
+The game picks touch controls on phones and tablets and mouse and keyboard on computers. A computer with a touch screen
+that gets touch controls switches as soon as the mouse moves on the start screen, and **Controls** on the start screen
+switches either way by hand.
+
 | | PC | Phone |
 | --- | --- | --- |
 | Move | W A S D | Left thumb (push far to run) |
@@ -90,6 +94,7 @@ With the torch put away, you hold the shotgun in both hands.
 | Crouch | Hold Ctrl (or C) | CROUCH (tap on / off) |
 | Reload the shotgun | R (or fire when empty) | RELOAD |
 | Torch away / light it | T | TORCH (tap) |
+| First / third person | V | 3RD / 1ST |
 | Map on / off | Tab or M | MAP button |
 | Show hit zones | H | Pause menu |
 | Pause | Esc | ❚❚ button |
@@ -132,6 +137,15 @@ Three old gilt mirrors hang in open rooms: one where you start, one in the room 
 and a great one in the crypt. They reflect the room, the dead, your partners and you: your own body is drawn
 only in reflections, never in your view. A mirror only renders its reflection while you stand in front of it
 and nearby, so it costs nothing elsewhere.
+
+## Third person
+
+Press **V** (or **3RD** on the phone, or tick it in the pause menu) to see yourself from behind, as in an open-world
+adventure. The camera rides over your right shoulder and orbits with the mouse or your right thumb; you walk the way you
+push, relative to the camera, and your adventurer turns to face where they go. Aim, block, shoot or swing and they turn
+to face where the camera looks, and aiming pulls the camera in close over the shoulder. Bolts and pellets fly from
+you to whatever the crosshair is on. Walls, floors and ceilings push the camera in; it eases back out when there is room.
+Your choice is remembered on each device.
 
 ## Players
 

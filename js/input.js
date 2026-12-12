@@ -1,5 +1,12 @@
 // Keyboard + mouse and touch input, turned into one command per frame.
-export const isTouchDevice = () => matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+// phone controls only when the main pointer is a finger: a PC with a touch screen still has a mouse, so it gets
+// mouse and keyboard. The start screen can override this either way (remembered on each device).
+export const isTouchDevice = () => {
+  const o = localStorage.getItem('cata.controls');
+  if (o === 'touch') return true;
+  if (o === 'mouse') return false;
+  return matchMedia('(pointer: coarse)').matches;
+};
 const clamp1 = v => Math.max(-1, Math.min(1, v));
 
 export class Input {
@@ -133,6 +140,7 @@ export class Input {
     ui.crouch.addEventListener('pointerdown', e => { stop(e); this.touchCrouch = !this.touchCrouch; ui.crouch.classList.toggle('down', this.touchCrouch); });
     // torch: a tap puts it away or lights it again
     if (ui.torch) ui.torch.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Torch'); });
+    if (ui.view) ui.view.addEventListener('pointerdown', e => { stop(e); this.onKey?.('View'); });
     if (ui.reload) ui.reload.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Reload'); });
     if (ui.jump) ui.jump.addEventListener('pointerdown', e => { stop(e); this.jumpPressed = true; ui.jump.classList.add('down'); setTimeout(() => ui.jump.classList.remove('down'), 150); });
     this.touchUI = ui;

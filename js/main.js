@@ -39,6 +39,8 @@ const RELOAD = { bow: BOLT.reload };
 const LEAN = { dist: 1.0, roll: 0.2 };
 // aiming down the sights (hold right click with the crossbow or shotgun): zoom in, steadier look, slower feet,
 // a tighter shotgun spread, and the weapon brought up to the eye
+// third person: the camera rides behind and over the right shoulder; aiming pulls it in close over the shoulder
+const TP = { dist: 3.4, side: 0.5, height: 1.85, aimDist: 1.6, aimSide: 0.72, aimHeight: 1.72, turn: 11, near: 0.55 };
 const AIM = { zoom: { bow: 0.62, gun: 0.75 }, sens: 0.55, speed: 0.6, spread: 0.6, free: { x: 0.1, y: 0.06 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
 const FOV = 1.15;
 // crouching: lower eye, slower, and blows land less squarely
@@ -403,12 +405,40 @@ function updateMirrors() {
   }
 }
 let selfAv = null;
+// first or third person (V, or the VIEW button on the phone); remembered on each device
+let view3 = localStorage.getItem('cata.view') === '3';
+function setView(v) {
+  view3 = !!v; localStorage.setItem('cata.view', view3 ? '3' : '1');
+  selfAv?.setLayer(view3 ? MAIN_LAYER : SELF_LAYER);
+  // the torch light and the muzzle flash leave the camera and follow your body
+  torchLight.parent = view3 ? null : camera; flashLight.parent = view3 ? null : camera;
+  if (!view3) { torchLight.position.set(-0.32, 0.05, 0.3); flashLight.position.set(0.15, -0.1, 1.0); }
+  input.free.x = input.free.y = 0;
+  camDist = TP.dist;
+  if (player) player.face = input.yaw;
+  selfFill.intensity = view3 ? 0.7 : 0;
+  $('tView').textContent = view3 ? '1ST' : '3RD'; $('view3Box').checked = view3;
+  document.body.classList.toggle('view3', view3);
+}
+let camDist = TP.dist;
+// in third person your back is turned to your own torch: a soft light from the camera lights only your body
+const selfFill = new PointLight('selfFill', new Vector3(0.4, 0.5, 0), scene);
+selfFill.parent = camera; selfFill.diffuse = new Color3(0.85, 0.7, 0.55); selfFill.specular = new Color3(0.15, 0.12, 0.1);
+selfFill.intensity = 0.7; selfFill.range = 7; selfFill.renderPriority = 2; selfFill.includedOnlyMeshes = [];   // dimmed to 0 in first person, never disabled, so it keeps its place in the light lists
+const worldPick = m => !!m.metadata && m.metadata.pick === 'world' && m.isEnabled();
+// how far the camera can back away from p along d before a wall, floor or ceiling
+function camRoom(p, d, len) {
+  const hit = scene.pickWithRay(new Ray(p, d, len + 0.25), worldPick);
+  return hit?.hit ? Math.max(0, hit.distance - 0.25) : len;
+}
 const groundAt = (x, z) => heightAt(level, x, z);    // avatars plant their feet on steps and slopes
 function makeSelf() {
   if (selfAv && selfAv.id === myId && selfAv.look === myLook) return;
   selfAv?.dispose();
   selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true, look: myLook, ground: groundAt });
-  selfAv.setLayer(SELF_LAYER);
+  selfAv.setLayer(view3 ? MAIN_LAYER : SELF_LAYER);
+  selfFill.includedOnlyMeshes = selfAv.meshes.slice();
+  for (const m of selfAv.meshes) m._resyncLightSources?.();     // put it ahead of the wall torches in each list
   sleeveMat.diffuseColor = Color3.FromHexString(COLORS[myId % COLORS.length]).scale(0.3).add(new Color3(0.12, 0.1, 0.08));
 }
 
@@ -479,7 +509,7 @@ function newGame() {
   for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 }); if (rp.avatar) rp.avatar.cur = null; }
   skSnaps.clear();
   makeSelf();
-  input.yaw = Math.PI / 2; input.pitch = 0.05;
+  input.yaw = Math.PI / 2; input.pitch = 0.05; player.face = input.yaw;
   debris = new Debris(level);
   skeletons = level.skeletons.map((p, i) => {
     const c = cellCenter(p.c, p.r);
@@ -509,13 +539,26 @@ function aimDir(x = 0, y = 0, z = 1) {
   Vector3.TransformNormalToRef(new Vector3(x, y, z), _aimM, _aimV);
   return camera.getDirection(_aimV).normalize();
 }
+// in third person the camera sits behind you: find what the crosshair is on (ignoring anything between the camera
+// and you), then shoot from your own eye towards it. First person: straight from the camera.
+function eyePos() { return new Vector3(player.x, player.h + P.eye - (P.eye - CROUCH.eye) * (player.crouchK || 0), player.z); }
+function shotFrom(dir, range) {
+  const cam = camera.globalPosition;
+  if (!view3) return { origin: cam.clone(), dir };
+  const eye = eyePos();
+  const skip = Math.max(0, Vector3.Dot(eye.subtract(cam), dir));
+  const o = cam.add(dir.scale(skip));
+  const hit = scene.pickWithRay(new Ray(o, dir, range), m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled());
+  const tgt = hit?.hit ? hit.pickedPoint : o.add(dir.scale(range));
+  const d = tgt.subtract(eye);
+  return { origin: eye, dir: d.lengthSquared() > 1e-4 ? d.normalize() : dir };
+}
 function fire() {
   if (player.weapon === 'gun') { fireGun(); return; }
   if (player.reload > 0 || player.dead) return;
   player.reload = BOLT.reload; player.recoil = 1; stats.shots++; player.firedT = time;
   sound.twang();
-  const origin = camera.globalPosition.clone();
-  const dir = aimDir();
+  const { origin, dir } = shotFrom(aimDir(), BOLT.range);
   const ray = new Ray(origin, dir, BOLT.range);
   const pick = scene.pickWithRay(ray, m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled());
   // the noise wakes anything nearby
@@ -545,14 +588,14 @@ function fireGun() {
   player.litT = stats.t + TORCH.blastShow;
   sound.boom();
   flashT = 0.06; flash.isVisible = true; flashLight.setEnabled(true);
-  const origin = camera.globalPosition.clone();
-  const fwd = aimDir();
+  const cdir = aimDir();
+  const { origin, dir: fwd } = shotFrom(cdir, GUN.range);
   const pred = m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled();
   const hits = [];
   let chipped = 0;
   for (let i = 0; i < GUN.pellets; i++) {
     const a = Math.random() * Math.PI * 2, r = GUN.spread * (player.aiming ? AIM.spread : 1) * Math.sqrt(Math.random());
-    const d = aimDir(Math.cos(a) * r, Math.sin(a) * r, 1);
+    const d = aimDir(Math.cos(a) * r, Math.sin(a) * r, 1).subtract(cdir).addInPlace(fwd).normalize();   // the same spread round the true line
     const pick = scene.pickWithRay(new Ray(origin, d, GUN.range), pred);
     if (!pick?.hit) continue;
     const pt = pick.pickedPoint;
@@ -617,13 +660,15 @@ function swingSword() {
 }
 // the moment the blade comes across: a fan of short rays finds what it cuts
 function swordBlow() {
-  const origin = camera.globalPosition.clone();
-  const fwd = camera.getDirection(new Vector3(0, 0, 1)).normalize();
+  // third person: the blade sweeps the way your body faces, from your eye
+  const origin = view3 ? eyePos() : camera.globalPosition.clone();
+  const look = (x, y, z) => view3 ? new Vector3(x * Math.cos(player.face) + z * Math.sin(player.face), y, z * Math.cos(player.face) - x * Math.sin(player.face)).normalize() : camera.getDirection(new Vector3(x, y, z)).normalize();
+  const fwd = look(0, 0, 1);
   const pred = m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled();
   let wallHit = null;
   // straight ahead first, then a little either side, then low (for crawlers)
   for (const [dy, dp] of [[0, 0], [-0.28, 0], [0.28, 0], [0, 0.35], [-0.5, 0.1], [0.5, 0.1]]) {
-    const d = camera.getDirection(new Vector3(Math.sin(dy), -Math.sin(dp), Math.cos(dy) * Math.cos(dp))).normalize();
+    const d = look(Math.sin(dy), -Math.sin(dp), Math.cos(dy) * Math.cos(dp));
     const pick = scene.pickWithRay(new Ray(origin, d, SWORD.reach), pred);
     if (!pick?.hit) continue;
     const pt = pick.pickedPoint;
@@ -681,7 +726,7 @@ function showShells() {
 function shieldBlocks(p, sk) {
   const up = p === player ? player.blocking : p.blk === 1;   // (2 means aiming)
   if (!up || p.dead) return null;
-  let d = Math.atan2(sk.x - p.x, sk.z - p.z) - (p === player ? input.yaw : p.yaw);
+  let d = Math.atan2(sk.x - p.x, sk.z - p.z) - (p === player ? player.face : p.yaw);
   while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
   if (Math.abs(d) > SHIELD.arc) return null;
   const held = p === player ? player.blockT : stats.t - (p.blkSince ?? -9);
@@ -968,6 +1013,7 @@ input.onKey = code => {
     else if (code === 'Swap') cycleWeapon(1);
     else if (code === 'KeyT' || code === 'Torch') toggleTorch();
     else if (code === 'KeyR' || code === 'Reload') startReload();
+    else if (code === 'KeyV' || code === 'View') setView(!view3);
   }
 };
 const cycleWeapon = step => setWeapon(WEAPONS[(WEAPONS.indexOf(player.weapon) + step + WEAPONS.length) % WEAPONS.length]);
@@ -993,12 +1039,14 @@ $('sens').value = (input.sens / 0.0022).toFixed(2);
 freeAim = localStorage.getItem('cata.freeAim') !== '0';
 $('freeAim').checked = freeAim;
 $('freeAim').onchange = e => { freeAim = e.target.checked; localStorage.setItem('cata.freeAim', freeAim ? '1' : '0'); };
+$('view3Box').onchange = e => setView(e.target.checked);
+setView(view3);
 $('pcFull').checked = pcFull;
 $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('cata.pcFull', pcFull ? '1' : '0'); if (!pcFull && document.fullscreenElement) document.exitFullscreen?.(); };
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {
-  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload'), jump: $('tJump') });
+  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload'), jump: $('tJump'), view: $('tView') });
   const checkRot = () => { $('rotate').hidden = !(innerHeight > innerWidth && state !== 'menu'); };
   addEventListener('resize', checkRot); setInterval(checkRot, 800);
 }
@@ -1020,14 +1068,13 @@ function tick(dt) {
   player.blocking = wantBlock;
   player.aiming = cmd.block && player.weapon !== 'sword' && !player.dead && player.swap <= 0 && !(player.gunReload > 0);
   { // free aim: the box opens as the sights come up; out of aim the gun drifts back to the middle
-    const on = player.aiming && freeAim, fr = input.free;
+    const on = player.aiming && freeAim && !view3, fr = input.free;
     const k = player.freeK = (player.freeK || 0) + ((on ? 1 : 0) - (player.freeK || 0)) * Math.min(1, dt * 14);
     input.freeMax = { x: AIM.free.x * k, y: AIM.free.y * k };
     if (!on) { const b = Math.min(1, dt * AIM.back); fr.x -= fr.x * b; fr.y -= fr.y * b; }
     fr.x = Math.max(-AIM.free.x, Math.min(AIM.free.x, fr.x)); fr.y = Math.max(-AIM.free.y, Math.min(AIM.free.y, fr.y));
   }
   if (player.blocking) player.blockT += dt;
-  player.yaw = input.yaw;
   // movement
   if (!player.dead) {
     const yaw = cmd.yaw;
@@ -1051,7 +1098,7 @@ function tick(dt) {
       const impact = settle(level, player, dt);
       if (impact > 4) { sound.land(); player.shake = 0.2; }
       // mid-air, pushing into a ledge whose top your hands can reach: climb up onto it
-      if (!player.grounded && cmd.forward > 0.3) tryClimb(fx, fz);
+      if (!player.grounded && (view3 ? ml > 0.3 : cmd.forward > 0.3)) tryClimb(view3 ? mx / Math.hypot(mx, mz) : fx, view3 ? mz / Math.hypot(mx, mz) : fz);
     }
     const sp = Math.hypot(player.vx, player.vz);
     if (player.grounded && sp > 0.5) {
@@ -1059,11 +1106,22 @@ function tick(dt) {
       player.stepT += dt * sp;
       if (player.stepT > 1.55) { player.stepT = 0; if (player.wade > 0) sound.splash(player.wade > 0.7); else sound.step(sp > 4.5, false); }
     }
+    // which way the body faces: first person, where you look; third person, the way you walk, and the way the
+    // camera looks while aiming, blocking or fighting (it turns quickly to face there)
+    if (!view3) player.face = input.yaw;
+    else {
+      const fight = player.aiming || player.blocking || player.swing > 0 || cmd.firePressed || cmd.fire || time - (player.firedT ?? -9) < 0.6;
+      const want = fight ? input.yaw : ml > 0.15 ? Math.atan2(mx, mz) : player.face;
+      let d = want - player.face; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+      if (cmd.firePressed && player.weapon === 'sword') player.face = want;    // a blow goes where you look
+      else player.face += Math.max(-TP.turn * dt, Math.min(TP.turn * dt, d));
+    }
+    player.yaw = player.face;
     if (cmd.firePressed) attack();
     // leaning: slide the eye sideways, but never into a wall
     player.lean += (cmd.lean - player.lean) * Math.min(1, dt * 10);
     let off = player.lean * LEAN.dist;
-    const lx = Math.cos(input.yaw), lz = -Math.sin(input.yaw);
+    const lx = Math.cos(player.face), lz = -Math.sin(player.face);
     for (let i = 0; i < 6 && Math.abs(off) > 0.01 && blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h); i++) off *= 0.6;
     if (Math.abs(off) <= 0.01 || blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h)) off = 0;
     player.leanOff += (off - player.leanOff) * Math.min(1, dt * 14);
@@ -1115,10 +1173,13 @@ function revivedMe() { player.dead = false; $('downMsg').hidden = true; sound.ra
 
 // network: host sends a snapshot every 3 ticks, guests send their position
 let netT = 0;
+// where your body faces and your weapon points, as partners (and your own avatar) should show it
+const bodyYaw = () => view3 ? player.face : input.yaw + input.free.x;
+const bodyPitch = () => view3 ? (player.aiming || time - (player.firedT ?? -9) < 1.4 ? input.pitch : 0) : input.pitch + input.free.y;
 function netTick() {
   if (!net || ++netT % 3) return;
   const w = WEAPONS.indexOf(player.weapon), blk = player.blocking ? 1 : player.aiming ? 2 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2);
-  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +(input.yaw + input.free.x).toFixed(3), +(input.pitch + input.free.y).toFixed(3), w, blk, cr, tc, ln];   // partners see where the weapon points
+  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +bodyYaw().toFixed(3), +bodyPitch().toFixed(3), w, blk, cr, tc, ln];   // partners see where the weapon points
   if (isHost()) {
     const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc, ln]
       : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), p.w || 0, p.blk || 0, p.crouch || 0, p.torch === false ? 0 : 1, p.lean || 0]);
@@ -1133,13 +1194,16 @@ function render(dt, cmd) {
   player.crouchK = (player.crouchK || 0) + ((player.crouch ? 1 : 0) - (player.crouchK || 0)) * Math.min(1, dt * 10);
   const eyeH = player.dead ? player.h + 0.35 : player.h + P.eye - (P.eye - CROUCH.eye) * player.crouchK + bob;
   const lo = player.leanOff || 0;
-  camera.position.set(player.x + Math.cos(input.yaw) * lo, eyeH - Math.abs(lo) * 0.1, player.z - Math.sin(input.yaw) * lo);
-  camera.rotation.set(input.pitch + shake, input.yaw + shake * 0.5, player.dead ? 0.6 : sway * 0.3 - (player.lean || 0) * LEAN.roll);
+  const ak = player.aimK = (player.aimK || 0) + ((player.aiming ? 1 : 0) - (player.aimK || 0)) * Math.min(1, dt * 14);
+  if (view3) placeCamera3(dt, ak, shake);
+  else {
+    camera.position.set(player.x + Math.cos(input.yaw) * lo, eyeH - Math.abs(lo) * 0.1, player.z - Math.sin(input.yaw) * lo);
+    camera.rotation.set(input.pitch + shake, input.yaw + shake * 0.5, player.dead ? 0.6 : sway * 0.3 - (player.lean || 0) * LEAN.roll);
+  }
   // held items: sway with steps, kick back when firing, hide the bolt while reloading
   const swapDip = player.swap > 0 ? Math.sin(player.swap / 0.3 * Math.PI) * 0.25 : 0;
   held.position.set(sway * 0.6, bob * 0.5 - player.recoil * 0.02 - swapDip, -player.recoil * 0.08);
   // aim: zoom, slow the look, bring the sights to the eye, drop the torch hand a little
-  const ak = player.aimK = (player.aimK || 0) + ((player.aiming ? 1 : 0) - (player.aimK || 0)) * Math.min(1, dt * 14);
   camera.fov = FOV * (1 - (1 - (AIM.zoom[player.weapon] || 1)) * ak);
   input.aimScale = 1 - (1 - AIM.sens) * ak;
   $('crosshair').classList.toggle('aim', ak > 0.5);
@@ -1161,11 +1225,11 @@ function render(dt, cmd) {
   gun.position.scaleInPlace(unzoom);
   if (flashT > 0 && (flashT -= dt) <= 0) { flash.isVisible = false; flashLight.setEnabled(false); }
   if (flash.isVisible) flash.rotation.z = Math.random() * 6;
-  held.setEnabled(!player.dead);
+  held.setEnabled(!player.dead && !view3);
   const swordOut = player.weapon === 'sword';
   const gunOut = player.weapon === 'gun';
   const tk = player.torchK = player.torchK + ((player.torch ? 1 : 0) - player.torchK) * Math.min(1, dt * 7);
-  const torchUp = !swordOut && tk > 0.03;
+  const torchUp = !swordOut && tk > 0.03 && !view3;
   bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
   torchHand.position.set(-0.36 * unzoom, (-0.27 - (1 - tk) * 0.55 - reloadDip * 0.45 - ak * 0.12) * unzoom, 0.62 * unzoom); torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
   gunHand.setEnabled(gunOut && tk < 0.5 && player.gunReload <= 0);
@@ -1198,13 +1262,21 @@ function render(dt, cmd) {
     if (vis) rp.avatar.tag.style.transform = `translate(${pos.x * sc}px, ${pos.y * sc}px) translate(-50%, -100%)`;
     rp.avatar.tag.textContent = rp.dead ? `${rp.name} — down` : rp.name;
   }
-  // your reflection
+  // your own body: seen from behind in third person, and in mirrors
   updateMirrors();
-  if (mirrors.some(m => m.on)) {
+  if (view3 || mirrors.some(m => m.on)) {
     selfAv.root.setEnabled(true);
-    selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: input.yaw, pitch: input.pitch, w: WEAPONS.indexOf(player.weapon),
+    selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon),
       blk: player.blocking ? 1 : player.aiming ? 2 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
+    // too close (backed against a wall): step out of the camera's way rather than fill the screen
+    if (view3 && camDist < TP.near && !mirrors.some(m => m.on)) selfAv.root.setEnabled(false);
   } else selfAv.root.setEnabled(false);
+  if (view3) {
+    // your torch lights the world from the flame in your hand; a shot flashes from in front of you
+    selfAv.flameAt.computeWorldMatrix(true);
+    torchLight.position.copyFrom(selfAv.flameAt.getAbsolutePosition());
+    flashLight.position.set(player.x + Math.sin(player.face) * 0.9, player.h + 1.35, player.z + Math.cos(player.face) * 0.9);
+  }
   // revive prompt: you are next to a downed partner
   let rev = null;
   for (const rp of remotes.values()) if (rp.dead && !player.dead && Math.hypot(rp.x - player.x, rp.z - player.z) < REVIVE.dist) rev = rp;
@@ -1227,6 +1299,25 @@ function render(dt, cmd) {
   else if (rl) $('reload').firstElementChild.style.width = Math.max(0, 1 - player.reload / rl) * 100 + '%';
   if (popupT > 0 && (popupT -= dt) <= 0) $('popup').classList.remove('on');
   if (hitT > 0 && (hitT -= dt) <= 0) $('hitmark').classList.remove('on');
+}
+
+// third person: orbit behind the body at the camera's yaw and pitch, over the right shoulder; walls, floors and
+// ceilings pull the camera in (fast) and it eases back out (slowly)
+function placeCamera3(dt, ak, shake) {
+  const ck = player.crouchK || 0;
+  const piv = new Vector3(player.x, player.h + (player.dead ? 0.7 : TP.height + (TP.aimHeight - TP.height) * ak - 0.42 * ck), player.z);
+  const yaw = input.yaw, pitch = input.pitch;
+  const f = new Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+  const r = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const side = (TP.side + (TP.aimSide - TP.side) * ak) * (player.dead ? 0 : 1);
+  const sideRoom = side > 0 ? camRoom(piv, r, side) : 0;
+  const shoulder = piv.add(r.scale(sideRoom));
+  const want = player.dead ? TP.dist + 0.6 : TP.dist + (TP.aimDist - TP.dist) * ak;
+  const back = f.scale(-1);
+  const room = camRoom(shoulder, back, want);
+  camDist = room < camDist ? room : camDist + (Math.min(want, room) - camDist) * Math.min(1, dt * 4);
+  camera.position.copyFrom(shoulder.add(back.scale(camDist)));
+  camera.rotation.set(pitch + shake, yaw + shake * 0.5, 0);
 }
 
 let last = performance.now();
@@ -1449,6 +1540,14 @@ function setLook(look) {
   if (net) { if (isHost()) net.send({ t: 'roster', roster: roster() }); else net.send({ t: 'look', look }); }
 }
 $('lookM').onclick = () => setLook('m');
+// controls: mouse and keyboard or touch (switching reloads the page, which lays out the screen for it)
+$('ctlMouse').classList.toggle('on', !TOUCH); $('ctlTouch').classList.toggle('on', TOUCH);
+$('ctlMouse').onclick = () => { if (!TOUCH) return; localStorage.setItem('cata.controls', 'mouse'); location.reload(); };
+$('ctlTouch').onclick = () => { if (TOUCH) return; localStorage.setItem('cata.controls', 'touch'); location.reload(); };
+// guessed touch, but a real mouse is moving over the start screen: it's a PC (some with touch screens say otherwise)
+if (TOUCH && !localStorage.getItem('cata.controls')) addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse' && state === 'menu' && (e.movementX || e.movementY)) { localStorage.setItem('cata.controls', 'mouse'); location.reload(); }
+});
 $('lookF').onclick = () => setLook('f');
 setLook(myLook);
 $('hostBtn').onclick = hostGame;
@@ -1466,6 +1565,7 @@ window.__cata = {
   hit: (sk, zone, dmg, dir = new Vector3(0, 0, 1)) => authHit(myId, sk, zone, dir, new Vector3(sk.x, sk.h + 1.2, sk.z), dmg),
   makeAvatar: (id, look) => createAvatar(scene, M, id, 'test', $('hud'), { look, ground: groundAt }),
   aimDir: (x, y, z) => aimDir(x, y, z), get aimPivot() { return aimPivot; },
+  setView, get view3() { return view3; },
   look(yaw, pitch) { input.yaw = yaw; input.pitch = pitch; render(0); camera.computeWorldMatrix(true); },
   // point the camera at a world position (for tests)
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
