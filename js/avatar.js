@@ -321,6 +321,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   for (const gx of [-1, 1]) mk(lathe(scene, 'agbarrel', 0.6, () => 0.016, { tess: 8, round: 0.05 }), M.iron, gun, V(gx * 0.018, -0.3, 0.03));
   mk(box('agrecv', 0.075, 0.12, 0.07), M.iron, gun, V(0, 0.02, 0.02));
   mk(box('agfore', 0.06, 0.2, 0.035), M.wood, gun, V(0, -0.15, -0.0));
+  const gunFore = node('agunfore', gun, V(0, -0.19, -0.05));   // where the left palm cups the fore-end (just under it)
   mk(box('agstock', 0.055, 0.28, 0.085), M.wood, gun, V(0, 0.2, -0.02), V(0.2, 0, 0));
   mk(box('astock2', 0.05, 0.5, 0.06), M.wood, slung);
   mk(tube(scene, 'aprod2', curve(V(-0.23, -0.2, 0.0), V(0, -0.25, -0.02), V(0.23, -0.2, 0.0), 8), 0.012, 6), M.iron, slung);
@@ -347,6 +348,17 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     setTorch(torchLit);
   };
   // the torch shows (and burns) only while it's lit and the left hand isn't on the shield
+  const ARM = { upper: 0.28, fore: 0.27 };
+  function reachL(tn) {
+    for (const n of [root, body, hips, torso, shR, elR, gun, tn]) n.computeWorldMatrix(true);
+    const inv = torso.getWorldMatrix().clone().invert();
+    const t = Vector3.TransformCoordinates(tn.getAbsolutePosition(), inv).subtractInPlace(shL.position);
+    const L1 = ARM.upper, L2 = ARM.fore, D = Math.max(0.05, Math.min(L1 + L2 - 1e-3, t.length()));
+    const e = -Math.acos(Math.max(-1, Math.min(1, (D * D - L1 * L1 - L2 * L2) / (2 * L1 * L2))));
+    const cy = -L1 - L2 * Math.cos(e), cz = -L2 * Math.sin(e);
+    const a = Math.atan2(Math.hypot(t.x, t.z), t.y) - Math.atan2(cz, cy);
+    shL.rotation.set(a, Math.atan2(t.x, t.z), 0); elL.rotation.x = e;
+  }
   let torchLit = true, torchShown = null;
   const setTorch = lit => {
     torchLit = lit;
@@ -375,6 +387,10 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     // only cameras whose layer mask includes this layer see the model (used for your own reflection)
     setLayer(mask) { for (const m of meshes) m.layerMask = mask; flame.ps.layerMask = mask; flame.sp.layerMask = mask; },
     // smooth towards the latest position and pose the body
+    // the left hand to a point on what the right hand holds: a two-bone reach in the torso's frame. The elbow bends
+    // forward (elbow x) to make the shoulder–palm distance, then the shoulder pitches and turns that line onto the target.
+    // (Euler order: yaw after pitch, so the arm's own plane is vertical and the elbow hangs naturally.)
+    reachL,
     update(target, dt, time, snap = false) {
       if (!a.cur || snap) { const prev = a.cur; a.cur = { ...target }; if (prev && snap) a.prevH = prev.h; }
       const k = Math.min(1, dt * 12), kd = Math.min(1, dt * 8);
@@ -473,9 +489,8 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           const carryX = -0.42 + s * 0.06 * w, carryE = -0.8 - rk * 0.25;
           shR.rotation.set(lerp(carryX, -1.45 - pitch * 0.9, ak), 0, lerp(0.18, 0.12, ak)); elR.rotation.x = lerp(carryE, -0.1, ak);
           if (torchShown) { shL.rotation.set(-0.85 + s * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55; }
-          else if (target.w === 2) {   // both hands on the shotgun
-            shL.rotation.set(lerp(-0.62, -1.25 - pitch * 0.9, ak), 0, lerp(0.55, 0.45, ak)); elL.rotation.x = lerp(-1.1, -0.35, ak);
-          } else { shL.rotation.set(-0.1 + s * (0.3 + 0.35 * rk) * w, 0, -0.08 - air * 0.3); elL.rotation.x = -0.2 - rk * 0.9 * w; }   // torch put away
+          else if (target.w === 2) reachL(gunFore);   // both hands on the shotgun: the left one on the fore-end, wherever it points
+          else { shL.rotation.set(-0.1 + s * (0.3 + 0.35 * rk) * w, 0, -0.08 - air * 0.3); elL.rotation.x = -0.2 - rk * 0.9 * w; }   // torch put away
           // reloading the crossbow (seconds since the shot): it comes down across the chest, the left hand draws the
           // string back, reaches over the shoulder to the quiver and lays a new bolt in
           const re = xbReload;
