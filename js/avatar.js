@@ -3,7 +3,7 @@
 // gloved hands, boots. A torch and crossbow, a shotgun, or a sword and shield; the weapon not in hand is carried.
 // It moves like a person: breathes, shifts its weight, carries its weapon low until it aims or shoots, runs with
 // its arms, keeps its feet on stairs and slopes, and tucks its legs in a jump.
-import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, PointLight, Mesh } from '../vendor/babylon.js';
+import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, PointLight, Mesh, VertexData } from '../vendor/babylon.js';
 import { makeFlame } from './level.js';
 import { V, deform, limb, lathe, tube, curve, bump, smooth, bake } from './shapes.js';
 
@@ -127,25 +127,64 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   mantle.scaling.z = 0.74;
   mk(torus('acollar', 0.21, 0.04, 16), cloth, torso, V(0, 0.625, 0.0)).scaling.z = 0.8;
   mk(ball('aclasp', 0.04, 8), S.brass, torso, V(0, 0.6, 0.085)).scaling.z = 0.5;
-  // cloak: three hinged panels down the back, so it swings and trails when they run, turn and jump
-  const cape = node('acape', torso, V(0, 0.58, -0.12));
-  const capeSegs = [];
-  let parent = cape;
-  for (let i = 0; i < 3; i++) {
-    const seg = node('acapeseg', parent, V(0, i === 0 ? 0 : -0.36, 0));
-    const w0 = 0.42 + i * 0.08, w1 = w0 + 0.08;      // flaring out towards the hem
-    const p = MeshBuilder.CreateCylinder('acloak', { height: 0.37, diameterTop: w0, diameterBottom: w1, tessellation: 16, arc: 0.44, enclose: false, sideOrientation: Mesh.DOUBLESIDE }, scene);
-    mk(p, cloth, seg, V(0, -0.18, 0.0), V(0, 0.06 * Math.PI, 0)).scaling.z = 0.55 + i * 0.05;
-    if (i === 2) {
-      const hem = MeshBuilder.CreateCylinder('ahem', { height: 0.04, diameter: w1 * 1.01, tessellation: 16, arc: 0.44, enclose: false, sideOrientation: Mesh.DOUBLESIDE }, scene);
-      mk(hem, S.dleather, seg, V(0, -0.37, 0.0), V(0, 0.06 * Math.PI, 0)).scaling.z = 0.66;
+  // cloak: one continuous sheet hung from the shoulders, bent along its length by three hinges (cape, capeSegs),
+  // so it swings and trails when they run, turn and jump without opening seams between panels.
+  // Rebuilt each frame from the hinge angles (drawCloak); the cape node sits on the back, just behind the mantle.
+  const cape = node('acape', torso, V(0, 0.58, -0.22));
+  const capeSegs = [cape, node('acapeseg', cape), node('acapeseg', cape)];
+  const CL = { len: 1.08, rows: 13, cols: 17, wrap: 1.3, hem: 0.045 };
+  const capeW = t => 0.25 + 0.1 * t, capeD = t => 0.09 + 0.03 * t;   // half-width and curl depth, flaring to the hem
+  const sheet = (name, mat, s0, s1, rows, out) => {
+    const n = rows * CL.cols, idx = [], uv = [];
+    for (let side = 0; side < 2; side++) {
+      for (let r = 0; r < rows; r++) for (let c = 0; c < CL.cols; c++) uv.push(c / (CL.cols - 1), r / (rows - 1));
+      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < CL.cols - 1; c++) {
+        const i = side * n + r * CL.cols + c, q = [i, i + 1, i + CL.cols, i + 1, i + CL.cols + 1, i + CL.cols];
+        if (side) [q[1], q[2], q[4], q[5]] = [q[2], q[1], q[5], q[4]];   // the inside: same cloth, facing the body
+        idx.push(...q);
+      }
     }
-    capeSegs.push(seg);
-    parent = seg;
-  }
+    const m = new Mesh(name, scene);
+    const vd = new VertexData(); vd.positions = new Float32Array(n * 6); vd.indices = idx; vd.uvs = uv; vd.normals = new Float32Array(n * 6);
+    vd.applyToMesh(m, true);
+    m.metadata = { keep: true }; m.alwaysSelectAsActiveMesh = true;
+    mk(m, mat, cape);
+    return { m, s0, s1, rows, out, pos: vd.positions, nrm: vd.normals, idx };
+  };
+  const cloakParts = [sheet('acloak', cloth, 0, CL.len, CL.rows, 0), sheet('ahem', S.dleather, CL.len - CL.hem, CL.len, 2, 0.004)];
+  const drawCloak = () => {
+    // bend along the length: hinge k's angle eases in around its segment's middle, so the sheet curves smoothly
+    const seg = CL.len / 3, ax = [0, capeSegs[1].rotation.x, capeSegs[2].rotation.x], az = [0, capeSegs[1].rotation.z, capeSegs[2].rotation.z];
+    const cum = (arr, sv) => { let t = 0; for (let k = 1; k < 3; k++) t += arr[k] * smooth(k * seg - seg * 0.5, k * seg + seg * 0.5, sv); return t; };
+    const steps = 24, path = [];
+    let x = 0, y = 0, z = 0;
+    for (let i = 0; i <= steps; i++) {
+      const sv = (i / steps) * CL.len; path.push([sv, x, y, z]);
+      const th = cum(ax, sv + CL.len / steps / 2), ps = cum(az, sv + CL.len / steps / 2), d = CL.len / steps;
+      x += Math.sin(ps) * d; y -= Math.cos(th) * Math.cos(ps) * d; z -= Math.sin(th) * Math.cos(ps) * d;
+    }
+    const at = sv => { const f = Math.min(steps - 1e-6, (sv / CL.len) * steps), i = Math.floor(f), u = f - i, A = path[i], B = path[i + 1];
+      return [A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u, A[3] + (B[3] - A[3]) * u]; };
+    for (const P of cloakParts) {
+      const n = P.rows * CL.cols;
+      for (let r = 0; r < P.rows; r++) {
+        const sv = P.s0 + (P.s1 - P.s0) * (r / (P.rows - 1)), t = sv / CL.len, [px, py, pz] = at(sv);
+        const W = capeW(t) + P.out, D = capeD(t) + P.out;
+        for (let c = 0; c < CL.cols; c++) {
+          const ph = (c / (CL.cols - 1) - 0.5) * 2 * CL.wrap, k = (r * CL.cols + c) * 3;
+          P.pos[k] = px + W * Math.sin(ph); P.pos[k + 1] = py;
+          P.pos[k + 2] = pz + D * (1 - Math.cos(ph));   // the middle on the cape line, the edges curling forward round the sides
+          P.pos[n * 3 + k] = P.pos[k]; P.pos[n * 3 + k + 1] = P.pos[k + 1]; P.pos[n * 3 + k + 2] = P.pos[k + 2];
+        }
+      }
+      VertexData.ComputeNormals(P.pos, P.idx, P.nrm);
+      P.m.updateVerticesData('position', P.pos); P.m.updateVerticesData('normal', P.nrm);
+    }
+  };
+  drawCloak();
 
   // quiver of bolts on the back
-  const quiver = node('aquiver', cape, V(0.12, -0.26, -0.18)); quiver.rotation.z = -0.35;   // hung over the cloak (not inside it), moving with it
+  const quiver = node('aquiver', cape, V(0.12, -0.26, -0.06)); quiver.rotation.z = -0.35;   // hung over the cloak (not inside it), moving with it
   mk(lathe(scene, 'aquivc', 0.42, t => 0.045 - 0.006 * t, { tess: 10, round: 0.1 }), S.leather, quiver);
   mk(torus('aqband', 0.095, 0.012, 10), S.brass, quiver, V(0, 0.18, 0));
   for (let i = 0; i < 5; i++) mk(box('afletch', 0.02, 0.07, 0.004), S.linen, quiver, V(-0.02 + (i % 3) * 0.02, 0.25, -0.015 + (i >> 1) * 0.02), V(0, i * 0.7, 0));
@@ -270,7 +309,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   mk(lathe(scene, 'ascab', 0.7, t => 0.03 - 0.008 * t, { tess: 6, round: 0.2 }), S.dleather, sheath, V(0, -0.38, 0)).scaling.z = 0.5;
   mk(box('aguard2', 0.2, 0.03, 0.045), S.brass, sheath, V(0, 0, 0));
   mk(lathe(scene, 'agrip2', 0.14, () => 0.018, { tess: 8, round: 0.1 }), S.leather, sheath, V(0, 0.08, 0));
-  const slung = node('aslung', cape, V(-0.05, -0.23, -0.19)); slung.rotation.set(0, 0, 2.3);   // slung over the cloak, so it never cuts through it
+  const slung = node('aslung', cape, V(-0.05, -0.23, -0.05)); slung.rotation.set(0, 0, 2.3);   // slung over the cloak, so it never cuts through it
   // double-barrelled shotgun, along the arm like the crossbow
   const gun = node('agun', elR, V(0, -0.3, 0.04));
   for (const gx of [-1, 1]) mk(lathe(scene, 'agbarrel', 0.6, () => 0.016, { tess: 8, round: 0.05 }), M.iron, gun, V(gx * 0.018, -0.3, 0.03));
@@ -374,6 +413,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         shL.rotation.set(-0.3, 0, -0.5); shR.rotation.set(-0.3, 0, 0.5); elL.rotation.x = elR.rotation.x = -0.2;
         head.rotation.set(0.2, 0, 0.4); cape.rotation.x = 0.1; torso.scaling.y = 1;
         for (const sg of capeSegs.slice(1)) sg.rotation.set(0, 0, 0);
+        drawCloak();
       } else {
         body.rotation.set(0, 0, 0);
         // crouching: hips drop, thighs forward, shins back, a forward lean (feet stay on the ground)
@@ -419,6 +459,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         cape.rotation.set(a.cape + Math.sin(time * 2.3 + id) * 0.03, 0, a.capeZ * 0.5);
         capeSegs[1].rotation.set(a.cape * 0.25 + Math.sin(time * 2.9 + id + 1) * 0.04 * (0.4 + w), 0, a.capeZ * 0.3);
         capeSegs[2].rotation.set(a.cape * 0.2 + Math.sin(time * 3.4 + id + 2) * 0.05 * (0.4 + w), 0, a.capeZ * 0.3);
+        drawCloak();
         const pitch = Math.max(-0.6, Math.min(0.6, a.cur.pitch));
         head.rotation.set(pitch * 0.8 - rk * 0.1, Math.sin(time * 0.37 + id) * 0.1 * idle * (1 - ak), -bend * 0.4);
         if (!sw) {
