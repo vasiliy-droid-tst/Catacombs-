@@ -162,8 +162,8 @@ function chips(color, count) {
 }
 const boneChips = chips(new Color4(0.9, 0.85, 0.72, 1), 18);
 const bloodChips = chips(new Color4(0.32, 0.03, 0.02, 1), 22);
-const fleshFx = (sk, pt, n) => (sk.kind === 'zombie' ? bloodChips : boneChips)(pt, n);
-const hitSound = (sk, pt, crit) => sk.kind === 'zombie' ? sound.fleshHit(pt, crit) : sound.boneHit(pt, crit);
+const fleshFx = (sk, pt, n) => (sk.kind === 'skeleton' ? boneChips : bloodChips)(pt, sk.kind === 'brute' ? n * 1.5 : n);
+const hitSound = (sk, pt, crit) => sk.kind === 'skeleton' ? sound.boneHit(pt, crit) : sound.fleshHit(pt, crit);
 const stoneChips = chips(new Color4(0.5, 0.45, 0.4, 1), 10);
 
 // floating dust in the torchlight
@@ -211,7 +211,7 @@ function newGame() {
   debris = new Debris(level);
   skeletons = level.skeletons.map((p, i) => {
     const c = cellCenter(p.c, p.r);
-    return createSkeleton(scene, M, c.x, c.z, 'sz'.includes(level.grid[p.r][p.c]) ? -1.6 : 0, i + 1, glow, p.kind);
+    return createSkeleton(scene, M, c.x, c.z, 'szgh'.includes(level.grid[p.r][p.c]) ? -1.6 : 0, i + 1, glow, p.kind);
   });
   showHitboxes(skeletons, showZones);
   flowCache.clear();
@@ -347,7 +347,7 @@ function authHit(by, sk, zone, dir, pt, dmg = BOLT.dmg) {
 }
 function showImpact(by, sk, res, dir, pt, w) {
   const mine = by === myId;
-  const zombie = sk.kind === 'zombie';
+  const zombie = sk.kind !== 'skeleton';
   if (!(isGuest() && mine)) { fleshFx(sk, pt, res.killed ? 40 : 18); hitSound(sk, pt, res.zone === 'head'); }
   else if (res.killed) fleshFx(sk, pt, 30);
   if (res.severed) { if (zombie) sound.squelch(pt); else sound.crack(pt); if (isGuest()) sever(sk, res.zone, dir, w); }
@@ -418,7 +418,7 @@ function flushEvents() {
       const blk = shieldBlocks(p, e.from);
       if (blk) {
         // the shield takes it: a little gets through, unless it was timed perfectly (then the attacker reels)
-        const dmg = blk.perfect ? 0 : Math.round(e.dmg * SHIELD.chip);
+        const dmg = blk.perfect ? 0 : Math.round(e.dmg * (e.from.st.chip ?? SHIELD.chip));
         if (blk.perfect) staggerSkeleton(e.from, { x: e.from.x - p.x, z: e.from.z - p.z });
         p.hp = Math.max(1, p.hp - dmg);
         if (p === player) blockedMe(blk.perfect, dmg); else sound.block(blk.perfect);
@@ -440,9 +440,9 @@ function flushEvents() {
   checkOutcome();
 }
 function playSkEvent(type, sk) {
-  const z = sk.kind === 'zombie';
-  if (type === 'wake') z ? sound.groan(sk) : sound.rattle(sk);
-  else if (type === 'windup') z ? sound.growl(sk) : sound.windup(sk);
+  const k = sk.kind;
+  if (type === 'wake') k === 'zombie' ? sound.groan(sk) : k === 'goblin' ? sound.cackle(sk) : k === 'brute' ? sound.roar(sk) : sound.rattle(sk);
+  else if (type === 'windup') k === 'zombie' ? sound.growl(sk) : k === 'goblin' ? sound.hiss(sk) : k === 'brute' ? sound.grunt(sk) : sound.windup(sk);
   else if (type === 'whiff') sound.whoosh(sk);
 }
 function hurtMe(from, down) {
@@ -622,7 +622,7 @@ function tick(dt) {
     const before = Math.floor(sk.phase / Math.PI);
     if (isGuest()) puppetSkeleton(sk, dt, skSnaps.get(sk.id));
     else updateSkeleton(sk, dt, w);
-    if (Math.floor(sk.phase / Math.PI) !== before && !sk.body.dead) sound.shuffle(sk);
+    if (Math.floor(sk.phase / Math.PI) !== before && !sk.body.dead) { if (sk.kind === 'brute') sound.stomp(sk); else sound.shuffle(sk); }
   }
   if (isHost()) { reviveTick(dt); flushEvents(); }
   debris.update(dt);

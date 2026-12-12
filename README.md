@@ -20,14 +20,17 @@ The panel in the top-left shows the last one you hit, part by part. Press **H** 
 
 ## The dead
 
-| | Skeleton | Zombie |
-| --- | --- | --- |
-| Health (body · head · torso · arm · leg) | 100 · 50 · 100 · 25 · 25 | 180 · 70 · 150 · 40 · 45 |
-| Hits for | 15 (bite 6) | 20 (bite 9) |
-| Speed | quick | slow, lurching |
-| Head | one bolt or one sword blow | survives a bolt; one sword blow finishes it |
+| | Skeleton | Zombie | Goblin | Goblin brute |
+| --- | --- | --- | --- | --- |
+| Health (body · head · torso · arm · leg) | 100 · 50 · 100 · 25 · 25 | 180 · 70 · 150 · 40 · 45 | 60 · 30 · 60 · 15 · 18 | 280 · 110 · 230 · 65 · 75 |
+| Hits for | 15 (bite 6) | 20 (bite 9) | 9 | 32 |
+| Size and speed | man-sized, quick | man-sized, slow | small, very quick | huge, slow |
+| Head | one bolt or one sword blow | survives a bolt; one sword blow | anything kills it | two sword blows (or a bolt and a blow) |
 
 Zombies groan when they wake, growl before they grab, and topple over in one piece.
+Goblins cackle, dart in and stab with daggers; they wake from further away.
+Brutes roar, stomp, and swing a spiked club with long reach. They don't flinch once a swing has started,
+and a club blow pushes almost half its damage through a raised shield, so time your blocks.
 
 ## Weapons
 

@@ -127,4 +127,22 @@ test('every zombie and skeleton spawn on the map is reachable from the start', (
   for (const s of level.skeletons) assert.ok(flow[s.r][s.c] < Infinity, `spawn ${s.c},${s.r} unreachable`);
 });
 
+test('a goblin dies to any blow to the head; a brute takes two sword blows to the head', () => {
+  assert.equal(applyHit(newBody('goblin'), 'head', BOLT).killed, true);
+  const b = newBody('brute');
+  assert.equal(applyHit(b, 'head', SWORD).killed, false);
+  assert.equal(applyHit(b, 'head', SWORD).killed, true);
+});
+
+test('brutes hit hardest and reach furthest; goblins hit lightly', () => {
+  const g = abilities(newBody('goblin')), k = abilities(newBody()), b = abilities(newBody('brute'));
+  assert.ok(g.damage < k.damage && b.damage > 25);
+  assert.ok(b.reach > k.reach && g.reach < k.reach);
+});
+
+test('the map has goblins and brutes in both halves', () => {
+  const level = parseMap(), n = k => level.skeletons.filter(s => s.kind === k).length;
+  assert.ok(n('goblin') >= 4); assert.equal(n('brute'), 2);
+});
+
 console.log(`\n${n} tests passed`);

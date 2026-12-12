@@ -21,6 +21,9 @@ export const BODY_HP = 100;
 export const KINDS = {
   skeleton: { label: 'Skeleton', body: 100, hp: { head: 50, torso: 100, armL: 25, armR: 25, legL: 25, legR: 25 }, damage: 15, bite: 6 },
   zombie:   { label: 'Zombie',   body: 180, hp: { head: 70, torso: 150, armL: 40, armR: 40, legL: 45, legR: 45 }, damage: 20, bite: 9 },
+  // goblins: small, quick and frail (any blow to the head kills), and the big brutes that lead them
+  goblin:   { label: 'Goblin',       body: 60,  hp: { head: 30, torso: 60, armL: 15, armR: 15, legL: 18, legR: 18 }, damage: 9, bite: 5, reach: 0.85 },
+  brute:    { label: 'Goblin brute', body: 280, hp: { head: 110, torso: 230, armL: 65, armR: 65, legL: 75, legR: 75 }, damage: 32, bite: 12, reach: 1.4 },
 };
 
 export function newBody(kind = 'skeleton') {
@@ -62,7 +65,7 @@ export function abilities(b) {
     speed: legs === 2 ? 1 : legs === 1 ? 0.4 : (arms > 0 ? 0.28 : 0.12),
     attackTime: arms === 2 ? 1 : arms === 1 ? 1.5 : 1.2,   // wind-up multiplier
     damage: arms > 0 ? K.damage : K.bite,                   // no arms: it bites
-    reach: crawling ? 1.2 : 1.6,
+    reach: (crawling ? 1.2 : 1.6) * (K.reach || 1),
     bites: arms === 0,
   };
 }

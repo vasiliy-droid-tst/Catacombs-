@@ -111,6 +111,12 @@ export class Sound {
     this.noise(0.08, 1300, 0.25, { pos, q: 2, decay: 4, sweep: 0.5 });
   }
   squelch(pos) { this.noise(0.25, 380, 0.6, { pos, type: 'lowpass', decay: 2, sweep: 0.4 }); this.noise(0.1, 900, 0.2, { pos, q: 3, decay: 3 }); }
+  // goblins: a shrill cackle and a hiss; brutes: a deep roar, a grunt, heavy footfalls
+  cackle(pos) { for (let i = 0; i < 5; i++) { const f = 700 + Math.random() * 250; this.tone(f, f * 1.3, 0.08, 0.1, { type: 'square', pos, delay: i * 0.11 }); } }
+  hiss(pos) { this.noise(0.35, 3500, 0.2, { pos, q: 1.5, decay: 1.5 }); this.tone(500, 380, 0.25, 0.06, { type: 'sawtooth', pos }); }
+  roar(pos) { this.tone(70, 45, 1.4, 0.35, { type: 'sawtooth', pos }); this.tone(105, 70, 1.2, 0.15, { type: 'sawtooth', pos, delay: 0.05 }); this.noise(1.2, 250, 0.4, { pos, q: 1, decay: 1.3 }); }
+  grunt(pos) { this.tone(85, 55, 0.4, 0.3, { type: 'sawtooth', pos }); this.noise(0.3, 220, 0.3, { pos, type: 'lowpass', decay: 2 }); }
+  stomp(pos) { this.noise(0.18, 110, 0.7, { pos, type: 'lowpass', decay: 2.5 }); }
   thud(pos) { this.noise(0.35, 140, 0.9, { pos, type: 'lowpass', decay: 2 }); }
   // sword and shield
   swing() { this.noise(0.22, 700, 0.4, { sweep: 2.8, q: 1.2, decay: 1.5 }); }

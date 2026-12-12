@@ -2,8 +2,9 @@
 //   #  wall            N  wall with a burial niche     T  wall with a torch
 //   .  upper floor     P  player start                S  skeleton (upper)    B  bone pile (upper)
 //   v  ramp down (heading south)
-//   Z  zombie (upper)
+//   Z  zombie (upper)    G  goblin (upper)      H  goblin brute (upper)
 //   l  crypt floor     s  skeleton (crypt)            b  bone pile (crypt)   z  zombie (crypt)
+//   g  goblin (crypt)  h  goblin brute (crypt)
 //   O  pillar (crypt)  X  sarcophagus (crypt)
 export const MAP = [
   '####N#######T####N###',
@@ -11,21 +12,21 @@ export const MAP = [
   '#...#.#####.#####...#',
   '##.##.#...#.#...#.#.#',
   '#...#.#.S.T.N.B.#.#.#',
-  '#.B.T.#...#.#...#.#.#',
+  '#.B.T.#...#.#...#.#G#',
   '#...#.##.##.##.##.#.#',
-  '###.#.............#.#',
+  '###.#...H.........#.#',
   '#...####.#N.##.####.#',
-  '#.#....#.#...#.#..Z.#',
+  '#.#.G..#.#...#.#..Z.#',
   '#.#.S..T.#.S.#.T..B.#',
-  '#.#....#.#...#.#....#',
+  '#.#...G#.#...#.#....#',
   '#.####.#.##v##.#.####',
   '#..Z...N..#v#..N....#',
   '#####.#####v#####.###',
-  '####llllzllllllll####',
+  '####llllzlllllllg####',
   '####lOlllXlXlllOl####',
-  '###Tllslllllllsll####',
+  '###Tllslllhlllsll####',
   '####lOlllbllllbOl####',
-  '####llllllllzllll####',
+  '####lgllllllzllll####',
   '####N####T#####N#####',
 ];
 
@@ -35,7 +36,7 @@ export const LOW = -1.6;      // crypt floor height
 export const STEP = 0.55;     // highest edge a walker can step up
 
 const WALLS = new Set(['#', 'N', 'T']);
-const LOWER = new Set(['l', 's', 'b', 'O', 'X', 'z']);
+const LOWER = new Set(['l', 's', 'b', 'O', 'X', 'z', 'g', 'h']);
 
 export function parseMap(rows = MAP) {
   const H = rows.length, W = rows[0].length;
@@ -48,6 +49,8 @@ export function parseMap(rows = MAP) {
       if (ch === 'P') level.start = { c, r };
       if (ch === 'S' || ch === 's') level.skeletons.push({ c, r, kind: 'skeleton' });
       if (ch === 'Z' || ch === 'z') level.skeletons.push({ c, r, kind: 'zombie' });
+      if (ch === 'G' || ch === 'g') level.skeletons.push({ c, r, kind: 'goblin' });
+      if (ch === 'H' || ch === 'h') level.skeletons.push({ c, r, kind: 'brute' });
       if (ch === 'T') level.torches.push({ c, r });
       if (ch === 'N') level.niches.push({ c, r });
       if (ch === 'B' || ch === 'b') level.bones.push({ c, r });
