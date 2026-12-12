@@ -23,7 +23,7 @@ const $ = id => document.getElementById(id);
 const P = { walk: 3.3, run: 5.6, accel: 14, eye: 1.62, radius: 0.32, hp: 100 };
 // jumping (about a metre up) and pulling yourself onto a ledge your hands reach mid-jump
 const JUMP = { v: 6.2, reach: 0.95, climb: 0.5, probe: 0.4 };
-const BOLT = { dmg: 25, reload: 0.85, range: 45 };
+const BOLT = { dmg: 25, reload: 2.5, range: 45 };
 // sword: one swing every half second; the blow lands 40% of the way through the swing
 const SWORD = { dmg: 34, time: 0.5, hitAt: 0.4, reach: 2.4 };
 // shield: blocks blows from the front; raise it just before a blow lands to knock the attacker off balance
@@ -232,6 +232,45 @@ function poseSwordArm() {
 }
 fpArm(shield, new Vector3(0.02, -0.02, -0.07), new Vector3(-0.25, -0.35, -0.9), { fist: [0.1, 0.08, 0.06] }); // behind the shield
 fpArm(bow, new Vector3(0, -0.1, -0.14), new Vector3(0.2, -0.45, -0.85));                                // crossbow grip
+// crossbow reload (seconds after the shot): the bow turns to show its top, the left hand hooks the string back to
+// the catch, fetches a new bolt and lays it in the groove, then goes back to the torch
+const XR = { present: [0, 0.3], reach: [0.15, 0.55], draw: [0.55, 1.25], fetch: [1.25, 1.6], lay: [1.6, 2.05], away: [2.05, 2.4], back: [2.15, 2.5] };
+const xbHand = new TransformNode('xbHand', scene); xbHand.parent = bow;
+fpArm(xbHand, Vector3.Zero(), new Vector3(-0.5, -0.65, -0.35), { fist: [0.075, 0.06, 0.08] });
+xbHand.setEnabled(false);
+const XB_OUT = new Vector3(-0.42, -0.3, -0.2), XB_PICK = new Vector3(-0.26, 0.02, -0.12), XB_CARRY = new Vector3(0, -0.035, 0.07);   // hand → bolt
+function poseBowReload(unzoom) {
+  const on = player.weapon === 'bow' && player.reload > 0 && !player.dead;
+  const e = on ? BOLT.reload - player.reload : 99;
+  const k = r => smooth(r[0], r[1], e);
+  // the bow turns towards you a little
+  const p = on ? k(XR.present) * (1 - k(XR.back)) : 0;
+  // in towards the middle and a little forward, tipped just enough to see along the groove (more turns the stock's end at you)
+  bow.rotation.x += 0.1 * p; bow.rotation.z = 0.1 * p; bow.rotation.y = -0.16 * p;     // (x already holds the recoil)
+  bow.position.x -= 0.08 * p * unzoom; bow.position.y -= 0.01 * p * unzoom; bow.position.z += 0.05 * p * unzoom;
+  // the string: snapped straight at the shot, drawn back by the hand
+  const nz = on ? BOW_TIP.z + (BOW_NUT.drawn - BOW_TIP.z) * k(XR.draw) : BOW_NUT.drawn;
+  drawString(nz);
+  // the hand
+  const hookAt = new Vector3(0, 0.055, nz - 0.02), seat = new Vector3(0, 0.042, BOW_NUT.drawn + 0.18);
+  const handSeat = seat.subtract(XB_CARRY);
+  let hand = null;
+  if (on && e >= XR.reach[0] && e < XR.away[1]) {
+    if (e < XR.reach[1]) hand = Vector3.Lerp(XB_OUT, new Vector3(0, 0.055, BOW_TIP.z - 0.02), k(XR.reach));
+    else if (e < XR.draw[1]) hand = hookAt;
+    else if (e < XR.fetch[1]) hand = Vector3.Lerp(hookAt, XB_PICK, k(XR.fetch));
+    else if (e < XR.lay[1]) { const t = k(XR.lay); hand = Vector3.Lerp(XB_PICK, handSeat, t); hand.y += Math.sin(t * Math.PI) * 0.05; }
+    else hand = Vector3.Lerp(handSeat, XB_OUT, k(XR.away));
+  }
+  xbHand.setEnabled(!!hand && !view3);
+  if (hand) { xbHand.position.copyFrom(hand); xbHand.rotation.set(0, 0, 0); }
+  // the new bolt: in the hand from the fetch, laid in the groove
+  loadedBolt.isVisible = !on || e >= XR.fetch[1];
+  if (on && e >= XR.fetch[1] && e < XR.lay[1] && hand) { loadedBolt.position.copyFrom(hand.add(XB_CARRY)); loadedBolt.rotation.set(Math.PI / 2 - 0.25 * (1 - k(XR.lay)), 0.4 * (1 - k(XR.lay)), 0); }
+  else { loadedBolt.position.copyFrom(seat); loadedBolt.rotation.set(Math.PI / 2, 0, 0); }
+  // the torch hand drops out of the way meanwhile
+  if (on) reloadDip = Math.max(reloadDip, smooth(0, 0.25, e) * (1 - smooth(XR.away[0], XR.back[1], e)));
+}
 fpArm(torchHand, new Vector3(0, -0.02, 0), new Vector3(-0.2, -0.55, -0.8), { fist: [0.09, 0.11, 0.09] }); // torch hand
 
 // double-barrelled shotgun in the right hand; the left hand joins it on the fore-end once the torch is put away.
@@ -1357,6 +1396,7 @@ function render(dt, cmd) {
   bow.rotation.x = -player.recoil * 0.25;
   gun.rotation.x = -player.recoil * 0.28;
   poseReload();
+  poseBowReload(unzoom);
   gun.position.scaleInPlace(unzoom);
   if (flashT > 0 && (flashT -= dt) <= 0) { flash.isVisible = false; flashLight.setEnabled(false); }
   if (flash.isVisible) flash.rotation.z = Math.random() * 6;
@@ -1381,12 +1421,8 @@ function render(dt, cmd) {
     shield.position.set(-0.42 + 0.27 * b, -0.42 + 0.16 * b - kick * 0.5, 0.62 - 0.1 * b - kick);
     shield.rotation.set(0.15 - 0.1 * b, -0.75 + 0.7 * b, 0.1);
   }
-  loadedBolt.isVisible = player.reload <= 0.15;
   const tipLit = player.boltKind === 'fire' && player.weapon === 'bow' && loadedBolt.isVisible && !view3 && !player.dead && player.swap <= 0;
   if (tipLit !== fireTipOn) { fireTipOn = tipLit; if (tipLit) { fireTip.ps.start(); fireTip.sp.start(); } else { fireTip.ps.stop(); fireTip.sp.stop(); } }
-  // loosed: the string snaps straight across the tips, then is cranked back to the catch through the reload
-  const pull = player.reload > 0 ? Math.min(1, Math.max(0, (1 - player.reload / BOLT.reload) / 0.8)) : 1;
-  drawString(BOW_TIP.z + (BOW_NUT.drawn - BOW_TIP.z) * pull * pull * (3 - 2 * pull));
   // flicker
   const fl = (s) => 0.82 + 0.1 * Math.sin(time * 11 + s) + 0.06 * Math.sin(time * 23.7 + s * 2.1) + 0.04 * Math.sin(time * 41 + s);
   torchLight.intensity = (TORCH.glow + (1.1 - TORCH.glow) * tk) * fl(0.3); heldLight.intensity = (0.45 + 0.65 * tk) * fl(0.3);

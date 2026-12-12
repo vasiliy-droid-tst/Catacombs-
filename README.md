@@ -38,7 +38,7 @@ and a club blow pushes almost half its damage through a raised shield, so time y
 
 ## Weapons
 
-- **Crossbow** (1): 25 damage, long range, one bolt every 0.85 s. The twang wakes the dead nearby.
+- **Crossbow** (1): 25 damage, long range, one bolt every 2.5 s: after each shot your free hand draws the string back to the catch and lays in a new bolt. The twang wakes the dead nearby.
   **Fire bolts**: while aiming (hold right click), turn the mouse wheel to switch between plain and fire bolts
   (or press B; phone: the BOLT button). A fire bolt burns on the crossbow, flies where you can see it lighting the
   walls as it passes, and burns where it lands: about 8 s in a wall, a few seconds on one of the dead (it follows them).
