@@ -3,7 +3,7 @@ import {
   Engine, Scene, Color3, Color4, Vector3, Matrix, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
   TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion,
 } from '../vendor/babylon.js';
-import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt } from './map.js';
+import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight } from './map.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame } from './level.js';
 import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton } from './skeleton.js';
@@ -25,8 +25,17 @@ const BOLT = { dmg: 25, reload: 0.85, range: 45 };
 const SWORD = { dmg: 34, time: 0.5, hitAt: 0.4, reach: 2.4 };
 // shield: blocks blows from the front; raise it just before a blow lands to knock the attacker off balance
 const SHIELD = { arc: 1.25, chip: 0.2, perfect: 0.3, slow: 0.55 };
-const DMG = { bow: BOLT.dmg, sword: SWORD.dmg };
-const LEAN = { dist: 0.55, roll: 0.14 };
+// shotgun: a spread of pellets, each hitting its own zone; full damage up close, fading with distance
+const GUN = { pellets: 8, dmg: 11, spread: 0.065, range: 24, full: 6, fade: 14, reload: 1.1 };
+const DMG = { bow: BOLT.dmg, sword: SWORD.dmg, gun: GUN.dmg };
+const WEAPONS = ['bow', 'sword', 'gun'];
+const RELOAD = { bow: BOLT.reload, gun: GUN.reload };
+const LEAN = { dist: 1.0, roll: 0.2 };
+// crouching: lower eye, slower, and blows land less squarely
+const CROUCH = { eye: 1.02, speed: 0.5, dmg: 0.6 };
+// putting the torch away: enemies only make you out up close (see DARK in skeleton.js), unless a wall torch
+// lights you up or a shotgun blast gives you away; a faint glow is all you have to see by
+const TORCH = { wallNear: 3.2, blastShow: 1.2, glow: 0.1 };
 
 // ------------------------------------------------------------------ engine and scene
 const canvas = $('c');
@@ -79,6 +88,7 @@ function heldMat(src) {
     const m = new StandardMaterial(src.name + '-held', scene);
     m.diffuseColor = src.diffuseColor.clone(); m.specularColor = src.specularColor.clone();
     m.diffuseTexture = src.diffuseTexture || null;
+    m.emissiveColor = src.diffuseColor.scale(0.22);     // faces turned from the hand light still read
     m.fogEnabled = false; m.maxSimultaneousLights = 2; heldMats[src.name] = m;
   }
   return heldMats[src.name];
@@ -138,7 +148,7 @@ function swingPose(s) {
 
 // your own hands: a gloved fist on each thing you hold, and a sleeved forearm reaching back out of view
 const gloveMat = new StandardMaterial('fpGlove', scene);
-gloveMat.diffuseColor = new Color3(0.3, 0.19, 0.1); gloveMat.specularColor = new Color3(0.12, 0.1, 0.08); gloveMat.fogEnabled = false; gloveMat.maxSimultaneousLights = 2;
+gloveMat.diffuseColor = new Color3(0.3, 0.19, 0.1); gloveMat.specularColor = new Color3(0.12, 0.1, 0.08); gloveMat.fogEnabled = false; gloveMat.maxSimultaneousLights = 2; gloveMat.emissiveColor = new Color3(0.07, 0.045, 0.025);   // so the back of a fist isn't a black block
 const sleeveMat = new StandardMaterial('fpSleeve', scene);
 sleeveMat.diffuseColor = Color3.FromHexString(COLORS[0]).scale(0.3).add(new Color3(0.12, 0.1, 0.08)); sleeveMat.specularColor = Color3.Black(); sleeveMat.fogEnabled = false; sleeveMat.maxSimultaneousLights = 2;
 function fpMesh(m, mat, parent) { m.parent = parent; m.material = mat; m.renderingGroupId = 1; m.isPickable = false; heldMeshes.push(m); return m; }
@@ -173,6 +183,44 @@ function poseSwordArm() {
 fpArm(shield, new Vector3(0.02, -0.02, -0.07), new Vector3(-0.25, -0.35, -0.9), { fist: [0.1, 0.08, 0.06] }); // behind the shield
 fpArm(bow, new Vector3(0, -0.1, -0.14), new Vector3(0.2, -0.45, -0.85));                                // crossbow grip
 fpArm(torchHand, new Vector3(0, -0.02, 0), new Vector3(-0.2, -0.55, -0.8), { fist: [0.09, 0.11, 0.09] }); // torch hand
+
+// double-barrelled shotgun in the right hand; the left hand joins it on the fore-end once the torch is put away
+const gun = new TransformNode('shotgun', scene); gun.parent = held; gun.position.set(0.075, -0.2, 0.47); gun.rotation.y = -0.03; gun.scaling.setAll(0.8);
+const boreMat = new StandardMaterial('gunBore', scene); boreMat.diffuseColor = new Color3(0.02, 0.02, 0.02); boreMat.specularColor = Color3.Black();
+const brass = new StandardMaterial('gunBrass', scene); brass.diffuseColor = new Color3(0.62, 0.48, 0.22); brass.specularColor = new Color3(0.8, 0.65, 0.35); brass.emissiveColor = new Color3(0.12, 0.09, 0.04);
+const gcyl = (n, h, d, mat, x, y, z, t = 12) => { const m = heldMesh(MeshBuilder.CreateCylinder(n, { height: h, diameter: d, tessellation: t }, scene), mat, gun); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); return m; };
+const gbox = (n, w, h, d, mat, x, y, z, rx = 0) => { const m = heldMesh(MeshBuilder.CreateBox(n, { width: w, height: h, depth: d }, scene), mat, gun); m.position.set(x, y, z); m.rotation.x = rx; return m; };
+for (const sx of [-1, 1]) {
+  gcyl('gbarrel', 0.62, 0.03, steel, sx * 0.016, 0.035, 0.25);
+  gcyl('gmuzzle', 0.025, 0.035, iron, sx * 0.016, 0.035, 0.55);
+  gcyl('gbore', 0.006, 0.021, boreMat, sx * 0.016, 0.035, 0.561, 8);
+  gbox('ghammer', 0.012, 0.035, 0.02, iron, sx * 0.02, 0.07, -0.115, -0.5);
+  gbox('gplate', 0.004, 0.06, 0.11, brass, sx * 0.038, 0.018, -0.06);          // engraved side plates
+}
+gbox('grib', 0.012, 0.008, 0.6, iron, 0, 0.054, 0.25);
+heldMesh(MeshBuilder.CreateSphere('gbead', { diameter: 0.012, segments: 6 }, scene), brass, gun).position.set(0, 0.062, 0.535);
+gbox('glug', 0.03, 0.02, 0.1, iron, 0, 0.012, 0.03);
+const fore = gcyl('gfore', 0.22, 0.07, wood, 0, 0.004, 0.15); fore.scaling.set(0.95, 1, 0.62);   // rounded beavertail fore-end
+gbox('greceiver', 0.068, 0.07, 0.13, steel, 0, 0.018, -0.06);
+const lever = gbox('glever', 0.014, 0.01, 0.06, steel, 0.012, 0.062, -0.08); lever.rotation.y = 0.35;  // top lever
+const guard = heldMesh(MeshBuilder.CreateTorus('gguard', { diameter: 0.05, thickness: 0.007, tessellation: 14 }, scene), iron, gun);
+guard.position.set(0, -0.032, -0.08); guard.rotation.z = Math.PI / 2;
+gbox('gtrigger', 0.008, 0.028, 0.008, steel, 0, -0.028, -0.07, 0.3);
+gbox('gwrist', 0.05, 0.068, 0.16, wood, 0, 0.012, -0.2, 0.16);
+gbox('gcomb', 0.044, 0.03, 0.12, wood, 0, 0.04, -0.22, 0.1);
+gbox('gbutt', 0.052, 0.1, 0.2, wood, 0, -0.085, -0.32, 0.55);    // dropping away under the view, into the shoulder
+fpArm(gun, new Vector3(0, -0.05, -0.17), new Vector3(0.2, -0.45, -0.85));
+const gunHand = new TransformNode('gunHand', scene); gunHand.parent = gun;
+fpArm(gunHand, new Vector3(-0.01, -0.03, 0.16), new Vector3(-0.45, -0.5, -0.74), { fist: [0.09, 0.075, 0.11] });
+gunHand.setEnabled(false);
+const flashMat = new StandardMaterial('muzzleFlash', scene);
+flashMat.emissiveColor = new Color3(1, 0.75, 0.35); flashMat.disableLighting = true; flashMat.alpha = 0.9; flashMat.fogEnabled = false;
+const flash = fpMesh(MeshBuilder.CreateSphere('gflash', { diameter: 0.16, segments: 6 }, scene), flashMat, gun);
+flash.position.set(0, 0.035, 0.64); flash.scaling.set(1, 1, 2.2); flash.isVisible = false;
+const flashLight = new PointLight('muzzleLight', new Vector3(0.15, -0.1, 1.0), scene);
+flashLight.parent = camera; flashLight.diffuse = new Color3(1, 0.7, 0.35); flashLight.specular = new Color3(0.4, 0.3, 0.15);
+flashLight.intensity = 3; flashLight.range = 14; flashLight.setEnabled(false);
+let flashT = 0;
 
 torchLight.excludedMeshes = heldMeshes;
 for (const t of built.torches) t.light.excludedMeshes.push(...heldMeshes);
@@ -317,8 +365,8 @@ function newGame() {
   for (const b of stuck.splice(0)) b.dispose();
   const s = spawnFor(myId);
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
-    weapon: player?.weapon || 'bow', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0 };
-  for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0, blk: 0 }); if (rp.avatar) rp.avatar.cur = null; }
+    weapon: player?.weapon || 'bow', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0 };
+  for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 }); if (rp.avatar) rp.avatar.cur = null; }
   skSnaps.clear();
   makeSelf();
   input.yaw = Math.PI / 2; input.pitch = 0.05;
@@ -334,6 +382,7 @@ function newGame() {
   stats = { t: 0, shots: 0, swings: 0, hits: 0, heads: 0, severed: 0, kills: 0, blocks: 0 };
   lastTarget = null;
   $('target').hidden = true; $('log').innerHTML = '';
+  $('tTorch').classList.remove('down');
   updateHUD(); showWeapon();
 }
 
@@ -343,6 +392,7 @@ let events = [];
 
 // ------------------------------------------------------------------ shooting
 function fire() {
+  if (player.weapon === 'gun') { fireGun(); return; }
   if (player.reload > 0 || player.dead) return;
   player.reload = BOLT.reload; player.recoil = 1; stats.shots++;
   sound.twang();
@@ -367,6 +417,73 @@ function fire() {
     if (net) net.send({ t: 'bolt', p: [pt.x, pt.y, pt.z], d: [dir.x, dir.y, dir.z] });
   }
 }
+// one blast: every pellet takes its own path and hits its own zone
+function fireGun() {
+  if (player.reload > 0 || player.dead) return;
+  player.reload = GUN.reload; player.recoil = 1.6; player.shake = Math.max(player.shake, 0.22); stats.shots++;
+  player.pumped = false; player.litT = stats.t + TORCH.blastShow;
+  sound.boom();
+  flashT = 0.06; flash.isVisible = true; flashLight.setEnabled(true);
+  const origin = camera.globalPosition.clone();
+  const fwd = camera.getDirection(new Vector3(0, 0, 1)).normalize();
+  const pred = m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled();
+  const hits = [];
+  let chipped = 0;
+  for (let i = 0; i < GUN.pellets; i++) {
+    const a = Math.random() * Math.PI * 2, r = GUN.spread * Math.sqrt(Math.random());
+    const d = camera.getDirection(new Vector3(Math.cos(a) * r, Math.sin(a) * r, 1)).normalize();
+    const pick = scene.pickWithRay(new Ray(origin, d, GUN.range), pred);
+    if (!pick?.hit) continue;
+    const pt = pick.pickedPoint;
+    if (pick.pickedMesh.metadata.pick === 'zone') {
+      const { zone, sk } = pick.pickedMesh.metadata;
+      const fall = pick.distance <= GUN.full ? 1 : Math.max(0.3, 1 - (pick.distance - GUN.full) / GUN.fade);
+      hits.push({ sk, zone, d, pt, dmg: Math.round(GUN.dmg * fall * 10) / 10 });
+    } else if (chipped++ < 5) stoneChips(pt, 4);
+  }
+  if (chipped) sound.stoneHit(origin.add(fwd.scale(4)));
+  if (isHost()) wakeNear(player.x, player.z, 6);
+  if (net) net.send({ t: 'fire', w: 'gun', id: myId, x: player.x, z: player.z });
+  if (!hits.length) return;
+  if (isGuest()) {
+    for (const h of hits) fleshFx(h.sk, h.pt, 8);
+    hitSound(hits[0].sk, hits[0].pt, hits.some(h => h.zone === 'head'));
+    net.send({ t: 'blast', list: hits.map(h => ({ sk: h.sk.id, zone: h.zone, dmg: h.dmg, dir: [h.d.x, h.d.y, h.d.z], pt: [h.pt.x, h.pt.y, h.pt.z] })) });
+  } else blastHits(myId, hits);
+}
+// host (or solo): apply a blast's pellets quietly, then report one line per target
+function blastHits(by, hits) {
+  const per = new Map();
+  for (const h of hits) {
+    if (!h.sk || h.sk.body.dead) continue;
+    const dmg = Math.min(GUN.dmg, Math.max(0, +h.dmg || 0));     // guests can't claim more than a full pellet
+    const r = authHit(by, h.sk, h.zone, h.d, h.pt, dmg, { quiet: true });
+    if (!r) continue;
+    const t = per.get(h.sk) || { n: 0, dmg: 0, killed: false, severed: false, zone: h.zone };
+    t.n++; t.dmg += r.dmg; t.killed ||= r.killed; t.severed ||= r.severed; per.set(h.sk, t);
+  }
+  for (const [sk, t] of per) {
+    const sum = { sk: sk.id, n: t.n, dmg: Math.round(t.dmg), killed: t.killed, severed: t.severed, zone: t.zone };
+    showBlast(by, sk, sum);
+    if (net) net.send({ t: 'blastres', by, ...sum });
+  }
+}
+function showBlast(by, sk, t) {
+  const what = `${t.n} pellet${t.n > 1 ? 's' : ''} −${t.dmg}${t.severed ? ' · severed' : ''}${t.killed ? ' · dead' : ''}`;
+  if (by === myId) {
+    stats.hits++;
+    $('popup').innerHTML = `<span class="${t.killed ? 'kill' : t.severed ? 'sev' : ''}">Shotgun · ${what}</span>`;
+    $('popup').classList.add('on'); popupT = 0.05;
+    const hm = $('hitmark'); hm.classList.add('on'); hm.classList.toggle('kill', t.killed); hitT = 0.08;
+    logLine(`${sk.label} ${sk.id} · ${what}`);
+    lastTarget = sk; drawTarget(t.zone);
+  } else {
+    if (lastTarget === sk) drawTarget(t.zone);
+    logLine(`${nameOf(by)} · ${sk.label} ${sk.id} · ${what}`, true);
+  }
+  updateHUD();
+}
+
 // ------------------------------------------------------------------ sword and shield
 function attack() {
   if (player.weapon === 'bow') fire(); else swingSword();
@@ -412,6 +529,7 @@ function showWeapon() {
   for (const el of document.querySelectorAll('#weapon span')) el.classList.toggle('on', el.dataset.w === player.weapon);
   $('tBlock').hidden = player.weapon !== 'sword';
   $('tFire').textContent = player.weapon === 'sword' ? 'SWING' : 'FIRE';
+  $('tSwap').textContent = { bow: '⇄ 1', sword: '⇄ 2', gun: '⇄ 3' }[player.weapon];
 }
 // is this player holding the shield up towards the attacker?
 function shieldBlocks(p, sk) {
@@ -442,24 +560,38 @@ function stickBolt(pt, dir, loud) {
   if (stuck.length > 40) stuck.shift().dispose();
 }
 // gunfire wakes skeletons within a few cells
-function wakeNear(x, z) {
+// can the dead see you? a lit torch, a wall torch close by, or the flash of a shotgun gives you away
+function isLit(p) {
+  if (p.torch !== false || p.dead || (p.litT || 0) > stats.t) return true;
+  for (const t of built.torches) { const tp = t.light.position; if (Math.hypot(tp.x - p.x, tp.z - p.z) < TORCH.wallNear) return true; }
+  return false;
+}
+function toggleTorch() {
+  if (player.dead) return;
+  player.torch = !player.torch;
+  sound.swing();
+  logLine(player.torch ? 'Torch lit' : 'Torch put away — the dead won\'t see you unless you get close', true);
+  $('tTorch').classList.toggle('down', !player.torch);
+}
+function wakeNear(x, z, cells = 4) {
   const pc = cellOf(x, z), w = world();
   for (const sk of skeletons) {
     const sc = cellOf(sk.x, sk.z);
-    if (Math.abs(sc.c - pc.c) + Math.abs(sc.r - pc.r) <= 4) wake(sk, w);
+    if (Math.abs(sc.c - pc.c) + Math.abs(sc.r - pc.r) <= cells) wake(sk, w);
   }
 }
 // host (or solo): apply a hit, show it, and tell the guests
-function authHit(by, sk, zone, dir, pt, dmg = BOLT.dmg) {
-  if (!sk || sk.body.dead) return;
+function authHit(by, sk, zone, dir, pt, dmg = BOLT.dmg, opts = {}) {
+  if (!sk || sk.body.dead) return null;
   const w = world();
   const res = hitSkeleton(sk, zone, dmg, dir, w);
-  if (!res) return;
-  showImpact(by, sk, res, dir, pt, w);
-  if (net) net.send({ t: 'hitres', by, sk: sk.id, res, part: sk.body.parts[zone], hp: sk.body.hp, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
+  if (!res) return null;
+  showImpact(by, sk, res, dir, pt, w, opts);
+  if (net) net.send({ t: 'hitres', by, q: opts.quiet ? 1 : 0, sk: sk.id, res, part: sk.body.parts[zone], hp: sk.body.hp, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
   flushEvents();
+  return res;
 }
-function showImpact(by, sk, res, dir, pt, w) {
+function showImpact(by, sk, res, dir, pt, w, opts = {}) {
   const mine = by === myId;
   const zombie = sk.kind !== 'skeleton';
   if (!(isGuest() && mine)) { fleshFx(sk, pt, res.killed ? 40 : 18); hitSound(sk, pt, res.zone === 'head'); }
@@ -467,12 +599,11 @@ function showImpact(by, sk, res, dir, pt, w) {
   if (res.severed) { if (zombie) sound.squelch(pt); else sound.crack(pt); if (isGuest()) sever(sk, res.zone, dir, w); }
   if (res.killed) { killSkeleton(sk, res, dir, w); if (zombie) { sound.squelch(pt); setTimeout(() => sound.thud(sk), 450); } else sound.clatter(pt); }
   if (mine) {
-    stats.hits++;
     if (res.zone === 'head') stats.heads++;
     if (res.severed) stats.severed++;
     if (res.killed) stats.kills++;
-    showHit(sk, res);
-  } else {
+    if (!opts.quiet) { stats.hits++; showHit(sk, res); }
+  } else if (!opts.quiet) {
     if (lastTarget === sk) drawTarget(res.zone);
     logLine(`${nameOf(by)} · ${sk.label} ${sk.id} · ${res.label}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`, true);
     updateHUD();
@@ -532,13 +663,15 @@ function flushEvents() {
       const blk = shieldBlocks(p, e.from);
       if (blk) {
         // the shield takes it: a little gets through, unless it was timed perfectly (then the attacker reels)
-        const dmg = blk.perfect ? 0 : Math.round(e.dmg * (e.from.st.chip ?? SHIELD.chip));
+        const dmg = blk.perfect ? 0 : Math.round(e.dmg * (e.from.st.chip ?? SHIELD.chip) * ((p === player ? player.crouch : p.crouch) ? CROUCH.dmg : 1));
         if (blk.perfect) staggerSkeleton(e.from, { x: e.from.x - p.x, z: e.from.z - p.z });
         p.hp = Math.max(1, p.hp - dmg);
         if (p === player) blockedMe(blk.perfect, dmg); else sound.block(blk.perfect);
         out.push({ k: 'block', id: p.id, dmg, sk: e.from.id, perfect: blk.perfect });
         continue;
       }
+      const crouched = p === player ? player.crouch : !!p.crouch;
+      e.dmg = crouched ? Math.round(e.dmg * CROUCH.dmg) : e.dmg;
       p.hp -= e.dmg;
       if (p.hp <= 0) { p.hp = 0; p.dead = true; p.revive = 0; }
       if (p === player) hurtMe(e.from, p.dead);
@@ -646,10 +779,13 @@ input.onKey = code => {
   if (state === 'playing') {
     if (code === 'Digit1') setWeapon('bow');
     else if (code === 'Digit2') setWeapon('sword');
-    else if (code === 'Swap') setWeapon(player.weapon === 'bow' ? 'sword' : 'bow');
+    else if (code === 'Digit3') setWeapon('gun');
+    else if (code === 'Swap') cycleWeapon(1);
+    else if (code === 'KeyT' || code === 'Torch') toggleTorch();
   }
 };
-input.onWheel = () => { if (state === 'playing') setWeapon(player.weapon === 'bow' ? 'sword' : 'bow'); };
+const cycleWeapon = step => setWeapon(WEAPONS[(WEAPONS.indexOf(player.weapon) + step + WEAPONS.length) % WEAPONS.length]);
+input.onWheel = dir => { if (state === 'playing') cycleWeapon(dir); };
 $('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; newGame(); begin(); };
 $('resume').onclick = resume;
 $('restart1').onclick = () => { if (isGuest()) return; startRound(); };
@@ -671,7 +807,7 @@ $('sens').value = (input.sens / 0.0022).toFixed(2);
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {
-  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR') });
+  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch') });
   const checkRot = () => { $('rotate').hidden = !(innerHeight > innerWidth && state !== 'menu'); };
   addEventListener('resize', checkRot); setInterval(checkRot, 800);
 }
@@ -699,7 +835,9 @@ function tick(dt) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
     let mx = fx * cmd.forward + rx * cmd.strafe, mz = fz * cmd.forward + rz * cmd.strafe;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
-    const speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 ? P.run : P.walk;
+    player.crouch = !!cmd.crouch;
+    let speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 && !player.crouch ? P.run : P.walk;
+    if (player.crouch) speed *= CROUCH.speed;
     const k = Math.min(1, P.accel * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
     moveBody(level, player, player.vx * dt, player.vz * dt, [...skeletons, ...remotes.values()]);
@@ -719,7 +857,7 @@ function tick(dt) {
     for (let i = 0; i < 6 && Math.abs(off) > 0.01 && blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h); i++) off *= 0.6;
     if (Math.abs(off) <= 0.01 || blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h)) off = 0;
     player.leanOff += (off - player.leanOff) * Math.min(1, dt * 14);
-  } else { player.lean = 0; player.leanOff = 0; }
+  } else { player.lean = 0; player.leanOff = 0; player.crouch = false; }
   // sword swing: the blow lands part-way through
   if (player.swing > 0) {
     player.swing = Math.max(0, player.swing - dt);
@@ -732,6 +870,7 @@ function tick(dt) {
   player.shake = Math.max(0, player.shake - dt);
 
   const w = world();
+  if (!isGuest()) for (const p of w.players) p.lit = isLit(p);
   for (const sk of skeletons) {
     const before = Math.floor(sk.phase / Math.PI);
     if (isGuest()) puppetSkeleton(sk, dt, skSnaps.get(sk.id));
@@ -766,11 +905,11 @@ function revivedMe() { player.dead = false; $('downMsg').hidden = true; sound.ra
 let netT = 0;
 function netTick() {
   if (!net || ++netT % 3) return;
-  const w = player.weapon === 'sword' ? 1 : 0, blk = player.blocking ? 1 : 0;
-  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +input.yaw.toFixed(3), +input.pitch.toFixed(3), w, blk];
+  const w = WEAPONS.indexOf(player.weapon), blk = player.blocking ? 1 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0;
+  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +input.yaw.toFixed(3), +input.pitch.toFixed(3), w, blk, cr, tc];
   if (isHost()) {
-    const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk]
-      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), p.w || 0, p.blk || 0]);
+    const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc]
+      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), p.w || 0, p.blk || 0, p.crouch || 0, p.torch === false ? 0 : 1]);
     net.send({ t: 's', sk: skeletons.map(snapSkeleton), pl });
   } else net.send({ t: 'p', p: me });
 }
@@ -779,7 +918,8 @@ function render(dt, cmd) {
   time += dt;
   const bob = Math.sin(player.bob) * 0.035, sway = Math.cos(player.bob * 0.5) * 0.02;
   const shake = player.shake > 0 ? (Math.random() - 0.5) * player.shake * 0.12 : 0;
-  const eyeH = player.dead ? player.h + 0.35 : player.h + P.eye + bob;
+  player.crouchK = (player.crouchK || 0) + ((player.crouch ? 1 : 0) - (player.crouchK || 0)) * Math.min(1, dt * 10);
+  const eyeH = player.dead ? player.h + 0.35 : player.h + P.eye - (P.eye - CROUCH.eye) * player.crouchK + bob;
   const lo = player.leanOff || 0;
   camera.position.set(player.x + Math.cos(input.yaw) * lo, eyeH - Math.abs(lo) * 0.1, player.z - Math.sin(input.yaw) * lo);
   camera.rotation.set(input.pitch + shake, input.yaw + shake * 0.5, player.dead ? 0.6 : sway * 0.3 - (player.lean || 0) * LEAN.roll);
@@ -787,11 +927,19 @@ function render(dt, cmd) {
   const swapDip = player.swap > 0 ? Math.sin(player.swap / 0.3 * Math.PI) * 0.25 : 0;
   held.position.set(sway * 0.6, bob * 0.5 - player.recoil * 0.02 - swapDip, -player.recoil * 0.08);
   bow.rotation.x = -player.recoil * 0.25;
+  gun.rotation.x = -player.recoil * 0.28;
+  if (flashT > 0 && (flashT -= dt) <= 0) { flash.isVisible = false; flashLight.setEnabled(false); }
+  if (flash.isVisible) flash.rotation.z = Math.random() * 6;
   held.setEnabled(!player.dead);
   const swordOut = player.weapon === 'sword';
-  bow.setEnabled(!swordOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(!swordOut);
+  const gunOut = player.weapon === 'gun';
+  const tk = player.torchK = player.torchK + ((player.torch ? 1 : 0) - player.torchK) * Math.min(1, dt * 7);
+  const torchUp = !swordOut && tk > 0.03;
+  bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
+  torchHand.position.y = -0.27 - (1 - tk) * 0.55; torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
+  gunHand.setEnabled(gunOut && tk < 0.5);
   swordCuff.setEnabled(swordOut); swordArm.setEnabled(swordOut);
-  if (swordOut === handFlame.ps.isStarted()) { if (swordOut) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
+  if (torchUp !== handFlame.ps.isStarted()) { if (!torchUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
   if (swordOut) {
     const s = player.swing > 0 ? 1 - player.swing / SWORD.time : 0;
     const [, x, y, z, rx, rz] = swingPose(s);
@@ -807,7 +955,7 @@ function render(dt, cmd) {
   string.position.z = player.reload > 0.15 ? 0.15 : -0.05;
   // flicker
   const fl = (s) => 0.82 + 0.1 * Math.sin(time * 11 + s) + 0.06 * Math.sin(time * 23.7 + s * 2.1) + 0.04 * Math.sin(time * 41 + s);
-  torchLight.intensity = 1.1 * fl(0.3); heldLight.intensity = 1.1 * fl(0.3);
+  torchLight.intensity = (TORCH.glow + (1.1 - TORCH.glow) * tk) * fl(0.3); heldLight.intensity = (0.45 + 0.65 * tk) * fl(0.3);
   for (const t of built.torches) t.light.intensity = t.base * fl(t.seed);
   for (const rp of remotes.values()) if (rp.avatar) {
     rp.avatar.update(rp, dt, time);
@@ -823,8 +971,8 @@ function render(dt, cmd) {
   updateMirrors();
   if (mirrors.some(m => m.on)) {
     selfAv.root.setEnabled(true);
-    selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: input.yaw, pitch: input.pitch, w: player.weapon === 'sword' ? 1 : 0,
-      blk: player.blocking ? 1 : 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
+    selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: input.yaw, pitch: input.pitch, w: WEAPONS.indexOf(player.weapon),
+      blk: player.blocking ? 1 : 0, crouch: player.crouch ? 1 : 0, torch: player.torch, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
   } else selfAv.root.setEnabled(false);
   // revive prompt: you are next to a downed partner
   let rev = null;
@@ -836,8 +984,11 @@ function render(dt, cmd) {
   sound.setListener(player.x, player.z, input.yaw);
   sound.update(dt);
   // HUD timers
-  $('reload').classList.toggle('on', player.reload > 0 && player.weapon === 'bow');
-  $('reload').firstElementChild.style.width = (1 - player.reload / BOLT.reload) * 100 + '%';
+  const rl = RELOAD[player.weapon];
+  $('reload').classList.toggle('on', player.reload > 0 && !!rl);
+  if (rl) $('reload').firstElementChild.style.width = Math.max(0, 1 - player.reload / rl) * 100 + '%';
+  // break the shotgun open and slide in fresh shells
+  if (player.weapon === 'gun' && player.reload > 0 && player.reload < 0.45 && !player.pumped) { player.pumped = true; sound.reload(); }
   if (popupT > 0 && (popupT -= dt) <= 0) $('popup').classList.remove('on');
   if (hitT > 0 && (hitT -= dt) <= 0) $('hitmark').classList.remove('on');
 }
@@ -940,12 +1091,15 @@ function onHostMessage(m, from) {
   const rp = remotes.get(from);
   if (m.t === 'p' && rp) {
     const wasUp = rp.blk;
-    [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0] = m.p;
+    let tc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1] = m.p; rp.torch = tc !== 0;
     if (rp.blk && !wasUp) rp.blkSince = stats.t;
   }
   else if (m.t === 'look' && rp) { relook(rp, m.look === 'f' ? 'f' : 'm'); net.send({ t: 'roster', roster: roster() }); }
   else if (m.t === 'swing') { if (rp) { rp.swingT = time; sound.swing(); } net.send(m, from); }
-  else if (m.t === 'fire') { wakeNear(m.x, m.z); sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
+  else if (m.t === 'fire') { if (m.w === 'gun' && rp) rp.litT = stats.t + TORCH.blastShow; wakeNear(m.x, m.z, m.w === 'gun' ? 6 : 4); if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
+  else if (m.t === 'blast' && Array.isArray(m.list)) {
+    blastHits(from, m.list.slice(0, GUN.pellets).map(h => ({ sk: skeletons.find(k => k.id === h.sk), zone: h.zone, dmg: h.dmg, d: new Vector3(...h.dir), pt: new Vector3(...h.pt) })));
+  }
   else if (m.t === 'hit') {
     const sk = skeletons.find(k => k.id === m.sk);
     authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt), DMG[m.w] || BOLT.dmg);
@@ -1007,7 +1161,7 @@ function onGuestMessage(m) {
       const sk = skeletons.find(x => x.id === k[0]);
       if (sk && k[7] && !sk.body.dead) { sk.body.dead = true; killSkeleton(sk, { cause: 'body' }, new Vector3(0, 0, 0), world()); updateHUD(); }
     }
-    for (const [id, x, z, h, yaw, pitch, hp, dead, rev, w = 0, blk = 0] of m.pl) {
+    for (const [id, x, z, h, yaw, pitch, hp, dead, rev, w = 0, blk = 0, crouch = 0, tc = 1] of m.pl) {
       if (id === myId) {
         player.hp = hp; player.revive = rev;
         if (dead && !player.dead) { player.dead = true; goDown(); }
@@ -1016,7 +1170,7 @@ function onGuestMessage(m) {
         continue;
       }
       const rp = remotes.get(id); if (!rp) continue;
-      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w, blk });
+      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w, blk, crouch, torch: tc !== 0 });
     }
   }
   else if (m.t === 'ev') {
@@ -1037,9 +1191,10 @@ function onGuestMessage(m) {
     if (!sk || sk.body.dead) return;
     sk.body.parts[m.res.zone] = m.part; sk.body.hp = m.hp;
     if (m.res.killed) sk.body.dead = true;
-    showImpact(m.by, sk, m.res, new Vector3(...m.dir), new Vector3(...m.pt), world());
+    showImpact(m.by, sk, m.res, new Vector3(...m.dir), new Vector3(...m.pt), world(), { quiet: !!m.q });
   }
-  else if (m.t === 'fire' && m.id !== myId) sound.twang({ x: m.x, z: m.z });
+  else if (m.t === 'blastres') { const sk = skeletons.find(x => x.id === m.sk); if (sk) showBlast(m.by, sk, m); }
+  else if (m.t === 'fire' && m.id !== myId) { if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); }
   else if (m.t === 'swing' && m.id !== myId) { const rp = remotes.get(m.id); if (rp) { rp.swingT = time; sound.swing(); } }
   else if (m.t === 'bolt') stickBolt(new Vector3(...m.p), new Vector3(...m.d));
   else if (m.t === 'over') { stats.over = true; if (m.win) win(); else die(); }
@@ -1073,6 +1228,7 @@ window.__cata = {
   // point the camera at a world position (for tests)
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
   put(x, z, h = null) { player.x = x; player.z = z; if (h !== null) player.h = h; },
+  clear: (x0, z0, x1, z1) => lineOfSight(level, x0, z0, x1, z1), toggleTorch, isLit: p => isLit(p),
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
   setWeapon, attack, camera, get stats() { return stats; },

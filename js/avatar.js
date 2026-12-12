@@ -155,6 +155,12 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   mk(box('aguard2', 0.2, 0.03, 0.045), S.brass, sheath, V(0, 0, 0));
   mk(cyl('agrip2', 0.14, 0.035, 0.035, 6), S.leather, sheath, V(0, 0.08, 0));
   const slung = node('aslung', torso, V(-0.05, 0.35, -0.2)); slung.rotation.set(0, 0, 2.3);
+  // double-barrelled shotgun, along the arm like the crossbow
+  const gun = node('agun', elR, V(0, -0.3, 0.04));
+  for (const sx of [-1, 1]) mk(cyl('agbarrel', 0.6, 0.032, 0.032, 8), M.iron, gun, V(sx * 0.018, -0.3, 0.03));
+  mk(box('agrecv', 0.075, 0.12, 0.07), M.iron, gun, V(0, 0.02, 0.02));
+  mk(box('agfore', 0.06, 0.2, 0.035), M.wood, gun, V(0, -0.15, -0.0));
+  mk(box('agstock', 0.055, 0.28, 0.085), M.wood, gun, V(0, 0.2, -0.02), V(0.2, 0, 0));
   mk(box('astock2', 0.05, 0.5, 0.06), M.wood, slung);
   mk(box('aprod2', 0.46, 0.025, 0.03), M.iron, slung, V(0, -0.22, 0));
 
@@ -172,10 +178,30 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     if (on === swordOut) return;
     swordOut = on;
     sword.setEnabled(on); shield.setEnabled(on); sheath.setEnabled(!on);
-    bow.setEnabled(!on); torch.setEnabled(!on); slung.setEnabled(on);
-    if (on) { flame.ps.stop(); flame.sp.stop(); } else { flame.ps.start(); flame.sp.start(); }
+    bow.setEnabled(!on); slung.setEnabled(on);
+    setTorch(torchLit);
+  };
+  // the torch shows (and burns) only while it's lit and the left hand isn't on the shield
+  let torchLit = true, torchShown = null;
+  const setTorch = lit => {
+    torchLit = lit;
+    const show = lit && !swordOut;
+    if (show === torchShown) return;
+    torchShown = show;
+    torch.setEnabled(show);
+    if (show) { flame.ps.start(); flame.sp.start(); } else { flame.ps.stop(); flame.sp.stop(); }
+    if (!self) light.setEnabled(show);
   };
   setSword(false);
+  let curW = null;
+  const setWeapon = w => {
+    if (w === curW) return;
+    curW = w;
+    setSword(w === 1);
+    bow.setEnabled(w === 0); gun.setEnabled(w === 2);
+    slung.setEnabled(w !== 0);       // the crossbow goes on the back whenever it isn't in hand
+  };
+  setWeapon(0);
 
   const a = {
     id, name, look, root, tag, light, flame, flameAt, meshes, cur: null, phase: 0,
@@ -200,7 +226,10 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       const w = a.walk, s = Math.sin(a.phase), c = Math.cos(a.phase);
       const down = target.down ?? target.dead;
       const sw = target.w === 1;
-      setSword(sw);
+      setWeapon(target.w || 0);
+      setTorch(target.torch !== false);
+      a.crouchK = (a.crouchK || 0) + ((target.crouch && !down ? 1 : 0) - (a.crouchK || 0)) * Math.min(1, dt * 10);
+      const ck = a.crouchK;
       if (down) {
         body.rotation.set(-Math.PI / 2 + 0.15, 0, 0); body.position.y = 0.22;
         for (const L of Object.values(legs)) { L.hip.rotation.x = 0; L.knee.rotation.x = 0; }
@@ -208,10 +237,12 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         head.rotation.set(0.2, 0, 0.4); cape.rotation.x = 0.1;
       } else {
         body.rotation.set(0, 0, 0);
-        body.position.y = Math.abs(s) * 0.035 * w;
-        legs.L.hip.rotation.x = s * 0.6 * w; legs.R.hip.rotation.x = -s * 0.6 * w;
-        legs.L.knee.rotation.x = Math.max(0, -c) * 0.9 * w + 0.05; legs.R.knee.rotation.x = Math.max(0, c) * 0.9 * w + 0.05;
-        torso.rotation.set(0.05 + w * 0.08, -s * 0.06 * w, 0);
+        // crouching: hips drop, thighs forward, shins back, a forward lean (feet stay on the ground)
+        body.position.y = Math.abs(s) * 0.035 * w * (1 - ck) - 0.38 * ck;
+        const sw2 = 0.6 * (1 - ck * 0.6);
+        legs.L.hip.rotation.x = s * sw2 * w - 1.1 * ck; legs.R.hip.rotation.x = -s * sw2 * w - 1.1 * ck;
+        legs.L.knee.rotation.x = Math.max(0, -c) * 0.9 * w * (1 - ck) + 0.05 + 1.9 * ck; legs.R.knee.rotation.x = Math.max(0, c) * 0.9 * w * (1 - ck) + 0.05 + 1.9 * ck;
+        torso.rotation.set(0.05 + w * 0.08 + 0.3 * ck, -s * 0.06 * w, 0);
         hips.rotation.y = s * 0.08 * w;
         cape.rotation.x = 0.08 + w * 0.35 + Math.sin(time * 2.3 + id) * 0.03;
         const pitch = Math.max(-0.6, Math.min(0.6, a.cur.pitch));
@@ -219,7 +250,9 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         if (!sw) {
           // crossbow raised to aim along the look direction; torch held up and forward
           shR.rotation.set(-1.45 - pitch * 0.9, 0, 0.12); elR.rotation.x = -0.1;
-          shL.rotation.set(-0.85 + s * 0.08 * w, 0, -0.1); elL.rotation.x = -0.55;
+          if (torchShown) { shL.rotation.set(-0.85 + s * 0.08 * w, 0, -0.1); elL.rotation.x = -0.55; }
+          else if (target.w === 2) { shL.rotation.set(-1.25 - pitch * 0.9, 0, 0.45); elL.rotation.x = -0.35; }   // both hands on the shotgun
+          else { shL.rotation.set(-0.1 + s * 0.25 * w, 0, -0.08); elL.rotation.x = -0.2; }                       // torch put away
         } else {
           // sword up; a chop when they swing; the shield comes up to the face when blocking
           const st = target.swingT != null ? (time - target.swingT) / 0.5 : 1;

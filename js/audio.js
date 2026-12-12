@@ -87,6 +87,11 @@ export class Sound {
     this.tone(440, 300, 0.12, 0.12, { type: 'triangle', pos });
     this.noise(0.12, 1800, 0.35, { sweep: 0.3, pos });
   }
+  boom(pos = null) {
+    this.noise(0.5, 900, pos ? 0.9 : 1.4, { type: 'lowpass', decay: 3, pos });
+    this.noise(0.08, 3000, pos ? 0.4 : 0.7, { decay: 4, pos });
+    this.tone(90, 35, 0.4, pos ? 0.3 : 0.5, { type: 'sawtooth', pos });
+  }
   reload() { this.noise(0.05, 1200, 0.15, { decay: 4 }); this.tone(900, 700, 0.04, 0.06, { type: 'square', delay: 0.06 }); }
   stoneHit(pos) { this.noise(0.08, 2600, 0.55, { pos, decay: 4 }); this.noise(0.15, 500, 0.3, { pos, type: 'lowpass' }); }
   boneHit(pos, crit) {

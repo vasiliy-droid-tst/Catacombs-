@@ -15,7 +15,7 @@ export class Input {
     this.lookIds = new Map();
     this.touchFire = false;
     this.blockHeld = false; this.touchBlock = false;
-    this.touchLean = 0;
+    this.touchLean = 0; this.touchCrouch = false;
     this.onKey = null; this.onWheel = null;
 
     addEventListener('keydown', e => {
@@ -110,13 +110,17 @@ export class Input {
     hold(ui.leanL, () => { this.touchLean = -1; }, () => { if (this.touchLean < 0) this.touchLean = 0; });
     hold(ui.leanR, () => { this.touchLean = 1; }, () => { if (this.touchLean > 0) this.touchLean = 0; });
     hold(ui.swap, () => this.onKey?.('Swap'), () => {});
+    // crouch is a toggle on the phone (holding a button the whole time would tie up a thumb)
+    ui.crouch.addEventListener('pointerdown', e => { stop(e); this.touchCrouch = !this.touchCrouch; ui.crouch.classList.toggle('down', this.touchCrouch); });
+    // torch: a tap puts it away or lights it again
+    if (ui.torch) ui.torch.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Torch'); });
     this.touchUI = ui;
   }
 
   resetTouch() {
     Object.assign(this.stick, { id: null, x: 0, y: 0, sprint: false });
-    this.lookIds.clear(); this.touchFire = false; this.touchBlock = false; this.touchLean = 0;
-    for (const b of ['block', 'leanL', 'leanR', 'swap', 'fire']) this.touchUI?.[b]?.classList.remove('down');
+    this.lookIds.clear(); this.touchFire = false; this.touchBlock = false; this.touchLean = 0; this.touchCrouch = false;
+    for (const b of ['block', 'leanL', 'leanR', 'swap', 'fire', 'crouch']) this.touchUI?.[b]?.classList.remove('down');
     this.touchUI?.stickBase.classList.remove('on', 'sprint');
   }
 
@@ -132,6 +136,7 @@ export class Input {
       yaw: this.yaw, pitch: this.pitch,
       fire: this.fireHeld || this.touchFire, firePressed: this.firePressed,
       block: this.blockHeld || this.touchBlock,
+      crouch: k('KeyC') || this.touchCrouch,
       lean: clamp1((k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0) + this.touchLean),
     };
     this.firePressed = false;

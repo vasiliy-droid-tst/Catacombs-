@@ -310,6 +310,11 @@ export function showHitboxes(sks, on) {
 
 const angleDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 
+// how far an enemy can make a player out: a torch (or a wall torch nearby) shows you across a hall;
+// in the dark only up close, and closer still when crouched
+export const DARK = { seen: 22, dark: 5, darkCrouch: 3, giveUp: 3 };
+const seeRange = p => p.lit === false ? (p.crouch ? DARK.darkCrouch : DARK.dark) : DARK.seen;
+
 // world: { level, player, flow, others, events, t }
 // pick who to go after: the nearest standing player it can see, else the nearest standing player
 function chooseTarget(sk, world) {
@@ -317,7 +322,7 @@ function chooseTarget(sk, world) {
   for (const p of world.players) {
     if (p.dead) continue;
     const d = Math.hypot(p.x - sk.x, p.z - sk.z);
-    const sees = d < 22 && lineOfSight(world.level, sk.x, sk.z, p.x, p.z);
+    const sees = d < seeRange(p) && lineOfSight(world.level, sk.x, sk.z, p.x, p.z);
     const score = d + (sees ? 0 : 30) + (p === sk.target ? -2 : 0);
     if (score < bestScore) { bestScore = score; best = p; }
   }
@@ -334,7 +339,7 @@ export function updateSkeleton(sk, dt, world) {
   sk.hitFlash = Math.max(0, sk.hitFlash - dt);
   const ab = abilities(sk.body);
   const dx = player.x - sk.x, dz = player.z - sk.z, dist = Math.hypot(dx, dz);
-  const sees = !player.dead && dist < 22 && lineOfSight(level, sk.x, sk.z, player.x, player.z) && Math.abs(player.h - sk.h) < 2.2;
+  const sees = !player.dead && dist < seeRange(player) && lineOfSight(level, sk.x, sk.z, player.x, player.z) && Math.abs(player.h - sk.h) < 2.2;
 
   if (sk.state === 'dormant') {
     if (sees && dist < (sk.st.wakeDist ?? SK.wakeDist)) wake(sk, world);
@@ -372,6 +377,9 @@ export function updateSkeleton(sk, dt, world) {
     if (sk.t2 <= 0) sk.state = 'chase';
   } else if (sk.state === 'chase') {
     if (player.dead) { sk.state = 'idle'; }
+    // lost you in the dark: keep after you a moment, then stop and look around
+    if (sees || player.lit !== false) sk.lost = 0;
+    else if ((sk.lost = (sk.lost || 0) + dt) > DARK.giveUp) { sk.state = 'idle'; sk.lost = 0; }
     // choose a direction: straight at the player if visible and close, otherwise follow the flow field
     let tx = player.x, tz = player.z;
     if (!(sees && dist < 7)) {
@@ -396,7 +404,9 @@ export function updateSkeleton(sk, dt, world) {
       world.events.push({ type: 'windup', sk });
     }
   } else if (sk.state === 'idle') {
-    if (!player.dead) sk.state = 'chase';
+    // searching: turn slowly until someone shows themselves (or makes a noise, see wake)
+    if (sees || (!player.dead && player.lit !== false)) sk.state = 'chase';
+    else sk.yaw += Math.sin(sk.t * 0.7 + sk.phase) * dt * 1.1;
   }
   if (sk.knock) { moveBody(level, sk, sk.knock.x * dt * 4, sk.knock.z * dt * 4, world.others); sk.knock.x *= 0.8; sk.knock.z *= 0.8; if (Math.abs(sk.knock.x) + Math.abs(sk.knock.z) < 0.01) sk.knock = null; }
   settle(level, sk, dt);
@@ -405,6 +415,7 @@ export function updateSkeleton(sk, dt, world) {
 }
 
 export function wake(sk, world) {
+  if (sk.state === 'idle' && !sk.body.dead) { sk.state = 'chase'; sk.lost = 0; return; }   // heard something
   if (sk.state !== 'dormant' || sk.body.dead) return;
   sk.state = 'rising';
   sk.wake = 0.6;

@@ -1,6 +1,6 @@
 # Catacombs
 
-A first-person crawl through torch-lit catacombs. Put the restless dead back to rest with a crossbow or a sword and shield,
+A first-person crawl through torch-lit catacombs. Put the restless dead back to rest with a crossbow, a sword and shield or a shotgun,
 where **where you hit matters**: every skeleton and zombie tracks damage per body part.
 
 Runs in the browser on PC and phone, with no install needed. Built with [Babylon.js](https://www.babylonjs.com/) (Apache 2.0).
@@ -37,10 +37,23 @@ and a club blow pushes almost half its damage through a raised shield, so time y
 - **Crossbow** (1): 25 damage, long range, one bolt every 0.85 s. The twang wakes the dead nearby.
 - **Sword and shield** (2): 34 damage per blow, about 2.4 m reach, one swing every 0.5 s. The blade hits whatever
   zone you aim at, so a blow to the head counts ×2.5 like a headshot.
+- **Shotgun** (3): a double barrel firing 8 pellets of 11 damage, each hitting its own zone. Full damage up to 6 m,
+  fading to 30% further out (about −75 at 3 m, −20 at 12 m). 1.1 s to reload. The boom wakes the dead in a wide
+  radius, and the flash shows where you are.
 - **Shield**: hold right click (phone: BLOCK). It stops blows from the front: only a fifth of the damage gets through,
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
   no damage, and the attacker reels back, open to a counter-blow.
-- **Peek**: hold Q or E to lean round a corner (phone: ◁ ▷). You can shoot while leaning; you never lean into a wall.
+- **Peek**: hold Q or E to lean about a metre round a corner (phone: ◁ ▷). You can shoot while leaning; you never lean into a wall.
+- **Crouch**: hold C (phone: CROUCH toggles). You move at half speed, but blows land less squarely: 40% less damage.
+
+## Hiding in the dark
+
+Press T (phone: TORCH) to put your torch away. With it out, the dead see you across a hall and track you wherever
+you go. In the dark they only make you out within about 5 m (3 m crouched). Get out of sight and a chasing enemy
+gives up after 3 s and stands looking around. Wall torches still light you up if you stand near one. Noise (a
+crossbow twang or a shotgun blast) brings searchers back, and the shotgun's flash gives you away for a moment.
+With the torch put away, you hold the shotgun in both hands.
+
 
 ## Controls
 
@@ -50,9 +63,11 @@ and a club blow pushes almost half its damage through a raised shield, so time y
 | Run | Shift | |
 | Look | Mouse | Drag on the right |
 | Shoot / swing | Left click | FIRE / SWING (drag it to aim) |
-| Crossbow / sword & shield | 1, 2 or mouse wheel | ⇄ button |
+| Crossbow / sword & shield / shotgun | 1, 2, 3 or mouse wheel | ⇄ button |
 | Raise shield | Hold right click | Hold BLOCK |
 | Peek round a corner | Hold Q / E | Hold ◁ / ▷ |
+| Crouch | Hold C | CROUCH (tap on / off) |
+| Torch away / light it | T | TORCH (tap) |
 | Map on / off | Tab or M | MAP button |
 | Show hit zones | H | Pause menu |
 | Pause | Esc | ❚❚ button |
