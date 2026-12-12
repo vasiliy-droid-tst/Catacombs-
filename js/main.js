@@ -1,9 +1,9 @@
 // Catacombs: first-person crypt crawler test room. Babylon.js renderer, game rules in plain modules.
 import {
   Engine, Scene, Color3, Color4, Vector3, Matrix, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
-  TransformNode, GlowLayer, Ray, ParticleSystem,
+  TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane,
 } from '../vendor/babylon.js';
-import { parseMap, cellCenter, cellOf, flowField, CELL } from './map.js';
+import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt } from './map.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame } from './level.js';
 import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton } from './skeleton.js';
@@ -142,6 +142,79 @@ const heldLight = new PointLight('heldLight', new Vector3(-0.15, 0.08, 0.45), sc
 heldLight.parent = camera; heldLight.diffuse = new Color3(1, 0.6, 0.3); heldLight.specular = new Color3(0.5, 0.35, 0.2);
 heldLight.intensity = 1.1; heldLight.range = 1.8; heldLight.includedOnlyMeshes = heldMeshes;
 
+// ------------------------------------------------------------------ mirrors
+// Old mirrors on the walls of open rooms. Each reflects the room, the dead, your partners and you:
+// your own body is drawn only into mirror reflections (its layer is hidden from the main camera).
+const MAIN_LAYER = 0x0FFFFFFF, SELF_LAYER = 0x10000000;
+camera.layerMask = MAIN_LAYER;
+const MIRRORS = [
+  { c: 2, r: 1, wall: 'n', w: 1.0, h: 1.6 },     // the room where you start
+  { c: 12, r: 10, wall: 'e', w: 1.0, h: 1.6 },   // the room with the skeleton in the middle
+  { c: 16, r: 17, wall: 'e', w: 1.5, h: 1.9 },   // a great mirror in the crypt
+];
+const frameMat = new StandardMaterial('mirrorFrame', scene);
+frameMat.diffuseColor = new Color3(0.36, 0.26, 0.11); frameMat.specularColor = new Color3(0.45, 0.35, 0.18); frameMat.maxSimultaneousLights = 10;
+const dullMat = new StandardMaterial('mirrorDull', scene);
+dullMat.diffuseColor = new Color3(0.05, 0.06, 0.07); dullMat.specularColor = new Color3(0.6, 0.6, 0.6); dullMat.specularPower = 90;
+const mirrors = MIRRORS.map((m, i) => {
+  const cc = cellCenter(m.c, m.r), fh = heightAt(level, cc.x, cc.z);
+  const n = { n: [0, 1], s: [0, -1], e: [-1, 0], w: [1, 0] }[m.wall];         // points from the wall into the room
+  const normal = new Vector3(n[0], 0, n[1]);
+  const face = new Vector3(cc.x - n[0] * CELL / 2, 0, cc.z - n[1] * CELL / 2);   // the wall's surface
+  const pos = face.add(normal.scale(0.04)); pos.y = fh + 0.45 + m.h / 2;
+  const holder = new TransformNode('mirror' + i, scene);
+  holder.position.copyFrom(pos); holder.rotation.y = Math.atan2(-n[0], -n[1]);
+  const glass = MeshBuilder.CreatePlane('mirrorGlass' + i, { width: m.w, height: m.h }, scene);
+  glass.parent = holder; glass.isPickable = false;
+  const dull = MeshBuilder.CreatePlane('mirrorDull' + i, { width: m.w, height: m.h }, scene);
+  dull.parent = holder; dull.material = dullMat; dull.isPickable = false;
+  const tex = new MirrorTexture('mirrorTex' + i, TOUCH ? 256 : 512, scene, true);
+  tex.mirrorPlane = Plane.FromPositionAndNormal(pos, normal.scale(-1));
+  tex.level = 1.0;
+  const near = 18;
+  tex.renderListPredicate = mesh => {
+    if (mesh === glass || mesh === dull || mesh.renderingGroupId !== 0 || mesh.name.startsWith('mirror')) return false;
+    const bs = mesh.getBoundingInfo().boundingSphere;
+    return Vector3.Distance(bs.centerWorld, pos) - bs.radiusWorld < near;
+  };
+  // while the reflection renders, show your own body too
+  // (and let your torch light the reflection a little more, or your own figure is lost in the dark)
+  let keep = 1;
+  tex.onBeforeRenderObservable.add(() => { camera.layerMask = MAIN_LAYER | SELF_LAYER; keep = torchLight.intensity; torchLight.intensity = keep * 1.5; });
+  tex.onAfterRenderObservable.add(() => { camera.layerMask = MAIN_LAYER; torchLight.intensity = keep; });
+  const gm = new StandardMaterial('mirrorMat' + i, scene);
+  gm.diffuseColor = new Color3(0.03, 0.03, 0.03); gm.specularColor = new Color3(0.3, 0.3, 0.3); gm.reflectionTexture = tex;
+  glass.material = gm;
+  // a heavy gilt frame with a skull on top
+  const bar = (w, h, x, y) => { const b = MeshBuilder.CreateBox('mirrorFrameBar', { width: w, height: h, depth: 0.07 }, scene); b.parent = holder; b.position.set(x, y, 0.02); b.material = frameMat; b.isPickable = false; return b; };
+  const t = 0.09;
+  bar(m.w + 2 * t, t, 0, m.h / 2 + t / 2); bar(m.w + 2 * t, t, 0, -m.h / 2 - t / 2);
+  bar(t, m.h, -m.w / 2 - t / 2, 0); bar(t, m.h, m.w / 2 + t / 2, 0);
+  bar(m.w * 0.5, t * 0.9, 0, m.h / 2 + t * 1.35);
+  const skull = MeshBuilder.CreateSphere('mirrorSkull', { diameter: 0.16, segments: 8 }, scene);
+  skull.parent = holder; skull.position.set(0, m.h / 2 + t * 2.4, 0); skull.material = M.bone; skull.isPickable = false;
+  for (const sx of [-1, 1]) {
+    const eye = MeshBuilder.CreateSphere('mirrorSkullEye', { diameter: 0.04, segments: 4 }, scene);
+    eye.parent = skull; eye.position.set(sx * 0.032, 0.0, -0.068); eye.material = M.dark; eye.isPickable = false;
+  }
+  return { pos, normal, glass, dull, tex, on: null };
+});
+// only a mirror you are near and in front of renders its reflection; the rest show dull glass
+function updateMirrors() {
+  for (const m of mirrors) {
+    const dx = player.x - m.pos.x, dz = player.z - m.pos.z;
+    const on = Math.hypot(dx, dz) < 16 && dx * m.normal.x + dz * m.normal.z > 0.15;
+    if (on !== m.on) { m.on = on; m.glass.setEnabled(on); m.dull.setEnabled(!on); }
+  }
+}
+let selfAv = null;
+function makeSelf() {
+  if (selfAv && selfAv.id === myId) return;
+  selfAv?.dispose();
+  selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true });
+  selfAv.setLayer(SELF_LAYER);
+}
+
 // template for bolts that stick in walls
 const boltTpl = MeshBuilder.CreateCylinder('bolt', { height: 0.36, diameter: 0.014, tessellation: 5 }, scene);
 boltTpl.material = wood; boltTpl.isPickable = false; boltTpl.setEnabled(false);
@@ -207,6 +280,7 @@ function newGame() {
     weapon: player?.weapon || 'bow', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0 };
   for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0, blk: 0 }); if (rp.avatar) rp.avatar.cur = null; }
   skSnaps.clear();
+  makeSelf();
   input.yaw = Math.PI / 2; input.pitch = 0.05;
   debris = new Debris(level);
   skeletons = level.skeletons.map((p, i) => {
@@ -259,7 +333,7 @@ function attack() {
 }
 function swingSword() {
   if (player.dead || player.swing > 0 || player.swap > 0 || player.blocking) return;
-  player.swing = SWORD.time; player.swung = false; stats.swings++;
+  player.swing = SWORD.time; player.swung = false; stats.swings++; player.swingT = time;
   sound.swing();
   if (net) net.send({ t: 'swing', id: myId });
 }
@@ -703,6 +777,13 @@ function render(dt, cmd) {
     if (vis) rp.avatar.tag.style.transform = `translate(${pos.x * sc}px, ${pos.y * sc}px) translate(-50%, -100%)`;
     rp.avatar.tag.textContent = rp.dead ? `${rp.name} — down` : rp.name;
   }
+  // your reflection
+  updateMirrors();
+  if (mirrors.some(m => m.on)) {
+    selfAv.root.setEnabled(true);
+    selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: input.yaw, pitch: input.pitch, w: player.weapon === 'sword' ? 1 : 0,
+      blk: player.blocking ? 1 : 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
+  } else selfAv.root.setEnabled(false);
   // revive prompt: you are next to a downed partner
   let rev = null;
   for (const rp of remotes.values()) if (rp.dead && !player.dead && Math.hypot(rp.x - player.x, rp.z - player.z) < REVIVE.dist) rev = rp;

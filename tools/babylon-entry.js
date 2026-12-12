@@ -18,3 +18,5 @@ export { ParticleSystem } from '@babylonjs/core/Particles/particleSystem.js';
 export { GlowLayer } from '@babylonjs/core/Layers/glowLayer.js';
 export { Ray } from '@babylonjs/core/Culling/ray.js';
 import '@babylonjs/core/Culling/ray.js';
+export { MirrorTexture } from '@babylonjs/core/Materials/Textures/mirrorTexture.js';
+export { Plane } from '@babylonjs/core/Maths/math.plane.js';

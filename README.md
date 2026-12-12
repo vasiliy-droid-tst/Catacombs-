@@ -77,6 +77,19 @@ Connections use WebRTC through [PeerJS](https://peerjs.com/) (MIT): its free pub
 introduces the players, then the game data goes directly between devices (or through PeerJS's relay
 when a home router blocks direct connections).
 
+## Mirrors
+
+Three old gilt mirrors hang in open rooms: one where you start, one in the room with a skeleton in the middle,
+and a great one in the crypt. They reflect the room, the dead, your partners and you: your own body is drawn
+only in reflections, never in your view. A mirror only renders its reflection while you stand in front of it
+and nearby, so it costs nothing elsewhere.
+
+## Players
+
+Each player is a hooded adventurer in their colour, with jointed arms and legs that walk, a cloak, a torch
+and crossbow or a sword and shield. The weapon not in hand is carried: the sword sheathed at the hip,
+the crossbow slung on the back. Partners see each other aim, swing and raise their shields.
+
 ## Map
 
 A see-through map in the top-right corner, centred on you. Left and right on the map match left and right

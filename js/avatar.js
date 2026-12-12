@@ -1,67 +1,176 @@
-// Your partner as others see them: a hooded figure with a lit torch and a crossbow (or sword and shield), and a name tag.
+// A player as others see them (and as you see yourself in a mirror): a hooded adventurer with jointed
+// arms and legs, a cloak in the player's colour, a torch and crossbow or a sword and shield, and a name tag.
+// The weapon not in hand is carried: the sword sheathed at the hip, the crossbow slung on the back.
 import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, PointLight } from '../vendor/babylon.js';
 import { makeFlame } from './level.js';
 
 export const COLORS = ['#3fb6a8', '#e6a03c', '#9a7ff0', '#e0607a'];
 
-export function createAvatar(scene, M, id, name, hud) {
+const V = (x, y, z) => new Vector3(x, y, z);
+let shared = null;
+function sharedMats(scene) {
+  if (shared) return shared;
+  const mk = (n, c, sp = 0.04) => { const m = new StandardMaterial(n, scene); m.diffuseColor = c; m.specularColor = new Color3(sp, sp, sp); m.maxSimultaneousLights = 10; return m; };
+  shared = {
+    skin: mk('avSkin', new Color3(0.78, 0.6, 0.47), 0.08),
+    leather: mk('avLeather', new Color3(0.32, 0.2, 0.11), 0.12),
+    dleather: mk('avLeatherD', new Color3(0.17, 0.11, 0.07), 0.1),
+    linen: mk('avLinen', new Color3(0.55, 0.5, 0.42)),
+    hair: mk('avHair', new Color3(0.2, 0.13, 0.08)),
+    brass: mk('avBrass', new Color3(0.6, 0.45, 0.2), 0.5),
+    steel: mk('avSteel', new Color3(0.5, 0.52, 0.55), 0.8),
+    eye: mk('avEye', new Color3(0.05, 0.04, 0.03), 0.3),
+  };
+  return shared;
+}
+
+export function createAvatar(scene, M, id, name, hud, { self = false } = {}) {
+  const S = sharedMats(scene);
   const col = Color3.FromHexString(COLORS[id % COLORS.length]);
-  const cloth = new StandardMaterial('cloak' + id, scene);
-  cloth.diffuseColor = col.scale(0.55); cloth.specularColor = new Color3(0.05, 0.05, 0.05); cloth.maxSimultaneousLights = 10;
-  const skin = new StandardMaterial('skin' + id, scene);
-  skin.diffuseColor = new Color3(0.75, 0.58, 0.45); skin.specularColor = Color3.Black(); skin.maxSimultaneousLights = 10;
+  const cloth = new StandardMaterial('cloak' + id + (self ? 's' : ''), scene);
+  cloth.diffuseColor = col.scale(0.55); cloth.specularColor = new Color3(0.04, 0.04, 0.04); cloth.maxSimultaneousLights = 10;
+  const tunic = new StandardMaterial('tunic' + id + (self ? 's' : ''), scene);
+  tunic.diffuseColor = col.scale(0.3).add(new Color3(0.12, 0.1, 0.08)); tunic.specularColor = Color3.Black(); tunic.maxSimultaneousLights = 10;
 
   const root = new TransformNode('avatar' + id, scene);
   const body = new TransformNode('abody', scene); body.parent = root;
-  const mk = (m, mat, parent = body) => { m.parent = parent; m.material = mat; m.isPickable = false; return m; };
-  const cloak = mk(MeshBuilder.CreateCylinder('cloak', { height: 1.25, diameterTop: 0.34, diameterBottom: 0.62, tessellation: 12 }, scene), cloth);
-  cloak.position.y = 0.66;
-  const chest = mk(MeshBuilder.CreateSphere('chest', { diameter: 0.44, segments: 10 }, scene), cloth); chest.position.y = 1.3; chest.scaling.set(1, 0.7, 0.75);
-  const head = new TransformNode('ahead', scene); head.parent = body; head.position.y = 1.55;
-  mk(MeshBuilder.CreateSphere('face', { diameter: 0.24, segments: 10 }, scene), skin, head).position.set(0, 0, 0.02);
-  const hood = mk(MeshBuilder.CreateSphere('hood', { diameter: 0.33, segments: 10, slice: 0.62 }, scene), cloth, head);
-  hood.rotation.x = -Math.PI / 2 + 0.35; hood.position.set(0, 0.03, -0.03);
-  for (const sx of [-1, 1]) mk(MeshBuilder.CreateSphere('eye', { diameter: 0.03, segments: 4 }, scene), M.dark, head).position.set(sx * 0.045, 0.02, 0.12);
-  // torch arm (left) and crossbow arm (right)
-  const armL = new TransformNode('armL', scene); armL.parent = body; armL.position.set(-0.24, 1.3, 0.02);
-  mk(MeshBuilder.CreateCylinder('sleeveL', { height: 0.5, diameterTop: 0.11, diameterBottom: 0.09, tessellation: 8 }, scene), cloth, armL).position.y = -0.22;
-  const torch = mk(MeshBuilder.CreateCylinder('atorch', { height: 0.5, diameter: 0.04, tessellation: 6 }, scene), M.wood, armL);
-  torch.position.set(0, -0.42, 0.18); torch.rotation.x = 1.2;
-  const flameAt = MeshBuilder.CreateBox('aflame', { size: 0.01 }, scene); flameAt.parent = armL; flameAt.position.set(0, -0.33, 0.42); flameAt.isVisible = false; flameAt.isPickable = false;
-  const flame = makeFlame(scene, flameAt, 0.8);
-  armL.rotation.x = -0.9;
-  const armR = new TransformNode('armR', scene); armR.parent = body; armR.position.set(0.24, 1.3, 0.02);
-  mk(MeshBuilder.CreateCylinder('sleeveR', { height: 0.5, diameterTop: 0.11, diameterBottom: 0.09, tessellation: 8 }, scene), cloth, armR).position.y = -0.22;
-  const bow = new TransformNode('abow', scene); bow.parent = armR; bow.position.set(0, -0.45, 0.12);
-  mk(MeshBuilder.CreateBox('astock', { width: 0.05, height: 0.06, depth: 0.5 }, scene), M.wood, bow);
-  mk(MeshBuilder.CreateBox('aprod', { width: 0.46, height: 0.02, depth: 0.03 }, scene), M.iron, bow).position.z = 0.22;
-  armR.rotation.x = -1.35;
+  const meshes = [];
+  const mk = (m, mat, parent, pos, rot) => {
+    m.parent = parent; m.material = mat; m.isPickable = false;
+    if (pos) m.position.copyFrom(pos); if (rot) m.rotation.copyFrom(rot);
+    meshes.push(m); return m;
+  };
+  const node = (n, parent, pos) => { const t = new TransformNode(n, scene); t.parent = parent; if (pos) t.position.copyFrom(pos); return t; };
+  const cyl = (n, h, top, bot, tess = 10) => MeshBuilder.CreateCylinder(n, { height: h, diameterTop: top, diameterBottom: bot, tessellation: tess }, scene);
+  const box = (n, w, h, d) => MeshBuilder.CreateBox(n, { width: w, height: h, depth: d }, scene);
+  const ball = (n, d, seg = 10) => MeshBuilder.CreateSphere(n, { diameter: d, segments: seg }, scene);
 
-  const light = new PointLight('atorchL' + id, Vector3.Zero(), scene);
+  // ---- hips and legs
+  const hips = node('ahips', body, V(0, 0.93, 0));
+  mk(cyl('apelvis', 0.2, 0.34, 0.36), tunic, hips, V(0, 0, 0)).scaling.z = 0.7;
+  mk(MeshBuilder.CreateTorus('abelt', { diameter: 0.35, thickness: 0.045, tessellation: 16 }, scene), S.leather, hips, V(0, 0.08, 0)).scaling.z = 0.72;
+  mk(box('abuckle', 0.06, 0.05, 0.02), S.brass, hips, V(0, 0.08, 0.13));
+  mk(box('apouch', 0.1, 0.11, 0.06), S.dleather, hips, V(0.15, -0.02, 0.07)).rotation.y = -0.5;
+  const legs = {};
+  for (const [side, sx] of [['L', -1], ['R', 1]]) {
+    const hip = node('ahip' + side, hips, V(sx * 0.095, -0.06, 0));
+    mk(cyl('athigh', 0.44, 0.13, 0.1), S.dleather, hip, V(0, -0.21, 0));
+    const knee = node('aknee' + side, hip, V(0, -0.43, 0));
+    mk(cyl('ashin', 0.4, 0.095, 0.08), S.dleather, knee, V(0, -0.19, 0));
+    mk(cyl('aboot', 0.2, 0.11, 0.115), S.leather, knee, V(0, -0.32, 0));
+    mk(MeshBuilder.CreateTorus('acuff', { diameter: 0.11, thickness: 0.03, tessellation: 12 }, scene), S.leather, knee, V(0, -0.22, 0));
+    mk(box('afoot', 0.1, 0.07, 0.22), S.leather, knee, V(0, -0.43, 0.05));
+    legs[side] = { hip, knee };
+  }
+
+  // ---- torso: tunic, leather jerkin, mantle and a cloak down the back
+  const torso = node('atorso', hips, V(0, 0.08, 0));
+  mk(cyl('atunic', 0.52, 0.42, 0.36), tunic, torso, V(0, 0.26, 0)).scaling.z = 0.68;
+  mk(cyl('ajerkin', 0.4, 0.43, 0.39), S.leather, torso, V(0, 0.3, -0.005)).scaling.z = 0.7;
+  mk(box('alacing', 0.04, 0.3, 0.02), S.dleather, torso, V(0, 0.3, 0.145));
+  mk(box('astrap', 0.05, 0.62, 0.03), S.dleather, torso, V(0, 0.3, 0.15), V(0, 0, 0.62));
+  const mantle = mk(cyl('amantle', 0.14, 0.3, 0.52), cloth, torso, V(0, 0.55, 0)); mantle.scaling.z = 0.75;
+  const cape = node('acape', torso, V(0, 0.58, -0.15));
+  mk(box('acloak', 0.48, 1.05, 0.03), cloth, cape, V(0, -0.52, -0.02));
+  mk(box('ahem', 0.5, 0.06, 0.035), S.dleather, cape, V(0, -1.04, -0.02));
+  // quiver of bolts on the back
+  const quiver = node('aquiver', torso, V(0.12, 0.32, -0.2)); quiver.rotation.z = -0.35;
+  mk(cyl('aquivc', 0.42, 0.09, 0.08), S.leather, quiver);
+  for (let i = 0; i < 4; i++) mk(box('afletch', 0.02, 0.07, 0.015), S.linen, quiver, V(-0.02 + (i % 2) * 0.035, 0.24, -0.015 + (i >> 1) * 0.03));
+
+  // ---- head: face, hair, hood
+  const neck = node('aneck', torso, V(0, 0.62, 0.01));
+  mk(cyl('aneckm', 0.1, 0.09, 0.1), S.skin, neck, V(0, 0.03, 0));
+  const head = node('ahead', neck, V(0, 0.14, 0));
+  const face = mk(ball('aface', 0.22, 12), S.skin, head, V(0, 0, 0.01)); face.scaling.set(0.92, 1.05, 1);
+  mk(box('anose', 0.03, 0.05, 0.04), S.skin, head, V(0, -0.005, 0.11));
+  mk(box('achin', 0.1, 0.04, 0.05), S.skin, head, V(0, -0.08, 0.075));
+  for (const sx of [-1, 1]) {
+    mk(ball('aeye', 0.026, 6), S.eye, head, V(sx * 0.042, 0.025, 0.095));
+    mk(box('abrow', 0.05, 0.012, 0.02), S.hair, head, V(sx * 0.044, 0.055, 0.1), V(0, 0, sx * -0.15));
+  }
+  mk(box('abeard', 0.12, 0.05, 0.04), S.hair, head, V(0, -0.075, 0.085));
+  const hood = mk(MeshBuilder.CreateSphere('ahood', { diameter: 0.31, segments: 12, slice: 0.6 }, scene), cloth, head, V(0, 0.03, -0.025));
+  hood.rotation.x = -Math.PI / 2 + 0.45;
+  mk(cyl('ahoodback', 0.16, 0.2, 0.28), cloth, head, V(0, -0.1, -0.06), V(0.4, 0, 0));
+
+  // ---- arms
+  const arms = {};
+  for (const [side, sx] of [['L', -1], ['R', 1]]) {
+    const sh = node('ashoulder' + side, torso, V(sx * 0.23, 0.52, 0));
+    mk(ball('apauldron', 0.15, 8), S.leather, sh, V(sx * 0.01, 0.01, 0)).scaling.set(1, 0.75, 1);
+    mk(cyl('aupper', 0.28, 0.1, 0.085), tunic, sh, V(0, -0.14, 0));
+    const el = node('aelbow' + side, sh, V(0, -0.28, 0));
+    mk(cyl('afore', 0.25, 0.085, 0.075), S.linen, el, V(0, -0.11, 0));
+    mk(cyl('aglove', 0.12, 0.095, 0.085), S.leather, el, V(0, -0.17, 0));
+    mk(box('ahand', 0.07, 0.09, 0.05), S.leather, el, V(0, -0.27, 0.01));
+    arms[side] = { sh, el };
+  }
+  const { sh: shL, el: elL } = arms.L, { sh: shR, el: elR } = arms.R;
+
+  // left hand: torch (crossbow out) or shield (sword out)
+  const torch = node('atorch', elL, V(0, -0.28, 0.03)); torch.rotation.x = Math.PI / 2 - 0.25;
+  mk(cyl('atorchs', 0.5, 0.045, 0.035, 8), M.wood, torch, V(0, 0.16, 0));
+  mk(cyl('atorchw', 0.09, 0.06, 0.06, 8), M.iron, torch, V(0, 0.4, 0));
+  const flameAt = MeshBuilder.CreateBox('aflame', { size: 0.01 }, scene); flameAt.parent = torch; flameAt.position.y = 0.48; flameAt.isVisible = false; flameAt.isPickable = false;
+  meshes.push(flameAt);
+  const flame = makeFlame(scene, flameAt, 0.8);
+  const shield = node('ashield', elL, V(-0.07, -0.14, 0));
+  mk(cyl('ashd', 0.04, 0.55, 0.55, 18), M.wood, shield);
+  mk(MeshBuilder.CreateTorus('ashrim', { diameter: 0.55, thickness: 0.03, tessellation: 20 }, scene), M.iron, shield);
+  mk(ball('ashb', 0.12, 8), M.iron, shield, V(0, -0.03, 0));
+  for (const a of [0, Math.PI / 2]) mk(box('ashband', 0.52, 0.045, 0.03), M.iron, shield, V(0, -0.015, 0), V(0, a, 0));
+
+  // right hand: crossbow (along the arm, so it aims where the arm points) or sword
+  const bow = node('abow', elR, V(0, -0.3, 0.04));
+  mk(box('astock', 0.05, 0.5, 0.06), M.wood, bow, V(0, -0.15, 0));
+  mk(box('aprod', 0.46, 0.025, 0.03), M.iron, bow, V(0, -0.36, 0));
+  mk(box('astring', 0.44, 0.006, 0.006), S.linen, bow, V(0, -0.3, 0.02));
+  const sword = node('asword', elR, V(0, -0.28, 0.02)); sword.rotation.x = Math.PI / 2;
+  const blade = (parent) => {
+    mk(cyl('agrip', 0.14, 0.035, 0.035, 6), S.leather, parent);
+    mk(box('aguard', 0.2, 0.03, 0.045), S.brass, parent, V(0, 0.08, 0));
+    mk(box('ablade', 0.05, 0.68, 0.012), S.steel, parent, V(0, 0.43, 0));
+    mk(ball('apommel', 0.045, 6), S.brass, parent, V(0, -0.08, 0));
+  };
+  blade(sword);
+  // carried weapons
+  const sheath = node('asheath', hips, V(-0.2, 0.02, 0.02)); sheath.rotation.set(0.35, 0, 0.2);
+  mk(box('ascab', 0.065, 0.7, 0.03), S.dleather, sheath, V(0, -0.38, 0));
+  mk(box('aguard2', 0.2, 0.03, 0.045), S.brass, sheath, V(0, 0, 0));
+  mk(cyl('agrip2', 0.14, 0.035, 0.035, 6), S.leather, sheath, V(0, 0.08, 0));
+  const slung = node('aslung', torso, V(-0.05, 0.35, -0.2)); slung.rotation.set(0, 0, 2.3);
+  mk(box('astock2', 0.05, 0.5, 0.06), M.wood, slung);
+  mk(box('aprod2', 0.46, 0.025, 0.03), M.iron, slung, V(0, -0.22, 0));
+
+  const light = new PointLight('atorchL' + id + (self ? 's' : ''), Vector3.Zero(), scene);
   light.diffuse = new Color3(1, 0.62, 0.32); light.specular = new Color3(0.3, 0.2, 0.1);
   light.intensity = 1.0; light.range = 11;
+  if (self) light.setEnabled(false);       // your own torch light is already on the camera
 
   const tag = document.createElement('div');
   tag.className = 'nametag'; tag.textContent = name; tag.style.color = COLORS[id % COLORS.length];
-  hud.appendChild(tag);
+  if (!self) hud.appendChild(tag);
 
-  let sword = null, shield = null, torchOn = true;
+  let swordOut = null;
+  const setSword = on => {
+    if (on === swordOut) return;
+    swordOut = on;
+    sword.setEnabled(on); shield.setEnabled(on); sheath.setEnabled(!on);
+    bow.setEnabled(!on); torch.setEnabled(!on); slung.setEnabled(on);
+    if (on) { flame.ps.stop(); flame.sp.stop(); } else { flame.ps.start(); flame.sp.start(); }
+  };
+  setSword(false);
+
   const a = {
-    id, name, root, tag, light, flame, cur: null, phase: 0,
-    makeSword(steel) {
-      sword = new TransformNode('asword', scene); sword.parent = armR; sword.position.set(0, -0.48, 0.05);
-      mk(MeshBuilder.CreateBox('ablade', { width: 0.05, height: 0.7, depth: 0.012 }, scene), steel, sword).position.y = 0.42;
-      mk(MeshBuilder.CreateBox('aguard', { width: 0.2, height: 0.03, depth: 0.04 }, scene), M.iron, sword).position.y = 0.06;
-      mk(MeshBuilder.CreateCylinder('agrip', { height: 0.14, diameter: 0.035, tessellation: 6 }, scene), M.wood, sword);
-      shield = new TransformNode('ashield', scene); shield.parent = body; shield.position.set(-0.3, 1.05, 0.28);
-      const d = mk(MeshBuilder.CreateCylinder('ashd', { height: 0.04, diameter: 0.55, tessellation: 16 }, scene), M.wood, shield); d.rotation.x = Math.PI / 2;
-      mk(MeshBuilder.CreateSphere('ashb', { diameter: 0.12, segments: 6 }, scene), M.iron, shield).position.z = 0.03;
-      sword.setEnabled(false); shield.setEnabled(false);
-    },
+    id, name, root, tag, light, flame, flameAt, meshes, cur: null, phase: 0,
     setName(n) { a.name = n; tag.textContent = n; },
-    // smooth towards the latest network position and pose the body
-    update(target, dt, time) {
-      if (!a.cur) a.cur = { ...target };
+    makeSword() {},   // kept for older callers: the sword is always built now
+    // only cameras whose layer mask includes this layer see the model (used for your own reflection)
+    setLayer(mask) { for (const m of meshes) m.layerMask = mask; flame.ps.layerMask = mask; flame.sp.layerMask = mask; },
+    // smooth towards the latest position and pose the body
+    update(target, dt, time, snap = false) {
+      if (!a.cur || snap) a.cur = { ...target };
       const k = Math.min(1, dt * 12);
       const moved = Math.hypot(target.x - a.cur.x, target.z - a.cur.z);
       a.cur.x += (target.x - a.cur.x) * k; a.cur.z += (target.z - a.cur.z) * k; a.cur.h += (target.h - a.cur.h) * k;
@@ -69,33 +178,49 @@ export function createAvatar(scene, M, id, name, hud) {
       a.cur.yaw += dy * k; a.cur.pitch = target.pitch;
       root.position.set(a.cur.x, a.cur.h, a.cur.z);
       root.rotation.y = a.cur.yaw;
-      a.phase += Math.min(moved, 0.3) * 9;
+      // walk cycle driven by how far they moved
+      const speed = snap ? (target.speed || 0) : moved / Math.max(dt, 1e-3);
+      a.walk = (a.walk || 0) + (Math.min(1, speed / 2.5) - (a.walk || 0)) * Math.min(1, dt * 8);
+      a.phase += dt * (4 + Math.min(speed, 6) * 1.6) * (a.walk > 0.05 ? 1 : 0);
+      const w = a.walk, s = Math.sin(a.phase), c = Math.cos(a.phase);
       const down = target.down ?? target.dead;
-      const sw = target.w === 1 && !!sword;
-      body.rotation.x = down ? -Math.PI / 2 + 0.15 : Math.sin(a.phase) * 0.03;
-      body.position.y = down ? 0.25 : Math.abs(Math.sin(a.phase)) * 0.04;
-      head.rotation.x = down ? 0 : Math.max(-0.6, Math.min(0.6, a.cur.pitch));
-      armR.rotation.x = down ? 0 : -1.35 - a.cur.pitch * 0.8;
-      if (sword) {
-        sword.setEnabled(sw); shield.setEnabled(sw); bow.setEnabled(!sw); torch.setEnabled(!sw); armL.setEnabled(!sw);
-        if (sw === !torchOn) { torchOn = !sw; if (sw) { flame.ps.stop(); flame.sp.stop(); } else { flame.ps.start(); flame.sp.start(); } }
-        if (sw && !down) {
-          // sword held up; a quick chop when they swing; shield comes up to the face when blocking
+      const sw = target.w === 1;
+      setSword(sw);
+      if (down) {
+        body.rotation.set(-Math.PI / 2 + 0.15, 0, 0); body.position.y = 0.22;
+        for (const L of Object.values(legs)) { L.hip.rotation.x = 0; L.knee.rotation.x = 0; }
+        shL.rotation.set(-0.3, 0, -0.5); shR.rotation.set(-0.3, 0, 0.5); elL.rotation.x = elR.rotation.x = -0.2;
+        head.rotation.set(0.2, 0, 0.4); cape.rotation.x = 0.1;
+      } else {
+        body.rotation.set(0, 0, 0);
+        body.position.y = Math.abs(s) * 0.035 * w;
+        legs.L.hip.rotation.x = s * 0.6 * w; legs.R.hip.rotation.x = -s * 0.6 * w;
+        legs.L.knee.rotation.x = Math.max(0, -c) * 0.9 * w + 0.05; legs.R.knee.rotation.x = Math.max(0, c) * 0.9 * w + 0.05;
+        torso.rotation.set(0.05 + w * 0.08, -s * 0.06 * w, 0);
+        hips.rotation.y = s * 0.08 * w;
+        cape.rotation.x = 0.08 + w * 0.35 + Math.sin(time * 2.3 + id) * 0.03;
+        const pitch = Math.max(-0.6, Math.min(0.6, a.cur.pitch));
+        head.rotation.set(pitch * 0.8, 0, 0);
+        if (!sw) {
+          // crossbow raised to aim along the look direction; torch held up and forward
+          shR.rotation.set(-1.45 - pitch * 0.9, 0, 0.12); elR.rotation.x = -0.1;
+          shL.rotation.set(-0.85 + s * 0.08 * w, 0, -0.1); elL.rotation.x = -0.55;
+        } else {
+          // sword up; a chop when they swing; the shield comes up to the face when blocking
           const st = target.swingT != null ? (time - target.swingT) / 0.5 : 1;
-          const chop = st >= 0 && st < 1 ? Math.sin(st * Math.PI) : 0;
-          armR.rotation.x = -1.0 - chop * 1.6 + (st > 0.4 && st < 1 ? 1.8 * Math.sin((st - 0.4) / 0.6 * Math.PI) : 0);
-          sword.rotation.x = 0.3;
+          const wind = st >= 0 && st < 0.3 ? Math.sin(st / 0.3 * Math.PI / 2) : 0;
+          const chop = st >= 0.3 && st < 1 ? Math.sin((st - 0.3) / 0.7 * Math.PI) : 0;
+          shR.rotation.set(-0.9 - wind * 1.6 + chop * 0.9, 0, 0.15 + wind * 0.2); elR.rotation.x = -0.6 + chop * 0.4;
           const up = target.blk ? 1 : 0;
-          shield.position.set(-0.3 + 0.18 * up, 1.0 + 0.3 * up, 0.28 + 0.12 * up);
-          shield.rotation.y = -0.5 + 0.5 * up;
+          a.blk = (a.blk || 0) + (up - (a.blk || 0)) * Math.min(1, dt * 14);
+          shL.rotation.set(-0.5 - a.blk * 1.0, 0, -0.15 + a.blk * 0.6); elL.rotation.x = -0.9 - a.blk * 0.5;
         }
       }
-      cloak.scaling.x = 1 + Math.sin(a.phase * 2) * 0.02;
       flameAt.computeWorldMatrix(true);
       light.position.copyFrom(flameAt.getAbsolutePosition());
       light.intensity = down ? 0.35 : 0.95 + Math.sin(time * 13 + id) * 0.08;
     },
-    dispose() { tag.remove(); flame.ps.dispose(); flame.sp.dispose(); light.dispose(); root.dispose(); },
+    dispose() { tag.remove(); flame.ps.dispose(); flame.sp.dispose(); light.dispose(); root.dispose(); cloth.dispose(); tunic.dispose(); },
   };
   return a;
 }
