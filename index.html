@@ -79,6 +79,7 @@
       <tr><td>Raise shield</td><td>Hold right click</td></tr>
       <tr><td>Peek round a corner</td><td>Hold <kbd>Q</kbd> / <kbd>E</kbd></td></tr>
       <tr><td>First / third person view</td><td><kbd>V</kbd></td></tr>
+      <tr><td>Model size (test: 100 / 88 / 80%)</td><td><kbd>P</kbd></td></tr>
       <tr><td>Map on / off</td><td><kbd>Tab</kbd> or <kbd>M</kbd></td></tr>
       <tr><td>Show hit zones</td><td><kbd>H</kbd></td></tr>
       <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
@@ -137,7 +138,7 @@
     <label class="row">Look speed <input id="sens" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
     <label class="row"><input id="zonesBox" type="checkbox"> Show hit zones</label>
     <label class="row"><input id="mapRot" type="checkbox"> Map turns with you</label>
-    <label class="row"><input id="smallBox" type="checkbox"> Smaller models (test: everyone 12% smaller, to compare)</label>
+    <div class="row"><button id="sizeBtn">Model size: 100% (P)</button> <span class="tip">test: 100% → 88% → 80%, to compare</span></div>
     <label class="row"><input id="view3Box" type="checkbox"> Third-person view (the camera follows behind you; <kbd>V</kbd> switches)</label>
     <label class="row"><input id="freeAim" type="checkbox"> Free aim (when aiming, the weapon moves a little before the view turns)</label>
     <label class="row desk"><input id="pcFull" type="checkbox"> Fullscreen (so Ctrl+W can't close the tab)</label>

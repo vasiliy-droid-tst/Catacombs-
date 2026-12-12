@@ -406,8 +406,17 @@ function updateMirrors() {
 }
 let selfAv = null;
 // TEST: every body (the dead, partners, you) drawn smaller, to compare how much room they take up
-const SMALL = 0.88;
-let modelK = localStorage.getItem('cata.small') === '1' ? SMALL : 1;
+// (P cycles normal → 12% smaller → 20% smaller; so does the button in the pause menu)
+const SIZES = [1, 0.88, 0.8];
+let sizeI = Math.max(0, Math.min(SIZES.length - 1, parseInt(localStorage.getItem('cata.size') ?? (localStorage.getItem('cata.small') === '1' ? '1' : '0'), 10) || 0));
+let modelK = SIZES[sizeI];
+function cycleModelSize() {
+  sizeI = (sizeI + 1) % SIZES.length; modelK = SIZES[sizeI];
+  localStorage.setItem('cata.size', String(sizeI));
+  applyModelScale(); showModelSize();
+  if (state === 'playing') logLine(`Model size ${Math.round(modelK * 100)}%`);
+}
+function showModelSize() { $('sizeBtn').textContent = `Model size: ${Math.round(modelK * 100)}% (P)`; }
 function applyModelScale() {
   for (const sk of skeletons || []) sk.root.scaling.setAll((sk.st.scale || 1) * modelK);
 }
@@ -1021,6 +1030,7 @@ input.onKey = code => {
     else if (code === 'KeyT' || code === 'Torch') toggleTorch();
     else if (code === 'KeyR' || code === 'Reload') startReload();
     else if (code === 'KeyV' || code === 'View') setView(!view3);
+    else if (code === 'KeyP') cycleModelSize();
   }
 };
 const cycleWeapon = step => setWeapon(WEAPONS[(WEAPONS.indexOf(player.weapon) + step + WEAPONS.length) % WEAPONS.length]);
@@ -1047,8 +1057,8 @@ freeAim = localStorage.getItem('cata.freeAim') !== '0';
 $('freeAim').checked = freeAim;
 $('freeAim').onchange = e => { freeAim = e.target.checked; localStorage.setItem('cata.freeAim', freeAim ? '1' : '0'); };
 $('view3Box').onchange = e => setView(e.target.checked);
-$('smallBox').checked = modelK !== 1;
-$('smallBox').onchange = e => { modelK = e.target.checked ? SMALL : 1; localStorage.setItem('cata.small', e.target.checked ? '1' : '0'); applyModelScale(); };
+showModelSize();
+$('sizeBtn').onclick = cycleModelSize;
 setView(view3);
 $('pcFull').checked = pcFull;
 $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('cata.pcFull', pcFull ? '1' : '0'); if (!pcFull && document.fullscreenElement) document.exitFullscreen?.(); };
