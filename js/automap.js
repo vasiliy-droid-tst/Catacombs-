@@ -9,7 +9,8 @@ export class Automap {
   constructor(canvas, level) {
     this.cv = canvas; this.g = canvas.getContext('2d'); this.level = level;
     this.on = false;
-    this.rotate = localStorage.getItem('cata.mapRotate') === '1';
+    // default: you stay still pointing up and the map turns around you (the pause menu can fix the map instead)
+    this.rotate = localStorage.getItem('cata.mapFixed') !== '1';
     this.reset();
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -34,7 +35,7 @@ export class Automap {
     this.dpr = dpr;
   }
   toggle(v = !this.on) { this.on = v; this.cv.hidden = !v; document.body.classList.toggle('mapOn', v); if (v) this.resize(); }
-  setRotate(v) { this.rotate = v; localStorage.setItem('cata.mapRotate', v ? '1' : '0'); }
+  setRotate(v) { this.rotate = v; localStorage.setItem('cata.mapFixed', v ? '0' : '1'); }
 
   // mark the cells you can see from where you stand
   reveal(px, pz) {

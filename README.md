@@ -82,7 +82,8 @@ when a home router blocks direct connections).
 A see-through map in the top-right corner, centred on you. Left and right on the map match left and right
 in the 3D view. It only shows tunnels you have seen. Orange dots are torches, red dots are enemies you can see right now
 (bright red when awake), and dashed blue lines are ledges you can drop from but not climb.
-In the pause menu, **Map turns with you** keeps your facing pointing up.
+Your arrow stays in the middle pointing up and the map turns around you as you look about.
+To keep the map still instead, untick **Map turns with you** in the pause menu.
 
 ## Run it
 
