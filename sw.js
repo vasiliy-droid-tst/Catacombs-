@@ -1,15 +1,17 @@
 // Offline cache. Bump VERSION whenever a file changes so phones pick up the new build.
-const VERSION = 'catacombs-v25';
+const VERSION = 'catacombs-v26';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg', 'vendor/babylon.js',
   'js/main.js', 'js/map.js', 'js/physics.js', 'js/zones.js', 'js/level.js', 'js/textures.js', 'js/skeleton.js', 'js/input.js', 'js/audio.js', 'js/automap.js', 'js/net.js', 'js/avatar.js', 'js/outside.js', 'js/shapes.js', 'js/models.js', 'vendor/peerjs.js'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(fetch(e.request).then(r => {
+  // always ask the server whether a file changed (the browser's own cache could hand back yesterday's script with
+  // today's page, for up to 10 minutes after an update); the stored copy is only for playing offline
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
     const copy = r.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)).catch(() => {});
     return r;
   }).catch(() => caches.match(e.request)));
