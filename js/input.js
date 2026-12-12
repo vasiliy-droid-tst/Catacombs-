@@ -6,7 +6,7 @@ export class Input {
   constructor(canvas) {
     this.canvas = canvas;
     this.keys = new Set();
-    this.yaw = 0; this.pitch = 0;
+    this.free = { x: 0, y: 0 }; this.freeMax = null; this.yaw = 0; this.pitch = 0;
     this.sens = parseFloat(localStorage.getItem('cata.sens') || '0.0022');
     this.touchSens = parseFloat(localStorage.getItem('cata.touchSens') || '0.006');
     this.fireHeld = false; this.firePressed = false;
@@ -56,6 +56,14 @@ export class Input {
 
   turn(dx, dy) {
     const k = this.aimScale ?? 1; dx *= k; dy *= k;      // steadier while aiming down the sights
+    // free aim: while aiming, the gun moves first inside a small box round the middle of the screen;
+    // only what pushes past its edge turns the view
+    const f = this.free, mx = this.freeMax?.x || 0, my = this.freeMax?.y || 0;
+    if (mx > 0) {
+      const fx = f.x + dx, fy = f.y + dy;
+      f.x = Math.max(-mx, Math.min(mx, fx)); f.y = Math.max(-my, Math.min(my, fy));
+      dx = fx - f.x; dy = fy - f.y;
+    }
     this.yaw += dx;
     this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy));
   }

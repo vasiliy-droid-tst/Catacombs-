@@ -50,6 +50,10 @@ and a club blow pushes almost half its damage through a raised shield, so time y
 - **Aim down the sights**: hold right click with the crossbow or shotgun (phone: hold AIM). The view zooms in,
   the weapon comes up to your eye, the look slows for fine aim, you walk slower, and the shotgun's spread
   tightens by 40%. With the sword, right click still raises the shield.
+- **Free aim**: while aiming, small mouse moves shift the weapon (and the aim dot with it) inside a little box
+  round the middle of the screen; only when it reaches the edge of the box does the view turn. Shots go where
+  the weapon points, not the middle of the screen. Let go and the weapon drifts back to the middle.
+  Untick **Free aim** in the pause menu to turn it off.
 - **Jump**: Space (phone: JUMP), about a metre. Jump at a ledge while moving forward and, if your hands can reach
   its top, you pull yourself up: onto the sarcophagi in the crypt, or back up the 1.6 m drop from the upper floor.
 - **Crouch**: hold Ctrl or C (phone: CROUCH toggles). You move at half speed, but blows land less squarely: 40% less damage.

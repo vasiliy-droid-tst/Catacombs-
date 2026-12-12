@@ -39,7 +39,7 @@ const RELOAD = { bow: BOLT.reload };
 const LEAN = { dist: 1.0, roll: 0.2 };
 // aiming down the sights (hold right click with the crossbow or shotgun): zoom in, steadier look, slower feet,
 // a tighter shotgun spread, and the weapon brought up to the eye
-const AIM = { zoom: { bow: 0.62, gun: 0.75 }, sens: 0.55, speed: 0.6, spread: 0.6 };
+const AIM = { zoom: { bow: 0.62, gun: 0.75 }, sens: 0.55, speed: 0.6, spread: 0.6, free: { x: 0.065, y: 0.04 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
 const FOV = 1.15;
 // crouching: lower eye, slower, and blows land less squarely
 const CROUCH = { eye: 1.02, speed: 0.5, dmg: 0.6 };
@@ -132,7 +132,9 @@ const handFlame = makeFlame(scene, flameEmitter, 0.45);
 handFlame.ps.renderingGroupId = 1; handFlame.sp.renderingGroupId = 1;
 let handFlameOn = true;     // our own flag: a stopped particle system still reports isStarted()
 // crossbow in the right hand
-const bow = new TransformNode('crossbow', scene); bow.parent = held; bow.position.set(0.2, -0.24, 0.56); bow.scaling.setAll(0.8);
+// the ranged weapons hang from a pivot at the eye, which turns with free aim so the sights stay lined up
+const aimPivot = new TransformNode('aimPivot', scene); aimPivot.parent = held;
+const bow = new TransformNode('crossbow', scene); bow.parent = aimPivot; bow.position.set(0.2, -0.24, 0.56); bow.scaling.setAll(0.8);
 const wood = M.wood, iron = M.iron;
 heldMesh(MeshBuilder.CreateBox('stock', { width: 0.05, height: 0.06, depth: 0.5 }, scene), wood, bow).position.z = -0.02;
 heldMesh(MeshBuilder.CreateBox('grip', { width: 0.045, height: 0.13, depth: 0.05 }, scene), wood, bow).position.set(0, -0.08, -0.14);
@@ -215,7 +217,7 @@ fpArm(torchHand, new Vector3(0, -0.02, 0), new Vector3(-0.2, -0.55, -0.8), { fis
 
 // double-barrelled shotgun in the right hand; the left hand joins it on the fore-end once the torch is put away.
 // The barrels hang on a hinge at the front of the action, so the gun can break open to reload.
-const gun = new TransformNode('shotgun', scene); gun.parent = held; gun.position.set(0.075, -0.2, 0.47); gun.rotation.y = -0.03; gun.scaling.setAll(0.8);
+const gun = new TransformNode('shotgun', scene); gun.parent = aimPivot; gun.position.set(0.075, -0.2, 0.47); gun.rotation.y = -0.03; gun.scaling.setAll(0.8);
 const gunBarrels = new TransformNode('shotgunBarrels', scene); gunBarrels.parent = gun; gunBarrels.position.set(0, 0.004, 0);
 const boreMat = new StandardMaterial('gunBore', scene); boreMat.diffuseColor = new Color3(0.02, 0.02, 0.02); boreMat.specularColor = Color3.Black();
 const brass = new StandardMaterial('gunBrass', scene); brass.diffuseColor = new Color3(0.62, 0.48, 0.22); brass.specularColor = new Color3(0.8, 0.65, 0.35); brass.emissiveColor = new Color3(0.12, 0.09, 0.04);
@@ -498,13 +500,21 @@ const world = () => { const players = allPlayers(); return { level, player, play
 let events = [];
 
 // ------------------------------------------------------------------ shooting
+// a direction in the camera's frame, turned by the free-aim offset: where the weapon actually points
+let freeAim = true;
+const _aimM = new Matrix(), _aimV = new Vector3();
+function aimDir(x = 0, y = 0, z = 1) {
+  Matrix.RotationYawPitchRollToRef(input.free.x, input.free.y, 0, _aimM);
+  Vector3.TransformNormalToRef(new Vector3(x, y, z), _aimM, _aimV);
+  return camera.getDirection(_aimV).normalize();
+}
 function fire() {
   if (player.weapon === 'gun') { fireGun(); return; }
   if (player.reload > 0 || player.dead) return;
   player.reload = BOLT.reload; player.recoil = 1; stats.shots++;
   sound.twang();
   const origin = camera.globalPosition.clone();
-  const dir = camera.getDirection(new Vector3(0, 0, 1)).normalize();
+  const dir = aimDir();
   const ray = new Ray(origin, dir, BOLT.range);
   const pick = scene.pickWithRay(ray, m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled());
   // the noise wakes anything nearby
@@ -534,13 +544,13 @@ function fireGun() {
   sound.boom();
   flashT = 0.06; flash.isVisible = true; flashLight.setEnabled(true);
   const origin = camera.globalPosition.clone();
-  const fwd = camera.getDirection(new Vector3(0, 0, 1)).normalize();
+  const fwd = aimDir();
   const pred = m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled();
   const hits = [];
   let chipped = 0;
   for (let i = 0; i < GUN.pellets; i++) {
     const a = Math.random() * Math.PI * 2, r = GUN.spread * (player.aiming ? AIM.spread : 1) * Math.sqrt(Math.random());
-    const d = camera.getDirection(new Vector3(Math.cos(a) * r, Math.sin(a) * r, 1)).normalize();
+    const d = aimDir(Math.cos(a) * r, Math.sin(a) * r, 1);
     const pick = scene.pickWithRay(new Ray(origin, d, GUN.range), pred);
     if (!pick?.hit) continue;
     const pt = pick.pickedPoint;
@@ -978,6 +988,9 @@ $('mapRot').checked = automap.rotate;
 $('mapRot').onchange = e => automap.setRotate(e.target.checked);
 $('sens').oninput = e => { const v = +e.target.value; input.setSens(0.0022 * v); input.setTouchSens(0.006 * v); };
 $('sens').value = (input.sens / 0.0022).toFixed(2);
+freeAim = localStorage.getItem('cata.freeAim') !== '0';
+$('freeAim').checked = freeAim;
+$('freeAim').onchange = e => { freeAim = e.target.checked; localStorage.setItem('cata.freeAim', freeAim ? '1' : '0'); };
 $('pcFull').checked = pcFull;
 $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('cata.pcFull', pcFull ? '1' : '0'); if (!pcFull && document.fullscreenElement) document.exitFullscreen?.(); };
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
@@ -1004,6 +1017,13 @@ function tick(dt) {
   if (wantBlock && !player.blocking) player.blockT = 0;
   player.blocking = wantBlock;
   player.aiming = cmd.block && player.weapon !== 'sword' && !player.dead && player.swap <= 0 && !(player.gunReload > 0);
+  { // free aim: the box opens as the sights come up; out of aim the gun drifts back to the middle
+    const on = player.aiming && freeAim, fr = input.free;
+    const k = player.freeK = (player.freeK || 0) + ((on ? 1 : 0) - (player.freeK || 0)) * Math.min(1, dt * 14);
+    input.freeMax = { x: AIM.free.x * k, y: AIM.free.y * k };
+    if (!on) { const b = Math.min(1, dt * AIM.back); fr.x -= fr.x * b; fr.y -= fr.y * b; }
+    fr.x = Math.max(-AIM.free.x, Math.min(AIM.free.x, fr.x)); fr.y = Math.max(-AIM.free.y, Math.min(AIM.free.y, fr.y));
+  }
   if (player.blocking) player.blockT += dt;
   player.yaw = input.yaw;
   // movement
@@ -1096,7 +1116,7 @@ let netT = 0;
 function netTick() {
   if (!net || ++netT % 3) return;
   const w = WEAPONS.indexOf(player.weapon), blk = player.blocking ? 1 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2);
-  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +input.yaw.toFixed(3), +input.pitch.toFixed(3), w, blk, cr, tc, ln];
+  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +(input.yaw + input.free.x).toFixed(3), +(input.pitch + input.free.y).toFixed(3), w, blk, cr, tc, ln];   // partners see where the weapon points
   if (isHost()) {
     const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc, ln]
       : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), p.w || 0, p.blk || 0, p.crouch || 0, p.torch === false ? 0 : 1, p.lean || 0]);
@@ -1121,6 +1141,13 @@ function render(dt, cmd) {
   camera.fov = FOV * (1 - (1 - (AIM.zoom[player.weapon] || 1)) * ak);
   input.aimScale = 1 - (1 - AIM.sens) * ak;
   $('crosshair').classList.toggle('aim', ak > 0.5);
+  const fr = input.free;
+  aimPivot.rotation.set(fr.y, fr.x, 0);
+  { // the dot follows the muzzle
+    const ch = $('crosshair'), H = canvas.clientHeight, W = canvas.clientWidth, t = Math.tan(camera.fov / 2);
+    const px = Math.tan(fr.x) / t * H / 2, py = Math.tan(fr.y) / Math.cos(fr.x) / t * H / 2;
+    ch.style.transform = Math.abs(px) + Math.abs(py) > 0.3 ? `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)` : '';
+  }
   bow.position.set(0.2 * (1 - ak), -0.24 + 0.175 * ak, 0.56 + 0.02 * ak);
   // the zoom would magnify the held weapon too: push it out by the same factor (it keeps its place on screen,
   // and its size, while the world beyond grows)
@@ -1434,6 +1461,7 @@ $('leaveBtn').onclick = () => { if (net) net.close(); net = null; myId = 0; clea
 window.__cata = {
   scene, engine, get player() { return player; }, get skeletons() { return skeletons; }, get state() { return state; }, level, input,
   begin, fire, tick: (n = 1) => { for (let i = 0; i < n; i++) tick(DT); }, setState, newGame, wake: sk => wake(sk, world()),
+  aimDir: (x, y, z) => aimDir(x, y, z), get aimPivot() { return aimPivot; },
   look(yaw, pitch) { input.yaw = yaw; input.pitch = pitch; render(0); camera.computeWorldMatrix(true); },
   // point the camera at a world position (for tests)
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
