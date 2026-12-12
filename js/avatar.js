@@ -135,16 +135,17 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     const seg = node('acapeseg', parent, V(0, i === 0 ? 0 : -0.36, 0));
     const w0 = 0.42 + i * 0.08, w1 = w0 + 0.08;      // flaring out towards the hem
     const p = MeshBuilder.CreateCylinder('acloak', { height: 0.37, diameterTop: w0, diameterBottom: w1, tessellation: 16, arc: 0.44, enclose: false, sideOrientation: Mesh.DOUBLESIDE }, scene);
-    mk(p, cloth, seg, V(0, -0.18, 0.0), V(0, Math.PI + 0.06 * Math.PI, 0)).scaling.z = 0.55 + i * 0.05;
+    mk(p, cloth, seg, V(0, -0.18, 0.0), V(0, 0.06 * Math.PI, 0)).scaling.z = 0.55 + i * 0.05;
     if (i === 2) {
       const hem = MeshBuilder.CreateCylinder('ahem', { height: 0.04, diameter: w1 * 1.01, tessellation: 16, arc: 0.44, enclose: false, sideOrientation: Mesh.DOUBLESIDE }, scene);
-      mk(hem, S.dleather, seg, V(0, -0.37, 0.0), V(0, Math.PI + 0.06 * Math.PI, 0)).scaling.z = 0.66;
+      mk(hem, S.dleather, seg, V(0, -0.37, 0.0), V(0, 0.06 * Math.PI, 0)).scaling.z = 0.66;
     }
     capeSegs.push(seg);
     parent = seg;
   }
+
   // quiver of bolts on the back
-  const quiver = node('aquiver', torso, V(0.12, 0.32, -0.2)); quiver.rotation.z = -0.35;
+  const quiver = node('aquiver', cape, V(0.12, -0.26, -0.18)); quiver.rotation.z = -0.35;   // hung over the cloak (not inside it), moving with it
   mk(lathe(scene, 'aquivc', 0.42, t => 0.045 - 0.006 * t, { tess: 10, round: 0.1 }), S.leather, quiver);
   mk(torus('aqband', 0.095, 0.012, 10), S.brass, quiver, V(0, 0.18, 0));
   for (let i = 0; i < 5; i++) mk(box('afletch', 0.02, 0.07, 0.004), S.linen, quiver, V(-0.02 + (i % 3) * 0.02, 0.25, -0.015 + (i >> 1) * 0.02), V(0, i * 0.7, 0));
@@ -269,7 +270,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   mk(lathe(scene, 'ascab', 0.7, t => 0.03 - 0.008 * t, { tess: 6, round: 0.2 }), S.dleather, sheath, V(0, -0.38, 0)).scaling.z = 0.5;
   mk(box('aguard2', 0.2, 0.03, 0.045), S.brass, sheath, V(0, 0, 0));
   mk(lathe(scene, 'agrip2', 0.14, () => 0.018, { tess: 8, round: 0.1 }), S.leather, sheath, V(0, 0.08, 0));
-  const slung = node('aslung', torso, V(-0.05, 0.35, -0.2)); slung.rotation.set(0, 0, 2.3);
+  const slung = node('aslung', cape, V(-0.05, -0.23, -0.19)); slung.rotation.set(0, 0, 2.3);   // slung over the cloak, so it never cuts through it
   // double-barrelled shotgun, along the arm like the crossbow
   const gun = node('agun', elR, V(0, -0.3, 0.04));
   for (const gx of [-1, 1]) mk(lathe(scene, 'agbarrel', 0.6, () => 0.016, { tess: 8, round: 0.05 }), M.iron, gun, V(gx * 0.018, -0.3, 0.03));
