@@ -168,6 +168,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   light.diffuse = new Color3(1, 0.62, 0.32); light.specular = new Color3(0.3, 0.2, 0.1);
   light.intensity = 1.0; light.range = 11;
   if (self) light.setEnabled(false);       // your own torch light is already on the camera
+  else light.renderPriority = 2;           // ahead of the wall torches (see main.js); dimmed, never disabled, so it keeps its place
 
   const tag = document.createElement('div');
   tag.className = 'nametag'; tag.textContent = name; tag.style.color = COLORS[id % COLORS.length];
@@ -190,7 +191,6 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     torchShown = show;
     torch.setEnabled(show);
     if (show) { flame.ps.start(); flame.sp.start(); } else { flame.ps.stop(); flame.sp.stop(); }
-    if (!self) light.setEnabled(show);
   };
   setSword(false);
   let curW = null;
@@ -266,7 +266,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       }
       flameAt.computeWorldMatrix(true);
       light.position.copyFrom(flameAt.getAbsolutePosition());
-      light.intensity = down ? 0.35 : 0.95 + Math.sin(time * 13 + id) * 0.08;
+      light.intensity = !torchShown ? 0 : down ? 0.35 : 0.95 + Math.sin(time * 13 + id) * 0.08;
     },
     dispose() { tag.remove(); flame.ps.dispose(); flame.sp.dispose(); light.dispose(); root.dispose(); cloth.dispose(); tunic.dispose(); },
   };

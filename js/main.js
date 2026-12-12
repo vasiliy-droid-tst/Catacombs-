@@ -66,6 +66,10 @@ const torchLight = new PointLight('playerTorch', new Vector3(-0.32, 0.05, 0.3), 
 torchLight.parent = camera;
 torchLight.diffuse = new Color3(1, 0.62, 0.32); torchLight.specular = new Color3(0.35, 0.22, 0.1);
 torchLight.intensity = 1.1; torchLight.range = 12.5;
+// carried torches come first in every mesh's light list: small props only take 4 lights, and the wall torches
+// and ambient light were made earlier, so without this your own torch skipped webs, brackets, bolts and blades
+torchLight.renderPriority = 3;
+const resyncLights = () => { for (const m of scene.meshes) m._resyncLightSources?.(); };
 
 // each wall torch lights only the level chunks near it, so no surface needs more than a handful of lights
 for (const t of built.torches) {
@@ -102,6 +106,7 @@ const wrap = heldMesh(MeshBuilder.CreateCylinder('hwrap', { height: 0.09, diamet
 const flameEmitter = MeshBuilder.CreateBox('flameEm', { size: 0.01 }, scene); flameEmitter.parent = torchHand; flameEmitter.position.y = 0.33; flameEmitter.isVisible = false; flameEmitter.isPickable = false;
 const handFlame = makeFlame(scene, flameEmitter, 0.45);
 handFlame.ps.renderingGroupId = 1; handFlame.sp.renderingGroupId = 1;
+let handFlameOn = true;     // our own flag: a stopped particle system still reports isStarted()
 // crossbow in the right hand
 const bow = new TransformNode('crossbow', scene); bow.parent = held; bow.position.set(0.2, -0.24, 0.56); bow.scaling.setAll(0.8);
 const wood = M.wood, iron = M.iron;
@@ -486,7 +491,7 @@ function showBlast(by, sk, t) {
 
 // ------------------------------------------------------------------ sword and shield
 function attack() {
-  if (player.weapon === 'bow') fire(); else swingSword();
+  if (player.weapon === 'sword') swingSword(); else fire();   // fire() handles the crossbow and the shotgun
 }
 function swingSword() {
   if (player.dead || player.swing > 0 || player.swap > 0 || player.blocking) return;
@@ -939,7 +944,7 @@ function render(dt, cmd) {
   torchHand.position.y = -0.27 - (1 - tk) * 0.55; torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
   gunHand.setEnabled(gunOut && tk < 0.5);
   swordCuff.setEnabled(swordOut); swordArm.setEnabled(swordOut);
-  if (torchUp !== handFlame.ps.isStarted()) { if (!torchUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
+  if (torchUp !== handFlameOn) { handFlameOn = torchUp; if (!torchUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
   if (swordOut) {
     const s = player.swing > 0 ? 1 - player.swing / SWORD.time : 0;
     const [, x, y, z, rx, rz] = swingPose(s);
@@ -1007,6 +1012,7 @@ engine.runRenderLoop(() => {
 });
 
 newGame();
+resyncLights();      // the level was built before the carried torch got its priority
 setState('menu');
 // ready: wait until every shader has compiled once, then enable the start button
 scene.executeWhenReady(() => {
@@ -1022,6 +1028,7 @@ function makeRemote(id, name, look = 'm') {
   rp.avatar = createAvatar(scene, M, id, name, $('hud'), { look });
   rp.avatar.light.excludedMeshes = heldMeshes;
   rp.avatar.makeSword(steel);
+  resyncLights();
   remotes.set(id, rp);
   return rp;
 }
@@ -1033,6 +1040,7 @@ function relook(rp, look) {
   rp.look = look; rp.avatar?.dispose();
   rp.avatar = createAvatar(scene, M, rp.id, rp.name, $('hud'), { look });
   rp.avatar.light.excludedMeshes = heldMeshes;
+  resyncLights();
 }
 function renderRoster() {
   $('roster').innerHTML = roster().map(([id, n]) => `<li style="color:${COLORS[id % COLORS.length]}">${escapeHtml(n)}${id === myId ? ' (you)' : ''}${id === 0 ? ' · host' : ''}</li>`).join('');
