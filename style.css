@@ -50,6 +50,8 @@ button:disabled { opacity: 0.5; cursor: wait; }
 #crosshair .t { top: -12px; } #crosshair .bt { top: 6px; }
 #crosshair .l, #crosshair .r { height: 1.5px; width: 6px; top: -0.75px; }
 #crosshair .l { left: -12px; } #crosshair .r { left: 6px; }
+#crosshair b { transition: opacity 0.12s; }
+#crosshair.aim b { opacity: 0; }        /* aiming down the sights: just the dot */
 #hitmark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -52%); font-size: 26px; color: var(--bone); opacity: 0; transition: opacity 0.25s; text-shadow: 0 0 6px #000; }
 #hitmark.on { opacity: 1; transition: none; }
 #hitmark.kill { color: #ff5a43; }

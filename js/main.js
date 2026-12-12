@@ -34,6 +34,10 @@ const DMG = { bow: BOLT.dmg, sword: SWORD.dmg, gun: GUN.dmg };
 const WEAPONS = ['bow', 'sword', 'gun'];
 const RELOAD = { bow: BOLT.reload };
 const LEAN = { dist: 1.0, roll: 0.2 };
+// aiming down the sights (hold right click with the crossbow or shotgun): zoom in, steadier look, slower feet,
+// a tighter shotgun spread, and the weapon brought up to the eye
+const AIM = { zoom: { bow: 0.62, gun: 0.75 }, sens: 0.55, speed: 0.6, spread: 0.6 };
+const FOV = 1.15;
 // crouching: lower eye, slower, and blows land less squarely
 const CROUCH = { eye: 1.02, speed: 0.5, dmg: 0.6 };
 // putting the torch away: enemies only make you out up close (see DARK in skeleton.js), unless a wall torch
@@ -54,7 +58,7 @@ scene.autoClear = true;
 
 const camera = new FreeCamera('cam', new Vector3(0, 2, 0), scene);
 camera.inputs.clear();
-camera.minZ = 0.03; camera.maxZ = 70; camera.fov = 1.15;
+camera.minZ = 0.03; camera.maxZ = 70; camera.fov = FOV;
 
 const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
 hemi.intensity = 0.1; hemi.diffuse = new Color3(0.42, 0.45, 0.6); hemi.groundColor = new Color3(0.12, 0.1, 0.09); hemi.specular = Color3.Black();
@@ -228,25 +232,25 @@ gbox('gforeTip', 0.03, 0.016, 0.02, steel, 0, -0.008, 0.285, 0, gunBarrels);
 // the action: a steel body with a rounded belly, a standing breech with ball fences, engraved brass side plates
 gbox('greceiver', 0.064, 0.05, 0.125, steel, 0, 0.03, -0.063);
 const belly = gcyl('gbelly', 0.125, 0.064, steel, 0, 0.006, -0.063, { t: 16 }); belly.scaling.set(1, 1, 0.55);
-gbox('gbreech', 0.064, 0.07, 0.014, steel, 0, 0.036, -0.12);
+gbox('gbreech', 0.064, 0.05, 0.014, steel, 0, 0.028, -0.12);
 for (const sx of [-1, 1]) {
-  gball('gfence', 0.026, steel, sx * 0.022, 0.06, -0.118);
+  gball('gfence', 0.024, steel, sx * 0.022, 0.044, -0.118);
   gbox('gplate', 0.004, 0.05, 0.1, brass, sx * 0.0335, 0.022, -0.065);
   gball('gscrew', 0.008, steel, sx * 0.036, 0.03, -0.035);
-  const hammer = gbox('ghammer', 0.01, 0.04, 0.016, blued, sx * 0.018, 0.075, -0.13, -0.55);
+  const hammer = gbox('ghammer', 0.01, 0.036, 0.016, blued, sx * 0.022, 0.058, -0.13, -0.55);
   gbox('gspur', 0.012, 0.008, 0.022, blued, 0, 0.022, -0.008, 0.5, hammer);             // thumb spur
 }
-const lever = gbox('glever', 0.013, 0.009, 0.065, blued, 0.01, 0.064, -0.09); lever.rotation.y = 0.3;   // top lever: swings over to open
-gbox('gtang', 0.016, 0.006, 0.05, blued, 0, 0.068, -0.15, 0.1);                                    // safety tang
+const lever = gbox('glever', 0.013, 0.008, 0.065, blued, 0.01, 0.058, -0.09); lever.rotation.y = 0.3;   // top lever: swings over to open
+gbox('gtang', 0.016, 0.006, 0.05, blued, 0, 0.026, -0.15, 0.1);                                    // safety tang
 const guard = heldMesh(MeshBuilder.CreateTorus('gguard', { diameter: 0.055, thickness: 0.006, tessellation: 16 }, scene), blued, gun);
 guard.position.set(0, -0.032, -0.085); guard.rotation.z = Math.PI / 2; guard.scaling.set(1, 1.25, 1);
 gbox('gtrigger', 0.006, 0.026, 0.007, steel, 0, -0.026, -0.075, 0.35);
 gbox('gtrigger2', 0.006, 0.024, 0.007, steel, 0, -0.026, -0.093, 0.35);
 // stock: a slim wrist with a pistol-grip cap, a raised comb and a butt dropping away into the shoulder
-gbox('gwrist', 0.046, 0.062, 0.16, walnut, 0, 0.012, -0.2, 0.16);
+gbox('gwrist', 0.046, 0.058, 0.16, walnut, 0, -0.006, -0.2, 0.16);
 gbox('ggrip', 0.044, 0.06, 0.05, walnut, 0, -0.035, -0.2, -0.5);
 gbox('ggripCap', 0.044, 0.008, 0.045, blued, 0, -0.064, -0.215, -0.5);
-gbox('gcomb', 0.042, 0.03, 0.12, walnut, 0, 0.04, -0.22, 0.1);
+gbox('gcomb', 0.042, 0.026, 0.12, walnut, 0, 0.012, -0.24, 0.06);     // below the rib line, so the eye looks over it
 gbox('gbutt', 0.05, 0.1, 0.2, walnut, 0, -0.085, -0.32, 0.55);
 // shells: the two in the chambers (thrown out on a reload) and the two the left hand brings in
 function makeShell(parent) {
@@ -272,8 +276,9 @@ function poseReload() {
   lever.rotation.y = 0.3 - 0.9 * o;
   // tip the gun up and over a little so you look into the open chambers
   // turn the gun side-on and push it out a little, so the dropped barrels and open chambers are in view
-  gun.rotation.x += 0.06 * o; gun.rotation.y = -0.03 - 0.6 * o; gun.rotation.z = 0.2 * o;
-  gun.position.set(0.075 - 0.1 * o, -0.2 - 0.015 * o, 0.47 + 0.12 * o);
+  const ak = player.aimK || 0;                              // aiming: the rib lines up just under the eye
+  gun.rotation.x += 0.06 * o; gun.rotation.y = -0.03 * (1 - ak) - 0.6 * o; gun.rotation.z = 0.2 * o;
+  gun.position.set(0.075 * (1 - ak) - 0.1 * o, -0.2 + 0.15 * ak - 0.015 * o, 0.47 - 0.13 * ak + 0.12 * o);
   const n = player.spentN || 0;
   const t = Math.max(0, (e - GR.eject) / 0.28);              // the empties' flight
   for (let i = 0; i < 2; i++) {
@@ -517,7 +522,7 @@ function fireGun() {
   const hits = [];
   let chipped = 0;
   for (let i = 0; i < GUN.pellets; i++) {
-    const a = Math.random() * Math.PI * 2, r = GUN.spread * Math.sqrt(Math.random());
+    const a = Math.random() * Math.PI * 2, r = GUN.spread * (player.aiming ? AIM.spread : 1) * Math.sqrt(Math.random());
     const d = camera.getDirection(new Vector3(Math.cos(a) * r, Math.sin(a) * r, 1)).normalize();
     const pick = scene.pickWithRay(new Ray(origin, d, GUN.range), pred);
     if (!pick?.hit) continue;
@@ -633,7 +638,7 @@ function setWeapon(w) {
 }
 function showWeapon() {
   for (const el of document.querySelectorAll('#weapon span')) el.classList.toggle('on', el.dataset.w === player.weapon);
-  $('tBlock').hidden = player.weapon !== 'sword';
+  $('tBlock').textContent = player.weapon === 'sword' ? 'BLOCK' : 'AIM';     // hold: shield up, or aim down the sights
   $('tFire').textContent = player.weapon === 'sword' ? 'SWING' : 'FIRE';
   $('tSwap').textContent = { bow: '⇄ 1', sword: '⇄ 2', gun: '⇄ 3' }[player.weapon];
   $('tReload').hidden = player.weapon !== 'gun';
@@ -962,6 +967,7 @@ function tick(dt) {
   const wantBlock = cmd.block && player.weapon === 'sword' && !player.dead && player.swing <= 0 && player.swap <= 0;
   if (wantBlock && !player.blocking) player.blockT = 0;
   player.blocking = wantBlock;
+  player.aiming = cmd.block && player.weapon !== 'sword' && !player.dead && player.swap <= 0 && !(player.gunReload > 0);
   if (player.blocking) player.blockT += dt;
   player.yaw = input.yaw;
   // movement
@@ -973,6 +979,7 @@ function tick(dt) {
     player.crouch = !!cmd.crouch;
     let speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 && !player.crouch ? P.run : P.walk;
     if (player.crouch) speed *= CROUCH.speed;
+    if (player.aiming) speed = Math.min(speed, P.walk) * AIM.speed;
     const k = Math.min(1, P.accel * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
     moveBody(level, player, player.vx * dt, player.vz * dt, [...skeletons, ...remotes.values()]);
@@ -1063,6 +1070,12 @@ function render(dt, cmd) {
   // held items: sway with steps, kick back when firing, hide the bolt while reloading
   const swapDip = player.swap > 0 ? Math.sin(player.swap / 0.3 * Math.PI) * 0.25 : 0;
   held.position.set(sway * 0.6, bob * 0.5 - player.recoil * 0.02 - swapDip, -player.recoil * 0.08);
+  // aim: zoom, slow the look, bring the sights to the eye, drop the torch hand a little
+  const ak = player.aimK = (player.aimK || 0) + ((player.aiming ? 1 : 0) - (player.aimK || 0)) * Math.min(1, dt * 14);
+  camera.fov = FOV * (1 - (1 - (AIM.zoom[player.weapon] || 1)) * ak);
+  input.aimScale = 1 - (1 - AIM.sens) * ak;
+  $('crosshair').classList.toggle('aim', ak > 0.5);
+  bow.position.set(0.2 * (1 - ak), -0.24 + 0.175 * ak, 0.56 + 0.02 * ak);
   bow.rotation.x = -player.recoil * 0.25;
   gun.rotation.x = -player.recoil * 0.28;
   poseReload();
@@ -1074,7 +1087,7 @@ function render(dt, cmd) {
   const tk = player.torchK = player.torchK + ((player.torch ? 1 : 0) - player.torchK) * Math.min(1, dt * 7);
   const torchUp = !swordOut && tk > 0.03;
   bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
-  torchHand.position.y = -0.27 - (1 - tk) * 0.55 - reloadDip * 0.45; torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
+  torchHand.position.y = -0.27 - (1 - tk) * 0.55 - reloadDip * 0.45 - (player.aimK || 0) * 0.12; torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
   gunHand.setEnabled(gunOut && tk < 0.5 && player.gunReload <= 0);
   swordCuff.setEnabled(swordOut); swordArm.setEnabled(swordOut);
   if (torchUp !== handFlameOn) { handFlameOn = torchUp; if (!torchUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }

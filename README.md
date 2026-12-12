@@ -46,6 +46,9 @@ and a club blow pushes almost half its damage through a raised shield, so time y
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
   no damage, and the attacker reels back, open to a counter-blow.
 - **Peek**: hold Q or E to lean about a metre round a corner (phone: ◁ ▷). You can shoot while leaning; you never lean into a wall.
+- **Aim down the sights**: hold right click with the crossbow or shotgun (phone: hold AIM). The view zooms in,
+  the weapon comes up to your eye, the look slows for fine aim, you walk slower, and the shotgun's spread
+  tightens by 40%. With the sword, right click still raises the shield.
 - **Crouch**: hold Ctrl or C (phone: CROUCH toggles). You move at half speed, but blows land less squarely: 40% less damage.
 
 On PC the game plays fullscreen with the keyboard locked (Chrome and Edge), so Ctrl+W (crouch while walking
@@ -70,7 +73,7 @@ With the torch put away, you hold the shotgun in both hands.
 | Look | Mouse | Drag on the right |
 | Shoot / swing | Left click | FIRE / SWING (drag it to aim) |
 | Crossbow / sword & shield / shotgun | 1, 2, 3 or mouse wheel | ⇄ button |
-| Raise shield | Hold right click | Hold BLOCK |
+| Aim (crossbow, shotgun) / raise shield (sword) | Hold right click | Hold AIM / BLOCK |
 | Peek round a corner | Hold Q / E | Hold ◁ / ▷ |
 | Crouch | Hold Ctrl (or C) | CROUCH (tap on / off) |
 | Reload the shotgun | R (or fire when empty) | RELOAD |

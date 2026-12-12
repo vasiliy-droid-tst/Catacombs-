@@ -54,6 +54,7 @@ export class Input {
   }
 
   turn(dx, dy) {
+    const k = this.aimScale ?? 1; dx *= k; dy *= k;      // steadier while aiming down the sights
     this.yaw += dx;
     this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy));
   }
