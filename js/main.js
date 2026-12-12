@@ -740,12 +740,30 @@ function begin() {
     } else {
       const r = canvas.requestPointerLock?.();
       r?.catch?.(() => {});
+      pcFullscreen();
     }
   } catch (e) { console.warn(e); }
   canvas.focus();
 }
 function pause() { if (state === 'playing') setState('paused'); }
-function resume() { if (!TOUCH) input.lock(); setState('playing'); }
+function resume() { if (!TOUCH) { input.lock(); pcFullscreen(); } setState('playing'); }
+// on PC, play fullscreen with the keyboard locked (Chrome, Edge): then Ctrl+W, the crouch key plus forward,
+// reaches the game instead of closing the tab. Other browsers ask before leaving instead (see beforeunload).
+let pcFull = localStorage.getItem('cata.pcFull') !== '0';
+function pcFullscreen() {
+  if (!pcFull || TOUCH) return;
+  try {
+    const go = document.fullscreenElement ? Promise.resolve() : document.documentElement.requestFullscreen?.();
+    go?.then?.(() => {
+      navigator.keyboard?.lock?.()?.catch?.(() => {});
+      if (!input.locked) input.lock();          // entering fullscreen can drop the mouse capture
+    })?.catch?.(() => {});
+  } catch (e) { console.warn(e); }
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) navigator.keyboard?.unlock?.(); });
+input.playing = () => state === 'playing';
+// last line of defence: closing or reloading the tab mid-game asks first
+addEventListener('beforeunload', e => { if (state === 'playing' || state === 'paused') { e.preventDefault(); e.returnValue = ''; } });
 function die() {
   player.dead = true; if (!net) sound.death();
   $('downMsg').hidden = true;
@@ -780,6 +798,8 @@ input.onLockChange = locked => { if (!locked && state === 'playing' && !TOUCH) p
 input.onKey = code => {
   if (code === 'KeyH') { showZones = !showZones; showHitboxes(skeletons, showZones); $('zonesBox').checked = showZones; }
   if (code === 'Escape' && state === 'paused') resume();
+  // with the keyboard locked the browser hands Esc to the page, so pause ourselves
+  else if (code === 'Escape' && state === 'playing' && !TOUCH) { document.exitPointerLock?.(); pause(); }
   if ((code === 'Tab' || code === 'KeyM') && state === 'playing') toggleMap();
   if (state === 'playing') {
     if (code === 'Digit1') setWeapon('bow');
@@ -809,6 +829,8 @@ $('mapRot').checked = automap.rotate;
 $('mapRot').onchange = e => automap.setRotate(e.target.checked);
 $('sens').oninput = e => { const v = +e.target.value; input.setSens(0.0022 * v); input.setTouchSens(0.006 * v); };
 $('sens').value = (input.sens / 0.0022).toFixed(2);
+$('pcFull').checked = pcFull;
+$('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('cata.pcFull', pcFull ? '1' : '0'); if (!pcFull && document.fullscreenElement) document.exitFullscreen?.(); };
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {

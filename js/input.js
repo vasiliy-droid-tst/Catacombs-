@@ -19,13 +19,19 @@ export class Input {
     this.onKey = null; this.onWheel = null;
 
     addEventListener('keydown', e => {
+      // while playing, keep the browser's own shortcuts away from the game: Ctrl is crouch, so Ctrl+S, Ctrl+D, Ctrl+F,
+      // Alt (menu bar) and the like would otherwise pop up dialogs mid-fight. Ctrl+W / Ctrl+T / Ctrl+N belong to the
+      // browser and only a fullscreen keyboard lock can hold them (see main.js); F5, F11 and F12 still work.
+      if (this.playing?.() && !['F5', 'F11', 'F12'].includes(e.code)) e.preventDefault();
+      else if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
       this.onKey?.(e.code);
-      if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
     });
-    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('keyup', e => { this.keys.delete(e.code); if (this.playing?.()) e.preventDefault(); });
+    // a dialog or another window can swallow a key's release: forget every held key so nothing stays stuck down
     addEventListener('blur', () => { this.keys.clear(); this.fireHeld = false; this.blockHeld = false; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { this.keys.clear(); this.fireHeld = false; this.blockHeld = false; } });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
       if (!this.locked) { this.keys.clear(); this.fireHeld = false; this.blockHeld = false; }
@@ -40,7 +46,10 @@ export class Input {
       if (this.locked && e.button === 2) this.blockHeld = true;
     });
     addEventListener('mouseup', e => { if (e.button === 0) this.fireHeld = false; if (e.button === 2) this.blockHeld = false; });
-    addEventListener('wheel', e => { if (this.locked && Math.abs(e.deltaY) > 0) this.onWheel?.(Math.sign(e.deltaY)); }, { passive: true });
+    addEventListener('wheel', e => {
+      if (e.ctrlKey && this.playing?.()) e.preventDefault();      // Ctrl + wheel would zoom the page
+      if (this.locked && Math.abs(e.deltaY) > 0) this.onWheel?.(Math.sign(e.deltaY));
+    }, { passive: false });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
   }
 
@@ -136,7 +145,7 @@ export class Input {
       yaw: this.yaw, pitch: this.pitch,
       fire: this.fireHeld || this.touchFire, firePressed: this.firePressed,
       block: this.blockHeld || this.touchBlock,
-      crouch: k('KeyC') || this.touchCrouch,
+      crouch: k('ControlLeft') || k('ControlRight') || k('KeyC') || this.touchCrouch,
       lean: clamp1((k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0) + this.touchLean),
     };
     this.firePressed = false;

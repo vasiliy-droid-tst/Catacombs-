@@ -44,7 +44,11 @@ and a club blow pushes almost half its damage through a raised shield, so time y
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
   no damage, and the attacker reels back, open to a counter-blow.
 - **Peek**: hold Q or E to lean about a metre round a corner (phone: ◁ ▷). You can shoot while leaning; you never lean into a wall.
-- **Crouch**: hold C (phone: CROUCH toggles). You move at half speed, but blows land less squarely: 40% less damage.
+- **Crouch**: hold Ctrl or C (phone: CROUCH toggles). You move at half speed, but blows land less squarely: 40% less damage.
+
+On PC the game plays fullscreen with the keyboard locked (Chrome and Edge), so Ctrl+W (crouch while walking
+forward) reaches the game instead of closing the tab. Turn it off in the pause menu. Other browsers ask before
+closing or reloading the tab mid-game, and browser shortcuts like Ctrl+S or Ctrl+D are blocked while you play.
 
 ## Hiding in the dark
 
@@ -66,7 +70,7 @@ With the torch put away, you hold the shotgun in both hands.
 | Crossbow / sword & shield / shotgun | 1, 2, 3 or mouse wheel | ⇄ button |
 | Raise shield | Hold right click | Hold BLOCK |
 | Peek round a corner | Hold Q / E | Hold ◁ / ▷ |
-| Crouch | Hold C | CROUCH (tap on / off) |
+| Crouch | Hold Ctrl (or C) | CROUCH (tap on / off) |
 | Torch away / light it | T | TORCH (tap) |
 | Map on / off | Tab or M | MAP button |
 | Show hit zones | H | Pause menu |
