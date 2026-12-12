@@ -39,7 +39,7 @@ const RELOAD = { bow: BOLT.reload };
 const LEAN = { dist: 1.0, roll: 0.2 };
 // aiming down the sights (hold right click with the crossbow or shotgun): zoom in, steadier look, slower feet,
 // a tighter shotgun spread, and the weapon brought up to the eye
-const AIM = { zoom: { bow: 0.62, gun: 0.75 }, sens: 0.55, speed: 0.6, spread: 0.6, free: { x: 0.065, y: 0.04 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
+const AIM = { zoom: { bow: 0.62, gun: 0.75 }, sens: 0.55, speed: 0.6, spread: 0.6, free: { x: 0.1, y: 0.06 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
 const FOV = 1.15;
 // crouching: lower eye, slower, and blows land less squarely
 const CROUCH = { eye: 1.02, speed: 0.5, dmg: 0.6 };
