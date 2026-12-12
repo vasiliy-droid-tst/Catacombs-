@@ -406,8 +406,8 @@ function updateMirrors() {
 }
 let selfAv = null;
 // TEST: every body (the dead, partners, you) drawn smaller, to compare how much room they take up
-// (P cycles normal → 12% smaller → 20% smaller; so does the button in the pause menu)
-const SIZES = [1, 0.88, 0.8];
+// (P cycles 100% → 88% → 85% → 80%; so does the button in the pause menu)
+const SIZES = [1, 0.88, 0.85, 0.8];
 let sizeI = Math.max(0, Math.min(SIZES.length - 1, parseInt(localStorage.getItem('cata.size') ?? (localStorage.getItem('cata.small') === '1' ? '1' : '0'), 10) || 0));
 let modelK = SIZES[sizeI];
 function cycleModelSize() {
