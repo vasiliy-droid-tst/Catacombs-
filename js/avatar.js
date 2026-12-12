@@ -321,7 +321,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   for (const gx of [-1, 1]) mk(lathe(scene, 'agbarrel', 0.6, () => 0.016, { tess: 8, round: 0.05 }), M.iron, gun, V(gx * 0.018, -0.3, 0.03));
   mk(box('agrecv', 0.075, 0.12, 0.07), M.iron, gun, V(0, 0.02, 0.02));
   mk(box('agfore', 0.06, 0.2, 0.035), M.wood, gun, V(0, -0.15, -0.0));
-  const gunFore = node('agunfore', gun, V(0, -0.19, -0.05));   // where the left palm cups the fore-end (just under it)
+  const gunFore = node('agunfore', gun, V(0, -0.09, -0.05));   // where the left palm cups the fore-end (just under it)
   mk(box('agstock', 0.055, 0.28, 0.085), M.wood, gun, V(0, 0.2, -0.02), V(0.2, 0, 0));
   mk(box('astock2', 0.05, 0.5, 0.06), M.wood, slung);
   mk(tube(scene, 'aprod2', curve(V(-0.23, -0.2, 0.0), V(0, -0.25, -0.02), V(0.23, -0.2, 0.0), 8), 0.012, 6), M.iron, slung);
@@ -508,7 +508,13 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         if (!sw) {
           // crossbow / shotgun: carried low, swinging a little as they walk; raised along the look when aiming
           const carryX = -0.42 + s * 0.06 * w, carryE = -0.8 - rk * 0.25;
-          shR.rotation.set(lerp(carryX, -1.45 - pitch * 0.9, ak), 0, lerp(0.18, 0.12, ak)); elR.rotation.x = lerp(carryE, -0.1, ak);
+          shR.rotation.set(lerp(carryX, -1.5 + pitch, ak), 0, lerp(0.18, 0.12, ak)); elR.rotation.x = lerp(carryE, -0.1, ak);   // aimed along the look: pitch + is looking down, and a larger x lowers the arm
+          if (target.w === 2 && !torchShown) {
+            // shotgun in both hands: the right elbow tucked in and the gun brought in front of the chest (the shoulder
+            // rolls the arm inwards, which leaves the forearm, and so the gun, pointing ahead), so the left hand reaches
+            // the fore-end; raised to the eye when aiming. Pitch + is looking down.
+            shR.rotation.set(lerp(-0.25 + s * 0.05 * w, -0.5, ak), 0, lerp(-0.62, -0.66, ak)); elR.rotation.x = lerp(-0.9 - rk * 0.2, -1.07 + pitch, ak);
+          }
           if (torchShown) { shL.rotation.set(-0.85 + s * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55; }
           else if (target.w === 2) reachL(gunFore);   // both hands on the shotgun: the left one on the fore-end, wherever it points
           else { shL.rotation.set(-0.1 + s * (0.3 + 0.35 * rk) * w, 0, -0.08 - air * 0.3); elL.rotation.x = -0.2 - rk * 0.9 * w; }   // torch put away
