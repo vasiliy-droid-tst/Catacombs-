@@ -278,7 +278,7 @@ function poseReload() {
   // turn the gun side-on and push it out a little, so the dropped barrels and open chambers are in view
   const ak = player.aimK || 0;                              // aiming: the rib lines up just under the eye
   gun.rotation.x += 0.06 * o; gun.rotation.y = -0.03 * (1 - ak) - 0.6 * o; gun.rotation.z = 0.2 * o;
-  gun.position.set(0.075 * (1 - ak) - 0.1 * o, -0.2 + 0.15 * ak - 0.015 * o, 0.47 - 0.13 * ak + 0.12 * o);
+  gun.position.set(0.075 * (1 - ak) - 0.1 * o, -0.2 + 0.152 * ak - 0.015 * o, 0.47 - 0.06 * ak + 0.12 * o);
   const n = player.spentN || 0;
   const t = Math.max(0, (e - GR.eject) / 0.28);              // the empties' flight
   for (let i = 0; i < 2; i++) {
@@ -1076,9 +1076,14 @@ function render(dt, cmd) {
   input.aimScale = 1 - (1 - AIM.sens) * ak;
   $('crosshair').classList.toggle('aim', ak > 0.5);
   bow.position.set(0.2 * (1 - ak), -0.24 + 0.175 * ak, 0.56 + 0.02 * ak);
+  // the zoom would magnify the held weapon too: push it out by the same factor (it keeps its place on screen,
+  // and its size, while the world beyond grows)
+  const unzoom = Math.tan(FOV / 2) / Math.tan(camera.fov / 2);
+  bow.position.scaleInPlace(unzoom);
   bow.rotation.x = -player.recoil * 0.25;
   gun.rotation.x = -player.recoil * 0.28;
   poseReload();
+  gun.position.scaleInPlace(unzoom);
   if (flashT > 0 && (flashT -= dt) <= 0) { flash.isVisible = false; flashLight.setEnabled(false); }
   if (flash.isVisible) flash.rotation.z = Math.random() * 6;
   held.setEnabled(!player.dead);
@@ -1087,7 +1092,7 @@ function render(dt, cmd) {
   const tk = player.torchK = player.torchK + ((player.torch ? 1 : 0) - player.torchK) * Math.min(1, dt * 7);
   const torchUp = !swordOut && tk > 0.03;
   bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
-  torchHand.position.y = -0.27 - (1 - tk) * 0.55 - reloadDip * 0.45 - (player.aimK || 0) * 0.12; torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
+  torchHand.position.set(-0.36 * unzoom, (-0.27 - (1 - tk) * 0.55 - reloadDip * 0.45 - ak * 0.12) * unzoom, 0.62 * unzoom); torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
   gunHand.setEnabled(gunOut && tk < 0.5 && player.gunReload <= 0);
   swordCuff.setEnabled(swordOut); swordArm.setEnabled(swordOut);
   if (torchUp !== handFlameOn) { handFlameOn = torchUp; if (!torchUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
