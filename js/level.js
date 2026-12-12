@@ -1,9 +1,9 @@
 // Builds the catacomb meshes from the map grid: floors, ceilings, walls, burial niches, ribs, decor and torches.
 import {
-  Mesh, MeshBuilder, VertexData, StandardMaterial, Color3, Vector3, PointLight, ParticleSystem, Color4, TransformNode,
+  Mesh, MeshBuilder, VertexData, StandardMaterial, Color3, Vector3, PointLight, ParticleSystem, Color4, TransformNode, FresnelParameters,
 } from '../vendor/babylon.js';
-import { CELL, CEIL, DIRS, charAt, isWall, edgeHeight, cellCenter } from './map.js';
-import { makeStone, makeBone, makeSprite, makeWeb, rng } from './textures.js';
+import { CELL, CEIL, DIRS, charAt, isWall, edgeHeight, cellCenter, ceilAt, isWater, isLedge, isVoid, WATER, SKY } from './map.js';
+import { makeStone, makeRock, makeRipple, makeBone, makeSprite, makeWeb, rng } from './textures.js';
 import { TOMB, PILLAR_R } from './physics.js';
 
 const CHUNK = 6;
@@ -81,6 +81,8 @@ export function buildLevel(scene, level) {
     wall: mat(scene, 'wallMat', wallTex),
     floor: mat(scene, 'floorMat', floorTex),
     ceil: mat(scene, 'ceilMat', wallTex, { tint: new Color3(0.62, 0.6, 0.58) }),
+    rock: mat(scene, 'rockMat', makeRock(scene), { tint: new Color3(0.8, 0.82, 0.9), bump: 1.0 }),     // the mountain outside
+    water: new StandardMaterial('waterMat', scene),
     bone: new StandardMaterial('boneMat', scene),
     dark: new StandardMaterial('darkMat', scene),
     iron: new StandardMaterial('ironMat', scene),
@@ -90,11 +92,18 @@ export function buildLevel(scene, level) {
   M.dark.diffuseColor = new Color3(0.02, 0.02, 0.02); M.dark.specularColor = Color3.Black();
   M.iron.diffuseColor = new Color3(0.24, 0.22, 0.2); M.iron.specularColor = new Color3(0.3, 0.28, 0.25);
   M.wood.diffuseColor = new Color3(0.25, 0.15, 0.08); M.wood.specularColor = Color3.Black();
+  // dark still water: see-through, glossy, with the stone normal map drifting across it as ripples
+  M.water.diffuseColor = new Color3(0.05, 0.09, 0.11); M.water.specularColor = new Color3(1, 0.9, 0.75); M.water.specularPower = 28;
+  // a cold sheen that grows toward grazing angles, so the surface reads even where no light falls on it
+  M.water.emissiveFresnelParameters = new FresnelParameters({ leftColor: new Color3(0.2, 0.26, 0.32), rightColor: new Color3(0.0, 0.012, 0.018), power: 1.6, bias: 0 });
+  M.water.alpha = 0.8; M.water.backFaceCulling = false; M.water.maxSimultaneousLights = 8;
+  for (const t of [M.rock.diffuseTexture, M.rock.bumpTexture]) t.uScale = t.vScale = 0.45;   // rock in broad 4-5 m patches
+  M.water.bumpTexture = makeRipple(scene); M.water.bumpTexture.level = 0.6; M.water.bumpTexture.uScale = M.water.bumpTexture.vScale = 0.6;
 
   const chunks = new Map();
   const chunkOf = (c, r) => {
     const k = `${Math.floor(c / CHUNK)},${Math.floor(r / CHUNK)}`;
-    if (!chunks.has(k)) chunks.set(k, { wall: new Builder(), floor: new Builder(), ceil: new Builder() });
+    if (!chunks.has(k)) chunks.set(k, { wall: new Builder(), floor: new Builder(), ceil: new Builder(), rock: new Builder(), water: new Builder() });
     return chunks.get(k);
   };
   const rand = rng(42);
@@ -103,14 +112,32 @@ export function buildLevel(scene, level) {
   const torchPlaces = [];
   const webs = [];
 
+  const cliffs = [];
   for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+    const here = charAt(level, c, r);
+    if (isVoid(here)) {
+      // open air: the mountain's faces round it drop away far below (seen from the ledge)
+      const B = chunkOf(c, r);
+      for (const d of DIRS) {
+        const nc = c + d.dc, nr = r + d.dr, nch = charAt(level, nc, nr);
+        if (!isWall(level, nc, nr) || nc < 0 || nr < 0 || nc >= level.W || nr >= level.H) continue;   // past the map's edge: open sky
+        const e = edgeOf(c, r, d);
+        B.rock.quad(new Vector3(e.a[0], -40, e.a[1]), new Vector3(e.b[0], -40, e.b[1]), new Vector3(e.b[0], SKY, e.b[1]), new Vector3(e.a[0], SKY, e.a[1]), e.nrm);
+      }
+      continue;
+    }
     if (isWall(level, c, r)) continue;
     const B = chunkOf(c, r);
+    const ledge = isLedge(here);
+    const ceilC = (x, z, h) => ceilAt(level, c, r, h);
     const x0 = c * CELL, x1 = x0 + CELL, z0 = r * CELL, z1 = z0 + CELL;
     const h00 = cornerH(level, c, r, x0, z0), h10 = cornerH(level, c, r, x1, z0);
     const h11 = cornerH(level, c, r, x1, z1), h01 = cornerH(level, c, r, x0, z1);
-    B.floor.quad(new Vector3(x0, h00, z0), new Vector3(x1, h10, z0), new Vector3(x1, h11, z1), new Vector3(x0, h01, z1), new Vector3(0, 1, 0));
-    B.ceil.quad(new Vector3(x0, CEIL, z0), new Vector3(x1, CEIL, z0), new Vector3(x1, CEIL, z1), new Vector3(x0, CEIL, z1), new Vector3(0, -1, 0));
+    (ledge ? B.rock : B.floor).quad(new Vector3(x0, h00, z0), new Vector3(x1, h10, z0), new Vector3(x1, h11, z1), new Vector3(x0, h01, z1), new Vector3(0, 1, 0));
+    const c00 = ceilC(x0, z0, h00), c10 = ceilC(x1, z0, h10), c11 = ceilC(x1, z1, h11), c01 = ceilC(x0, z1, h01);
+    if (!ledge) B.ceil.quad(new Vector3(x0, c00, z0), new Vector3(x1, c10, z0), new Vector3(x1, c11, z1), new Vector3(x0, c01, z1), new Vector3(0, -1, 0));
+    if (isWater(here)) B.water.quad(new Vector3(x0, WATER, z0), new Vector3(x1, WATER, z0), new Vector3(x1, WATER, z1), new Vector3(x0, WATER, z1), new Vector3(0, 1, 0), 0.25);
+    const ceilMid = (c00 + c10 + c11 + c01) / 4, flatCeil = Math.max(c00, c10, c11, c01) - Math.min(c00, c10, c11, c01) < 0.05;
 
     let wallSides = 0;
     for (const d of DIRS) {
@@ -118,12 +145,19 @@ export function buildLevel(scene, level) {
       const e = edgeOf(c, r, d);
       const ha = cornerH(level, c, r, e.a[0], e.a[1]), hb = cornerH(level, c, r, e.b[0], e.b[1]);
       const A = (y) => new Vector3(e.a[0], y, e.a[1]), Bv = (y) => new Vector3(e.b[0], y, e.b[1]);
+      const ca = ceilC(e.a[0], e.a[1], ha), cb = ceilC(e.b[0], e.b[1], hb);
+      if (isVoid(nch)) {
+        // the ledge's edge: the cliff drops away below it, and a broken lip of stones along the top
+        B.rock.quad(A(-40), Bv(-40), Bv(hb), A(ha), e.nrm.scale(-1));
+        cliffs.push({ e, h: Math.min(ha, hb) });
+        continue;
+      }
       if (isWall(level, nc, nr)) {
         wallSides++;
         if (nch === 'N') {
-          wallWithNiches(B.wall, e, ha, hb, nichePlaces);
+          wallWithNiches(B.wall, e, ha, hb, nichePlaces, Math.min(ca, cb));
         } else {
-          B.wall.quad(A(ha), Bv(hb), Bv(CEIL), A(CEIL), e.nrm);
+          (ledge ? B.rock : B.wall).quad(A(ha), Bv(hb), Bv(cb), A(ca), e.nrm);
         }
         if (nch === 'T' && !torchPlaces.some(t => t.c === nc && t.r === nr)) {
           const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2;
@@ -133,39 +167,46 @@ export function buildLevel(scene, level) {
         // riser where the neighbour's floor is higher than ours along this edge
         const na = cornerH(level, nc, nr, e.a[0], e.a[1]), nb = cornerH(level, nc, nr, e.b[0], e.b[1]);
         if (na > ha + 0.01 || nb > hb + 0.01) B.wall.quad(A(ha), Bv(hb), Bv(nb), A(na), e.nrm);
+        // and where the neighbour's roof is higher than ours (the cave mouth onto the open ledge), close the gap above
+        const nca = ceilAt(level, nc, nr, na), ncb = ceilAt(level, nc, nr, nb);
+        if (nca > ca + 0.01 || ncb > cb + 0.01) (isLedge(nch) ? B.rock : B.wall).quad(A(ca), Bv(cb), Bv(ncb), A(nca), e.nrm.scale(-1));
       }
     }
     // stone ribs across corridors: every corridor cell gets an arch (two pilasters and a beam)
     const ns = isWall(level, c, r - 1) && isWall(level, c, r + 1);
     const ew = isWall(level, c - 1, r) && isWall(level, c + 1, r);
     const hc = edgeHeight(level, c, r, 'n');
-    if (ew && !ns) {           // corridor runs north-south: rib spans east-west
+    const RC = ceilMid;
+    if (ledge || !flatCeil) { /* no ribs under the sky or a sloping roof */ }
+    else if (ew && !ns) {           // corridor runs north-south: rib spans east-west
       const zc = (z0 + z1) / 2, hm = (h00 + h01) / 2;
-      B.wall.box((x0 + x1) / 2, CEIL - 0.12, zc, CELL / 2, 0.12, 0.22);
-      B.wall.box(x0 + 0.09, (hm + CEIL) / 2, zc, 0.09, (CEIL - hm) / 2, 0.22);
-      B.wall.box(x1 - 0.09, (hm + CEIL) / 2, zc, 0.09, (CEIL - hm) / 2, 0.22);
+      B.wall.box((x0 + x1) / 2, RC - 0.12, zc, CELL / 2, 0.12, 0.22);
+      B.wall.box(x0 + 0.09, (hm + RC) / 2, zc, 0.09, (RC - hm) / 2, 0.22);
+      B.wall.box(x1 - 0.09, (hm + RC) / 2, zc, 0.09, (RC - hm) / 2, 0.22);
     } else if (ns && !ew) {    // corridor runs east-west
       const xc = (x0 + x1) / 2;
-      B.wall.box(xc, CEIL - 0.12, (z0 + z1) / 2, 0.22, 0.12, CELL / 2);
-      B.wall.box(xc, (hc + CEIL) / 2, z0 + 0.09, 0.22, (CEIL - hc) / 2, 0.09);
-      B.wall.box(xc, (hc + CEIL) / 2, z1 - 0.09, 0.22, (CEIL - hc) / 2, 0.09);
+      B.wall.box(xc, RC - 0.12, (z0 + z1) / 2, 0.22, 0.12, CELL / 2);
+      B.wall.box(xc, (hc + RC) / 2, z0 + 0.09, 0.22, (RC - hc) / 2, 0.09);
+      B.wall.box(xc, (hc + RC) / 2, z1 - 0.09, 0.22, (RC - hc) / 2, 0.09);
     }
     // cobwebs in some ceiling corners where two walls meet
-    if (wallSides >= 2 && rand() < 0.45) {
+    if (wallSides >= 2 && !ledge && flatCeil && rand() < 0.45) {
       const corners = [];
       if (isWall(level, c, r - 1) && isWall(level, c - 1, r)) corners.push([x0, z0, 0]);
       if (isWall(level, c, r - 1) && isWall(level, c + 1, r)) corners.push([x1, z0, 1]);
       if (isWall(level, c, r + 1) && isWall(level, c + 1, r)) corners.push([x1, z1, 2]);
       if (isWall(level, c, r + 1) && isWall(level, c - 1, r)) corners.push([x0, z1, 3]);
-      if (corners.length) webs.push(corners[Math.floor(rand() * corners.length)]);
+      if (corners.length) webs.push([...corners[Math.floor(rand() * corners.length)], ceilMid]);
     }
   }
 
-  const meshes = [];
+  const meshes = [], waters = [];
   for (const [k, B] of chunks) {
-    for (const part of ['wall', 'floor', 'ceil']) {
+    for (const part of ['wall', 'floor', 'ceil', 'rock', 'water']) {
       const m = B[part].mesh(`${part}-${k}`, scene, M[part]);
-      if (m) meshes.push(m);
+      if (!m) continue;
+      if (part === 'water') { m.isPickable = false; m.metadata = null; waters.push(m); }   // bolts go through the water
+      meshes.push(m);
     }
   }
 
@@ -189,17 +230,19 @@ export function buildLevel(scene, level) {
   }
   // scattered bones everywhere else
   for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
-    if (isWall(level, c, r) || charAt(level, c, r) === 'v' || rand() > 0.3) continue;
+    const ch = charAt(level, c, r);
+    if (isWall(level, c, r) || ch === 'v' || ch === 'W' || isVoid(ch) || rand() > 0.3) continue;
     const { x, z } = cellCenter(c, r), h = edgeHeight(level, c, r, 'n');
     decor.push(...boneMeshes(scene, x + (rand() - 0.5) * 2, h, z + (rand() - 0.5) * 2, rand, 1 + Math.floor(rand() * 2), 0.3));
   }
   const decorStone = [];
   for (const p of level.pillars) {
     const { x, z } = cellCenter(p.c, p.r), h = edgeHeight(level, p.c, p.r, 'n');
-    const col = MeshBuilder.CreateCylinder('pillar', { diameter: PILLAR_R * 2, height: CEIL - h, tessellation: 14 }, scene);
-    col.position.set(x, (h + CEIL) / 2, z);
+    const top = ceilAt(level, p.c, p.r, h);
+    const col = MeshBuilder.CreateCylinder('pillar', { diameter: PILLAR_R * 2, height: top - h, tessellation: 14 }, scene);
+    col.position.set(x, (h + top) / 2, z);
     const base = MeshBuilder.CreateBox('pbase', { width: 1.2, depth: 1.2, height: 0.35 }, scene); base.position.set(x, h + 0.175, z);
-    const cap = MeshBuilder.CreateBox('pcap', { width: 1.2, depth: 1.2, height: 0.3 }, scene); cap.position.set(x, CEIL - 0.15, z);
+    const cap = MeshBuilder.CreateBox('pcap', { width: 1.2, depth: 1.2, height: 0.3 }, scene); cap.position.set(x, top - 0.15, z);
     decorStone.push(col, base, cap);
   }
   for (const t of level.tombs) {
@@ -210,6 +253,23 @@ export function buildLevel(scene, level) {
     const effigy = MeshBuilder.CreateBox('effigy', { width: 0.4, depth: 1.5, height: 0.14 }, scene); effigy.position.set(x, h + TOMB.h + 0.2, z + 0.1);
     const head = MeshBuilder.CreateSphere('effigyHead', { diameter: 0.28, segments: 8 }, scene); head.position.set(x, h + TOMB.h + 0.25, z - 0.8);
     decorStone.push(body, lid, effigy, head);
+  }
+  const lipStones = [];
+  for (const { e, h } of cliffs) {
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      if (rand() < 0.25) continue;                 // broken: gaps in the lip
+      const t = (i + 0.5) / n, sz = 0.25 + rand() * 0.3;
+      const st = MeshBuilder.CreateSphere('lip', { diameter: 1, segments: 2 }, scene);     // a low-poly lump of rock
+      st.scaling.set(sz * (1.3 + rand()), sz * (0.7 + rand() * 0.6), sz * (1 + rand() * 0.5));
+      st.position.set(e.a[0] + (e.b[0] - e.a[0]) * t + e.nrm.x * 0.25, h + sz * 0.3, e.a[1] + (e.b[1] - e.a[1]) * t + e.nrm.z * 0.25);
+      st.rotation.set(rand() * 0.3, rand() * 3, rand() * 0.3);
+      lipStones.push(st);
+    }
+  }
+  if (lipStones.length) {
+    const m = Mesh.MergeMeshes(lipStones, true, true);
+    m.material = M.rock; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m);
   }
   if (decorStone.length) {
     const m = Mesh.MergeMeshes(decorStone, true, true);
@@ -223,28 +283,28 @@ export function buildLevel(scene, level) {
   const webMat = new StandardMaterial('webMat', scene);
   webMat.diffuseTexture = makeWeb(scene); webMat.useAlphaFromDiffuseTexture = true; webMat.backFaceCulling = false;
   webMat.specularColor = Color3.Black(); webMat.emissiveColor = new Color3(0.05, 0.05, 0.05);
-  for (const [x, z, k] of webs) {
+  for (const [x, z, k, roof] of webs) {
     const w = MeshBuilder.CreatePlane('web', { size: 1.1 }, scene);
     // a quarter-web hung diagonally across the corner, its point in the corner
     const sx = k === 0 || k === 3 ? 1 : -1, sz = k === 0 || k === 1 ? 1 : -1;
-    w.position.set(x + sx * 0.32, CEIL - 0.32, z + sz * 0.32);
+    w.position.set(x + sx * 0.32, roof - 0.32, z + sz * 0.32);
     w.rotation.y = Math.atan2(sx, sz) + Math.PI / 4 * 0;
-    w.lookAt(new Vector3(x + sx * 2, CEIL - 0.32, z + sz * 2));
+    w.lookAt(new Vector3(x + sx * 2, roof - 0.32, z + sz * 2));
     w.rotation.z = Math.PI / 4;
     w.material = webMat; w.isPickable = false; w.freezeWorldMatrix();
   }
 
   const torches = torchPlaces.map((t, i) => makeTorch(scene, t, M, i));
-  return { meshes, torches, M, chunkSize: CHUNK * CELL };
+  return { meshes, torches, M, waters, chunkSize: CHUNK * CELL };
 }
 
 // wall face with two burial niches (loculi), one above the other, cut back 0.7 m
-function wallWithNiches(B, e, ha, hb, places) {
+function wallWithNiches(B, e, ha, hb, places, roof = CEIL) {
   const [ax, az] = e.a, [bx, bz] = e.b, n = e.nrm;
   const h = Math.min(ha, hb);
   const P = (t, y, depth = 0) => new Vector3(ax + (bx - ax) * t - n.x * depth, y, az + (bz - az) * t - n.z * depth);
   const t0 = 0.17, t1 = 0.83, D = 0.7;
-  const bands = [[h, h + 0.4, false], [h + 0.4, h + 1.0, true], [h + 1.0, h + 1.4, false], [h + 1.4, h + 2.0, true], [h + 2.0, CEIL, false]];
+  const bands = [[h, h + 0.4, false], [h + 0.4, h + 1.0, true], [h + 1.0, h + 1.4, false], [h + 1.4, h + 2.0, true], [h + 2.0, roof, false]];
   // fill below the lowest point if the floor slopes (not the case for niches, but keep it safe)
   if (Math.max(ha, hb) > h + 0.01) B.quad(P(0, h), P(1, h), P(1, hb), P(0, ha), n);
   for (const [y0, y1, hole] of bands) {

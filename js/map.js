@@ -6,6 +6,11 @@
 //   l  crypt floor     s  skeleton (crypt)            b  bone pile (crypt)   z  zombie (crypt)
 //   g  goblin (crypt)  h  goblin brute (crypt)
 //   O  pillar (crypt)  X  sarcophagus (crypt)
+// the deep cavern (reached by a second ramp down from the crypt), partly flooded:
+//   d  deep floor      w  shallow water (knee deep)   W  deep water (waist deep)   o  pillar (deep)
+//   1  skeleton (d)    2  zombie (d)     3  goblin (d)     4  brute (d)     5  zombie (w)    6  skeleton (w)
+// and a ledge on the mountain face, open to the sky:
+//   e  ledge           8  goblin (e)     ~  open air beyond the edge (nobody walks there)
 export const MAP = [
   '####N#######T####N###',
   '#P................S.#',
@@ -27,18 +32,45 @@ export const MAP = [
   '###Tllslllhlllsll####',
   '####lOlllbllllbOl####',
   '####lgllllllzllll####',
-  '####N####T#####N#####',
+  '####N####T##v##N#####',
+  '###########Tv########',
+  '############v########',
+  '####T#ddddddddN######',
+  '#dddddwwwwwwwdddddT##',
+  '#d1dwwWWWWWWwwdd2d###',
+  '#ddwwWW5WWW6Wwwdddd##',
+  '#3ddwwWWWWWWwwdod4d##',
+  '#ddddwwwwwwwwddddd###',
+  '##N####dd2dd####N####',
+  '########Tdd##########',
+  '######eeeeeeee#######',
+  '#####eeee8eeeee######',
+  '####~~~~~~~~~~~~~####',
+  '~~~~~~~~~~~~~~~~~~~~~',
 ];
 
 export const CELL = 3;        // metres per cell
 export const CEIL = 3.0;      // ceiling height (same everywhere, so the crypt is taller)
 export const LOW = -1.6;      // crypt floor height
+export const DEEP = -4.0;     // deep cavern floor (and the mountain ledge)
+export const DEEP_CEIL = 0.0; // the cavern's roof
+export const WATER = -4.05;   // the flood's surface, just below the dry cavern floor
+export const SKY = 12;        // how high the cliff faces round the open ledge rise
+const FLOOR = { w: -4.5, W: -5.0, '5': -4.5, '6': -4.5, '~': -60 };   // water floors, and the drop beyond the edge
 export const STEP = 0.55;     // highest edge a walker can step up
 // sarcophagus: half-size of the stone box, its height, and the top of its lid (you can climb onto it)
 export const TOMB = { hx: 0.6, hz: 1.2, h: 1.0, top: 1.14 };
 
 const WALLS = new Set(['#', 'N', 'T']);
 const LOWER = new Set(['l', 's', 'b', 'O', 'X', 'z', 'g', 'h']);
+const DEEPER = new Set(['d', 'o', '1', '2', '3', '4', 'e', '8']);
+export const isWater = ch => ch === 'w' || ch === 'W' || ch === '5' || ch === '6';
+export const isLedge = ch => ch === 'e' || ch === '8';
+export const isVoid = ch => ch === '~';
+// floor height of a cell type
+const baseH = ch => FLOOR[ch] ?? (LOWER.has(ch) ? LOW : DEEPER.has(ch) ? DEEP : 0);
+const SPAWNS = { S: 'skeleton', s: 'skeleton', '1': 'skeleton', '6': 'skeleton', Z: 'zombie', z: 'zombie', '2': 'zombie', '5': 'zombie',
+  G: 'goblin', g: 'goblin', '3': 'goblin', '8': 'goblin', H: 'brute', h: 'brute', '4': 'brute' };
 
 export function parseMap(rows = MAP) {
   const H = rows.length, W = rows[0].length;
@@ -49,25 +81,22 @@ export function parseMap(rows = MAP) {
     for (let c = 0; c < W; c++) {
       const ch = grid[r][c];
       if (ch === 'P') level.start = { c, r };
-      if (ch === 'S' || ch === 's') level.skeletons.push({ c, r, kind: 'skeleton' });
-      if (ch === 'Z' || ch === 'z') level.skeletons.push({ c, r, kind: 'zombie' });
-      if (ch === 'G' || ch === 'g') level.skeletons.push({ c, r, kind: 'goblin' });
-      if (ch === 'H' || ch === 'h') level.skeletons.push({ c, r, kind: 'brute' });
+      if (SPAWNS[ch]) level.skeletons.push({ c, r, kind: SPAWNS[ch] });
       if (ch === 'T') level.torches.push({ c, r });
       if (ch === 'N') level.niches.push({ c, r });
       if (ch === 'B' || ch === 'b') level.bones.push({ c, r });
-      if (ch === 'O') level.pillars.push({ c, r });
+      if (ch === 'O' || ch === 'o') level.pillars.push({ c, r });
       if (ch === 'X') level.tombs.push({ c, r });
     }
   }
-  // ramps: each vertical run of 'v' slopes from 0 at its north edge to LOW at its south edge
+  // ramps: each vertical run of 'v' slopes from the floor north of it to the floor south of it
   for (let c = 0; c < W; c++) {
     let r = 0;
     while (r < H) {
       if (grid[r][c] !== 'v') { r++; continue; }
       let r1 = r; while (r1 + 1 < H && grid[r1 + 1][c] === 'v') r1++;
-      const n = r1 - r + 1;
-      for (let k = 0; k < n; k++) level.ramps[`${c},${r + k}`] = { top: (LOW * k) / n, bottom: (LOW * (k + 1)) / n };
+      const n = r1 - r + 1, top = baseH(charAt(level, c, r - 1)), bottom = baseH(charAt(level, c, r1 + 1));
+      for (let k = 0; k < n; k++) level.ramps[`${c},${r + k}`] = { top: top + (bottom - top) * k / n, bottom: top + (bottom - top) * (k + 1) / n };
       r = r1 + 1;
     }
   }
@@ -80,7 +109,7 @@ export function charAt(level, c, r) {
 }
 export const isWall = (level, c, r) => WALLS.has(charAt(level, c, r));
 // walkable for navigation (pillars and tombs block a whole cell for the AI)
-export const isWalkable = (level, c, r) => { const ch = charAt(level, c, r); return !WALLS.has(ch) && ch !== 'O' && ch !== 'X'; };
+export const isWalkable = (level, c, r) => { const ch = charAt(level, c, r); return !WALLS.has(ch) && ch !== 'O' && ch !== 'o' && ch !== 'X' && ch !== '~'; };
 
 // floor height at world position (x, z)
 export function heightAt(level, x, z) {
@@ -95,7 +124,20 @@ export function heightAt(level, x, z) {
     const px = (c + 0.5) * CELL, pz = (r + 0.5) * CELL;
     if (Math.abs(x - px) <= TOMB.hx + 0.06 && Math.abs(z - pz) <= TOMB.hz + 0.06) return LOW + TOMB.top;
   }
-  return LOWER.has(ch) ? LOW : 0;
+  return baseH(ch);
+}
+// how deep the water is where you stand (0 when dry)
+export function waterDepth(level, x, z) {
+  const ch = charAt(level, Math.floor(x / CELL), Math.floor(z / CELL));
+  return isWater(ch) ? WATER - baseH(ch) : 0;
+}
+// height of a cell's ceiling at one of its corners, given the floor there: the upper halls and the crypt share one
+// roof, the cavern has its own lower one, a ramp down to it slopes its roof with the floor, the ledge has only sky
+export function ceilAt(level, c, r, floorH) {
+  const ch = charAt(level, c, r);
+  if (isLedge(ch)) return SKY;
+  if (ch === 'v') return floorH >= LOW - 0.01 ? CEIL : Math.min(CEIL, floorH + 4);
+  return baseH(ch) < LOW - 0.01 ? DEEP_CEIL : CEIL;
 }
 // height of a cell's floor along one of its edges (dir: 'n','s','e','w'); used for risers and navigation
 export function edgeHeight(level, c, r, dir) {
@@ -106,7 +148,7 @@ export function edgeHeight(level, c, r, dir) {
     if (dir === 's') return rp.bottom;
     return (rp.top + rp.bottom) / 2;
   }
-  return LOWER.has(ch) ? LOW : 0;
+  return baseH(ch);
 }
 
 export const cellCenter = (c, r) => ({ x: (c + 0.5) * CELL, z: (r + 0.5) * CELL });
@@ -154,7 +196,8 @@ export function lineOfSight(level, x0, z0, x1, z1) {
   const n = Math.ceil(len / 0.25);
   for (let i = 1; i < n; i++) {
     const t = i / n, { c, r } = cellOf(x0 + dx * t, z0 + dz * t);
-    if (isWall(level, c, r) || charAt(level, c, r) === 'O') return false;
+    const ch = charAt(level, c, r);
+    if (isWall(level, c, r) || ch === 'O' || ch === 'o') return false;
   }
   return true;
 }

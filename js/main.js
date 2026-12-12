@@ -3,7 +3,8 @@ import {
   Engine, Scene, Color3, Color4, Vector3, Matrix, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
   TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion,
 } from '../vendor/babylon.js';
-import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP } from './map.js';
+import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt } from './map.js';
+import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame } from './level.js';
 import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton } from './skeleton.js';
@@ -80,6 +81,17 @@ torchLight.intensity = 1.1; torchLight.range = 12.5;
 torchLight.renderPriority = 3;
 const resyncLights = () => { for (const m of scene.meshes) m._resyncLightSources?.(); };
 
+// the ledge on the mountain face: the night outside, and cold moonlight falling on the ledge and the cave mouth
+const outside = buildOutside(scene);
+const ledgeCells = [];
+for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (isLedge(charAt(level, c, r))) ledgeCells.push(cellCenter(c, r));
+const ledgeAt = ledgeCells.reduce((a, p) => ({ x: a.x + p.x / ledgeCells.length, z: a.z + p.z / ledgeCells.length }), { x: 0, z: 0 });
+const moonLight = new PointLight('moonlight', new Vector3(ledgeAt.x + 4, heightAt(level, ledgeAt.x, ledgeAt.z) + 8, ledgeAt.z + 5), scene);
+moonLight.diffuse = new Color3(0.55, 0.66, 0.95); moonLight.specular = new Color3(0.3, 0.35, 0.5); moonLight.intensity = 2.4; moonLight.range = 17;
+built.torches.push({ light: moonLight, pos: moonLight.position, base: 2.4, seed: 0, moon: true });   // lit chunks picked like a wall torch's
+// how close to the open ledge you are (0 inside, 1 out on it): the wind, the echo and whether the sky is drawn
+const nearLedge = (x, z) => Math.max(0, Math.min(1, 1 - (Math.hypot(x - ledgeAt.x, z - ledgeAt.z) - 6) / 14));
+
 // each wall torch lights only the level chunks near it, so no surface needs more than a handful of lights
 for (const t of built.torches) {
   t.light.excludedMeshes = built.meshes.filter(m => {
@@ -89,6 +101,9 @@ for (const t of built.torches) {
     return Math.hypot(cx - t.pos.x, cz - t.pos.z) > t.light.range;
   });
 }
+// moonlight stops at the cave mouth: nothing deeper inside than the passage to the ledge
+const ledgeZ0 = Math.min(...ledgeCells.map(p => p.z)) - CELL / 2;
+moonLight.excludedMeshes.push(...built.meshes.filter(m => !moonLight.excludedMeshes.includes(m) && m.getBoundingInfo().boundingBox.maximumWorld.z < ledgeZ0 - 4));
 
 // held items render after the world (own depth), so they never poke into walls
 const held = new TransformNode('held', scene); held.parent = camera;
@@ -465,7 +480,7 @@ function newGame() {
   debris = new Debris(level);
   skeletons = level.skeletons.map((p, i) => {
     const c = cellCenter(p.c, p.r);
-    return createSkeleton(scene, M, c.x, c.z, 'szgh'.includes(level.grid[p.r][p.c]) ? -1.6 : 0, i + 1, glow, p.kind);
+    return createSkeleton(scene, M, c.x, c.z, heightAt(level, c.x, c.z), i + 1, glow, p.kind);
   });
   showHitboxes(skeletons, showZones);
   flowCache.clear();
@@ -1001,6 +1016,10 @@ function tick(dt) {
     let speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 && !player.crouch ? P.run : P.walk;
     if (player.crouch) speed *= CROUCH.speed;
     if (player.aiming) speed = Math.min(speed, P.walk) * AIM.speed;
+    // wading: knee-deep water slows you, waist-deep more (and no running)
+    const wade = player.h < heightAt(level, player.x, player.z) + 0.3 ? waterDepth(level, player.x, player.z) : 0;
+    if (wade > 0) speed = (wade > 0.7 ? Math.min(speed, P.walk) * 0.55 : speed * 0.72);
+    player.wade = wade;
     const k = Math.min(1, P.accel * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
     if (player.mantle) climbTick(dt);
@@ -1016,7 +1035,7 @@ function tick(dt) {
     if (player.grounded && sp > 0.5) {
       player.bob += dt * sp * 2.3;
       player.stepT += dt * sp;
-      if (player.stepT > 1.55) { player.stepT = 0; sound.step(sp > 4.5, false); }
+      if (player.stepT > 1.55) { player.stepT = 0; if (player.wade > 0) sound.splash(player.wade > 0.7); else sound.step(sp > 4.5, false); }
     }
     if (cmd.firePressed) attack();
     // leaning: slide the eye sideways, but never into a wall
@@ -1139,7 +1158,7 @@ function render(dt, cmd) {
   // flicker
   const fl = (s) => 0.82 + 0.1 * Math.sin(time * 11 + s) + 0.06 * Math.sin(time * 23.7 + s * 2.1) + 0.04 * Math.sin(time * 41 + s);
   torchLight.intensity = (TORCH.glow + (1.1 - TORCH.glow) * tk) * fl(0.3); heldLight.intensity = (0.45 + 0.65 * tk) * fl(0.3);
-  for (const t of built.torches) t.light.intensity = t.base * fl(t.seed);
+  for (const t of built.torches) t.light.intensity = t.moon ? t.base : t.base * fl(t.seed);
   for (const rp of remotes.values()) if (rp.avatar) {
     rp.avatar.update(rp, dt, time);
     // name tag above their head
@@ -1165,6 +1184,12 @@ function render(dt, cmd) {
   if (player.dead && net) $('downMsg').textContent = player.revive > 0 ? `Being revived… ${Math.min(100, Math.round(player.revive / REVIVE.time * 100))}%` : 'You are down. Your partner can revive you by standing next to you.';
   automap.draw(player, input.yaw, skeletons, built.torches, [...remotes.values()]);
   sound.setListener(player.x, player.z, input.yaw);
+  // the open night beyond the ledge (only drawn when you are near it) and the water's slow ripples
+  const outK = nearLedge(player.x, player.z);
+  outside.root.setEnabled(outK > 0);
+  if (outK > 0) outside.follow(camera.position);
+  sound.setPlace(outK, waterDepth(level, player.x, player.z) > 0 || player.h < -3.5 ? 1 : 0);
+  if (built.M.water.bumpTexture) { built.M.water.bumpTexture.uOffset += dt * 0.012; built.M.water.bumpTexture.vOffset += dt * 0.007; }
   sound.update(dt);
   // HUD timers
   const rl = RELOAD[player.weapon], gr = player.weapon === 'gun' && player.gunReload > 0;

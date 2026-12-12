@@ -65,13 +65,15 @@ export class Automap {
     for (let r = 0; r < L.H; r++) for (let c = 0; c < L.W; c++) {
       if (!this.seen[r][c]) continue;
       const ch = charAt(L, c, r);
-      g.fillStyle = ch === 'v' ? 'rgba(232,137,58,0.10)' : 'lcsb'.includes(ch) || 'OX'.includes(ch) ? 'rgba(120,150,200,0.07)' : 'rgba(230,220,198,0.05)';
+      if (ch === '~') continue;      // the drop off the ledge: nothing to stand on
+      g.fillStyle = ch === 'v' ? 'rgba(232,137,58,0.10)' : 'wW56'.includes(ch) ? (ch === 'w' ? 'rgba(80,140,200,0.16)' : 'rgba(60,120,200,0.28)')
+        : 'e8'.includes(ch) ? 'rgba(200,215,240,0.13)' : 'lcsb'.includes(ch) || 'OXo'.includes(ch) ? 'rgba(120,150,200,0.07)' : 'rgba(230,220,198,0.05)';
       g.fillRect(c * s, r * s, s, s);
       if (ch === 'v') {        // stairs down: little steps
         g.strokeStyle = 'rgba(232,137,58,0.5)'; g.lineWidth = 1 * dpr;
         for (let k = 1; k < 4; k++) { g.beginPath(); g.moveTo(c * s + s * 0.2, r * s + k * s / 4); g.lineTo(c * s + s * 0.8, r * s + k * s / 4); g.stroke(); }
       }
-      if (ch === 'O') { g.strokeStyle = 'rgba(230,220,198,0.7)'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc((c + 0.5) * s, (r + 0.5) * s, s * 0.17, 0, 7); g.stroke(); }
+      if (ch === 'O' || ch === 'o') { g.strokeStyle = 'rgba(230,220,198,0.7)'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc((c + 0.5) * s, (r + 0.5) * s, s * 0.17, 0, 7); g.stroke(); }
       if (ch === 'X') { g.strokeStyle = 'rgba(230,220,198,0.7)'; g.lineWidth = 1.5 * dpr; g.strokeRect((c + 0.3) * s, (r + 0.1) * s, s * 0.4, s * 0.8); }
     }
     // walls
@@ -90,6 +92,7 @@ export class Automap {
     g.setLineDash([]);
     // torches you have seen
     for (const t of torches) {
+      if (t.moon) continue;
       const c = Math.floor(t.pos.x / CELL), r = Math.floor(t.pos.z / CELL);
       const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dc, dr]) => this.seen[r + dr]?.[c + dc]);
       if (!near) continue;

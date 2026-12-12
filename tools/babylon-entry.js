@@ -20,3 +20,4 @@ export { Ray } from '@babylonjs/core/Culling/ray.js';
 import '@babylonjs/core/Culling/ray.js';
 export { MirrorTexture } from '@babylonjs/core/Materials/Textures/mirrorTexture.js';
 export { Plane } from '@babylonjs/core/Maths/math.plane.js';
+export { FresnelParameters } from '@babylonjs/core/Materials/fresnelParameters.js';

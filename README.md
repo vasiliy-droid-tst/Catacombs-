@@ -106,6 +106,18 @@ Connections use WebRTC through [PeerJS](https://peerjs.com/) (MIT): its free pub
 introduces the players, then the game data goes directly between devices (or through PeerJS's relay
 when a home router blocks direct connections).
 
+## The depths
+
+At the far end of the crypt a third stair goes down again, to a flooded cavern 4 m under the crypt floor.
+Its middle is a black lake: knee-deep at the edges, waist-deep in the middle. Wading slows you down
+(and in deep water you can't run), every step splashes, and the dead are slowed by the water too. Torchlight
+glints off the ripples. Zombies stand in the water; a brute keeps the far shore.
+
+Past the lake a passage leads out of the mountain onto an open **ledge** on the cliff face: a night sky
+with stars and a moon, ridge after ridge of mountains, mist in the valley far below and a few village lights.
+Cold moonlight falls on the ledge, the wind picks up and the echo of the halls fades as you step out.
+A broken lip of rocks runs along the edge, and you can't walk off it. Goblins wait out there.
+
 ## Mirrors
 
 Three old gilt mirrors hang in open rooms: one where you start, one in the room with a skeleton in the middle,
@@ -125,6 +137,7 @@ the crossbow slung on the back. Partners see each other aim, swing and raise the
 A see-through map in the top-right corner, centred on you. Left and right on the map match left and right
 in the 3D view. It only shows tunnels you have seen. Orange dots are torches, red dots are enemies you can see right now
 (bright red when awake), and dashed blue lines are ledges you can drop from but not climb.
+Water shows blue (darker where it is deep) and the open ledge pale.
 Your arrow stays in the middle pointing up and the map turns around you as you look about.
 To keep the map still instead, untick **Map turns with you** in the pause menu.
 
@@ -148,8 +161,9 @@ js/map.js        the level grid (one character per 3 m cell), heights, pathfindi
 js/physics.js    grid collision for the player and skeletons (no Babylon: can run on a co-op host)
 js/zones.js      hit-zone damage rules (no Babylon)
 js/skeleton.js   skeleton and zombie models, hitboxes, AI, animation, falling bones
-js/level.js      builds walls, niches, ribs, decor and torches from the grid
-js/textures.js   procedural stone, bone, flame and cobweb textures
+js/level.js      builds walls, niches, ribs, water, cliffs, decor and torches from the grid
+js/outside.js    the night outside the ledge: sky, moon, mountains, valley
+js/textures.js   procedural stone, rock, ripple, bone, flame and cobweb textures
 js/audio.js      synthesised sound with a stone-hall reverb
 vendor/babylon.js  the parts of Babylon.js the game uses, bundled into one file
 tests/zones-test.js  `npm test`: damage rules, map connectivity, collision

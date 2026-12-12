@@ -39,9 +39,20 @@ export class Sound {
     const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 0.04;
     lfo.connect(lg); lg.connect(wg.gain); lfo.start();
     wind.connect(wf); wf.connect(wg); wg.connect(this.bus); wind.start();
+    this.windGain = wg; this.windFilter = wf; this.outsideK = 0; this.waterK = 0;
   }
 
   setListener(x, z, yaw) { this.listener = { x, z, yaw }; }
+  // near the open ledge: the wind rises and the stone echo thins out; near water: more drips
+  setPlace(outside, water) {
+    this.outsideK = outside; this.waterK = water;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.windGain.gain.setTargetAtTime(0.05 + 0.4 * outside, t, 0.4);
+    this.windFilter.frequency.setTargetAtTime(320 + 380 * outside, t, 0.4);
+    this.wet.gain.setTargetAtTime(0.9 * (1 - 0.65 * outside), t, 0.4);
+  }
+  splash(deep) { this.noise(deep ? 0.3 : 0.18, deep ? 700 : 1100, deep ? 0.5 : 0.32, { q: 0.8, decay: 2 }); this.noise(0.08, 2600, 0.12, { q: 2, decay: 4 }); }
 
   // gain + pan for a sound at (x, z); null pos = in your head
   out(pos, gain = 1) {
@@ -146,7 +157,7 @@ export class Sound {
     if (!this.ctx) return;
     this.nextDrip -= dt;
     if (this.nextDrip <= 0) {
-      this.nextDrip = 1.2 + Math.random() * 3.5;
+      this.nextDrip = (1.2 + Math.random() * 3.5) * (1 - 0.7 * this.waterK) * (1 + 3 * this.outsideK);
       const a = Math.random() * Math.PI * 2, d = 2 + Math.random() * 10;
       this.drip({ x: this.listener.x + Math.sin(a) * d, z: this.listener.z + Math.cos(a) * d });
     }

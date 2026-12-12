@@ -143,6 +143,36 @@ export function makeStone(scene, kind) {
   };
 }
 
+// raw mountain rock: lumpy, layered, cracked (the cliffs and the ledge outside)
+export function makeRock(scene) {
+  const S = 512, rand = rng(23), n1 = noiseGrid(8, rand), n2 = noiseGrid(16, rand), n3 = noiseGrid(32, rand), n4 = noiseGrid(64, rand);
+  const img = new Uint8ClampedArray(S * S * 4), height = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S;
+    const warp = n2(u * 16 + 3, v * 16) * 0.9;
+    const strata = Math.sin((v * 7 + warp) * Math.PI * 2) * 0.5 + 0.5;       // bedding layers
+    const lump = n1(u * 8, v * 8) * 0.5 + n2(u * 16, v * 16) * 0.3 + n3(u * 32, v * 32) * 0.15 + n4(u * 64, v * 64) * 0.08;
+    const crack = 0;
+    let h = lump * 0.8 + strata * 0.25 - crack * 0.35;
+    height[y * S + x] = h;
+    const moss = Math.max(0, n2(u * 16 + 9, v * 16 + 5) - 0.62) * 2.2;
+    const s = (70 + lump * 80 + strata * 18) * (1 - crack * 0.5), i = (y * S + x) * 4;
+    img[i] = s * (1 - moss * 0.35); img[i + 1] = s * (1.0 + moss * 0.08); img[i + 2] = s * (1.05 - moss * 0.4); img[i + 3] = 255;
+  }
+  return { diffuse: toTexture(scene, 'rock-d', S, img), normal: toTexture(scene, 'rock-n', S, normalMap(S, height, 10)) };
+}
+
+// soft ripples for still water: only a normal map
+export function makeRipple(scene) {
+  const S = 256, rand = rng(31), n1 = noiseGrid(8, rand), n2 = noiseGrid(16, rand), n3 = noiseGrid(32, rand);
+  const height = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S;
+    height[y * S + x] = n1(u * 8, v * 8) * 0.5 + n2(u * 16, v * 16) * 0.35 + n3(u * 32, v * 32) * 0.15;
+  }
+  return toTexture(scene, 'ripple-n', S, normalMap(S, height, 14));
+}
+
 export function makeBone(scene) {
   const S = 128, rand = rng(11), n1 = noiseGrid(16, rand), n2 = noiseGrid(32, rand);
   const img = new Uint8ClampedArray(S * S * 4);

@@ -2,7 +2,7 @@
 // Each zone's hitbox hangs off the same joint as its bones, so it follows the animation.
 import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3 } from '../vendor/babylon.js';
 import { newBody, applyHit, abilities, KINDS } from './zones.js';
-import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, CELL } from './map.js';
+import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, CELL, waterDepth } from './map.js';
 import { moveBody, settle } from './physics.js';
 
 const SK = { walk: 1.85, turn: 5, wakeDist: 11, windup: 0.62, strike: 0.14, recover: 0.75, stagger: 0.32, radius: 0.33 };
@@ -395,7 +395,7 @@ export function updateSkeleton(sk, dt, world) {
     const want = Math.atan2(tx - sk.x, tz - sk.z);
     sk.yaw += Math.max(-sk.st.turn * dt, Math.min(sk.st.turn * dt, angleDiff(want, sk.yaw)));
     if (dist > ab.reach * 0.85 || !sees) {
-      const sp = sk.st.walk * ab.speed * dt;
+      const sp = sk.st.walk * ab.speed * dt * (1 - Math.min(0.45, waterDepth(level, sk.x, sk.z) * 0.5));   // slowed by the flood
       const ok = moveBody(level, sk, Math.sin(sk.yaw) * sp, Math.cos(sk.yaw) * sp, world.others);
       moving = ok ? 1 : 0.5;
     }

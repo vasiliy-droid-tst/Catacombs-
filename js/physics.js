@@ -18,7 +18,9 @@ export function blocked(level, x, z, r, h, others = null, self = null) {
     const bx = cc * CELL, bz = rr * CELL;
     if (isWall(level, cc, rr)) {
       if (circleBox(x, z, r, bx, bz, bx + CELL, bz + CELL)) return true;
-    } else if (ch === 'O') {
+    } else if (ch === '~') {                 // open air past the ledge's edge: never walk off
+      if (circleBox(x, z, r, bx, bz, bx + CELL, bz + CELL)) return true;
+    } else if (ch === 'O' || ch === 'o') {
       const px = bx + CELL / 2, pz = bz + CELL / 2;
       if ((x - px) ** 2 + (z - pz) ** 2 < (r + PILLAR_R) ** 2) return true;
     }

@@ -1,8 +1,8 @@
 // node tests/zones-test.js
 import assert from 'node:assert/strict';
 import { newBody, applyHit, abilities, ZONES } from '../js/zones.js';
-import { parseMap, flowField, isWalkable, heightAt, LOW, CELL, cellCenter } from '../js/map.js';
-import { moveBody, settle } from '../js/physics.js';
+import { parseMap, flowField, isWalkable, heightAt, LOW, CELL, cellCenter, waterDepth } from '../js/map.js';
+import { moveBody, settle, blocked } from '../js/physics.js';
 
 let n = 0;
 const SWORD = 34;
@@ -140,9 +140,21 @@ test('brutes hit hardest and reach furthest; goblins hit lightly', () => {
   assert.ok(b.reach > k.reach && g.reach < k.reach);
 });
 
-test('the map has goblins and brutes in both halves', () => {
+test('the map has goblins and brutes in both halves, and in the depths', () => {
   const level = parseMap(), n = k => level.skeletons.filter(s => s.kind === k).length;
-  assert.ok(n('goblin') >= 4); assert.equal(n('brute'), 2);
+  assert.ok(n('goblin') >= 4); assert.equal(n('brute'), 3);
+  assert.ok(level.skeletons.filter(s => s.r >= 23).length >= 6, 'the flooded cavern and the ledge are guarded');
+});
+
+test('the depths: a ramp down, wading water, and a ledge you cannot walk off', () => {
+  const level = parseMap(), C = (c, r) => cellCenter(c, r);
+  let p = C(12, 23); assert.equal(heightAt(level, p.x, p.z), -4);
+  p = C(8, 25); assert.ok(waterDepth(level, p.x, p.z) > 0.7, 'deep water in the middle of the lake');
+  p = C(6, 24); assert.ok(waterDepth(level, p.x, p.z) > 0.3 && waterDepth(level, p.x, p.z) < 0.7, 'shallows at its edge');
+  p = C(9, 32); assert.equal(waterDepth(level, p.x, p.z), 0);
+  assert.ok(!isWalkable(level, 9, 33), 'the drop past the ledge is not walkable');
+  const b = { x: C(9, 32).x, z: C(9, 32).z + 1.2, h: -4, r: 0.32 };
+  assert.ok(blocked(level, b.x, b.z + 0.5, b.r, b.h), 'the cliff edge stops you');
 });
 
 console.log(`\n${n} tests passed`);
