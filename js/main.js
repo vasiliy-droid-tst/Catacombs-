@@ -242,6 +242,11 @@ function poseSwordArm() {
   swordArm.position.set(grip.x + tmpV.x * (a + b) / 2, grip.y + tmpV.y * (a + b) / 2, grip.z + tmpV.z * (a + b) / 2);
 }
 fpArm(shield, new Vector3(0.02, -0.02, -0.07), new Vector3(-0.25, -0.35, -0.9), { fist: [0.1, 0.08, 0.06] }); // behind the shield
+// the torch gripped with the shield's handle in the same fist, rising past the shield's upper left rim (the flame
+// moves over to it while the sword is out)
+const shTorch = new TransformNode('shTorch', scene); shTorch.parent = shield; shTorch.position.set(0.05, -0.02, -0.1); shTorch.rotation.set(-0.25, 0, -0.22);
+heldMesh(MeshBuilder.CreateCylinder('shstick', { height: 0.52, diameterTop: 0.045, diameterBottom: 0.035, tessellation: 8 }, scene), M.wood, shTorch).position.y = 0.2;
+heldMesh(MeshBuilder.CreateCylinder('shwrap', { height: 0.09, diameter: 0.06, tessellation: 8 }, scene), M.iron, shTorch).position.y = 0.45;
 fpArm(bow, new Vector3(0, -0.1, -0.14), new Vector3(0.2, -0.45, -0.85));                                // crossbow grip
 // crossbow reload (seconds after the shot): the bow turns to show its top, the left hand hooks the string back to
 // the catch, fetches a new bolt and lays it in the groove, then goes back to the torch
@@ -1520,11 +1525,16 @@ function render(dt, cmd) {
   const gunOut = player.weapon === 'gun';
   const tk = player.torchK = player.torchK + ((player.torch ? 1 : 0) - player.torchK) * Math.min(1, dt * 7);
   const torchUp = !swordOut && tk > 0.03 && !view3;
+  const shieldTorch = swordOut && tk > 0.5 && !view3;
+  shTorch.setEnabled(shieldTorch);
+  const flameHolder = shieldTorch ? shTorch : torchHand;
+  if (flameEmitter.parent !== flameHolder) { flameEmitter.parent = flameHolder; flameEmitter.position.y = shieldTorch ? 0.53 : 0.33; }
   bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
   torchHand.position.set(-0.36 * unzoom, (-0.27 - (1 - tk) * 0.55 - reloadDip * 0.45 - ak * 0.12) * unzoom, 0.62 * unzoom); torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
   gunHand.setEnabled(gunOut && tk < 0.5 && player.gunReload <= 0);
   swordCuff.setEnabled(swordOut); swordArm.setEnabled(swordOut);
-  if (torchUp !== handFlameOn) { handFlameOn = torchUp; if (!torchUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
+  const flameUp = torchUp || shieldTorch;
+  if (flameUp !== handFlameOn) { handFlameOn = flameUp; if (!flameUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
   if (swordOut) {
     const s = player.swing > 0 ? 1 - player.swing / swingOf(player.swingKind).time : 0;
     const [, x, y, z, rx, rz] = swingPose(s, player.swingKind === 'stab' ? STAB_KEYS : SWING_KEYS);
@@ -1537,6 +1547,7 @@ function render(dt, cmd) {
     const ad = player.asideK = (player.asideK || 0) + ((player.shieldAside ? 1 : 0) - (player.asideK || 0)) * Math.min(1, dt * 18);
     shield.position.set(-0.42 + 0.27 * b - 0.22 * ad, -0.42 + 0.16 * b - kick * 0.5 + 0.06 * ad, 0.62 - 0.1 * b - kick - 0.08 * ad);
     shield.rotation.set(0.15 - 0.1 * b, -0.75 + 0.7 * b - 0.55 * ad, 0.1 + 0.15 * ad);
+    shTorch.rotation.z = -0.22 + 0.75 * b;     // leaning out to the left as the shield comes up, so the stick stays out of the view
   }
   const tipLit = player.boltKind === 'fire' && player.weapon === 'bow' && loadedBolt.isVisible && !view3 && !player.dead && player.swap <= 0;
   if (tipLit !== fireTipOn) { fireTipOn = tipLit; if (tipLit) { fireTip.ps.start(); fireTip.sp.start(); } else { fireTip.ps.stop(); fireTip.sp.stop(); } }

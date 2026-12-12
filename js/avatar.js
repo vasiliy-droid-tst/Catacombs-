@@ -365,7 +365,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     bow.setEnabled(!on); slung.setEnabled(on);
     setTorch(torchLit);
   };
-  // the torch shows (and burns) only while it's lit and the left hand isn't on the shield
+  // the torch shows (and burns) while it's lit: in the free left hand, or with the shield's grip in the same fist
   const ARM = { upper: 0.28, fore: 0.27 };
   function reachL(tn) {
     for (const n of [root, body, hips, torso, shR, elR, gun, tn]) n.computeWorldMatrix(true);
@@ -380,7 +380,9 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   let torchLit = true, torchShown = null;
   const setTorch = lit => {
     torchLit = lit;
-    const show = lit && !swordOut;
+    const show = lit;
+    // with the sword out the torch is gripped in the shield hand too, standing up past the shield's edge
+    if (swordOut) torch.rotation.set(Math.PI / 2 - 0.55, 0, 0.12);   // up and out past the shield, the flame beside the head else torch.rotation.set(Math.PI / 2 - 0.25, 0, 0);
     if (show === torchShown) return;
     torchShown = show;
     torch.setEnabled(show);
