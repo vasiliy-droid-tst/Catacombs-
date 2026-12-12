@@ -231,7 +231,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       a.crouchK = (a.crouchK || 0) + ((target.crouch && !down ? 1 : 0) - (a.crouchK || 0)) * Math.min(1, dt * 10);
       const ck = a.crouchK;
       if (down) {
-        body.rotation.set(-Math.PI / 2 + 0.15, 0, 0); body.position.y = 0.22;
+        body.rotation.set(-Math.PI / 2 + 0.15, 0, 0); body.position.y = 0.22; body.position.x = 0;
         for (const L of Object.values(legs)) { L.hip.rotation.x = 0; L.knee.rotation.x = 0; }
         shL.rotation.set(-0.3, 0, -0.5); shR.rotation.set(-0.3, 0, 0.5); elL.rotation.x = elR.rotation.x = -0.2;
         head.rotation.set(0.2, 0, 0.4); cape.rotation.x = 0.1;
@@ -242,11 +242,16 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         const sw2 = 0.6 * (1 - ck * 0.6);
         legs.L.hip.rotation.x = s * sw2 * w - 1.1 * ck; legs.R.hip.rotation.x = -s * sw2 * w - 1.1 * ck;
         legs.L.knee.rotation.x = Math.max(0, -c) * 0.9 * w * (1 - ck) + 0.05 + 1.9 * ck; legs.R.knee.rotation.x = Math.max(0, c) * 0.9 * w * (1 - ck) + 0.05 + 1.9 * ck;
-        torso.rotation.set(0.05 + w * 0.08 + 0.3 * ck, -s * 0.06 * w, 0);
+        // peeking round a corner: a half step to the side and a bend at the hips, so the head ends up where
+        // the player's eye is (lean is the eye's sideways offset in metres, + is right)
+        a.lean = (a.lean || 0) + ((target.lean || 0) - (a.lean || 0)) * Math.min(1, dt * 12);
+        const step = a.lean * 0.5, bend = Math.asin(Math.max(-0.9, Math.min(0.9, (a.lean - step) / (0.78 - 0.1 * ck))));
+        body.position.x = step;
+        torso.rotation.set(0.05 + w * 0.08 + 0.3 * ck, -s * 0.06 * w, -bend);
         hips.rotation.y = s * 0.08 * w;
         cape.rotation.x = 0.08 + w * 0.35 + Math.sin(time * 2.3 + id) * 0.03;
         const pitch = Math.max(-0.6, Math.min(0.6, a.cur.pitch));
-        head.rotation.set(pitch * 0.8, 0, 0);
+        head.rotation.set(pitch * 0.8, 0, -bend * 0.4);
         if (!sw) {
           // crossbow raised to aim along the look direction; torch held up and forward
           shR.rotation.set(-1.45 - pitch * 0.9, 0, 0.12); elR.rotation.x = -0.1;

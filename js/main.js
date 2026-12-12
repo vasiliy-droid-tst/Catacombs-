@@ -1049,11 +1049,11 @@ function revivedMe() { player.dead = false; $('downMsg').hidden = true; sound.ra
 let netT = 0;
 function netTick() {
   if (!net || ++netT % 3) return;
-  const w = WEAPONS.indexOf(player.weapon), blk = player.blocking ? 1 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0;
-  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +input.yaw.toFixed(3), +input.pitch.toFixed(3), w, blk, cr, tc];
+  const w = WEAPONS.indexOf(player.weapon), blk = player.blocking ? 1 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2);
+  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +input.yaw.toFixed(3), +input.pitch.toFixed(3), w, blk, cr, tc, ln];
   if (isHost()) {
-    const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc]
-      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), p.w || 0, p.blk || 0, p.crouch || 0, p.torch === false ? 0 : 1]);
+    const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc, ln]
+      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), p.w || 0, p.blk || 0, p.crouch || 0, p.torch === false ? 0 : 1, p.lean || 0]);
     net.send({ t: 's', sk: skeletons.map(snapSkeleton), pl });
   } else net.send({ t: 'p', p: me });
 }
@@ -1128,7 +1128,7 @@ function render(dt, cmd) {
   if (mirrors.some(m => m.on)) {
     selfAv.root.setEnabled(true);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: input.yaw, pitch: input.pitch, w: WEAPONS.indexOf(player.weapon),
-      blk: player.blocking ? 1 : 0, crouch: player.crouch ? 1 : 0, torch: player.torch, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
+      blk: player.blocking ? 1 : 0, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
   } else selfAv.root.setEnabled(false);
   // revive prompt: you are next to a downed partner
   let rev = null;
@@ -1249,7 +1249,7 @@ function onHostMessage(m, from) {
   const rp = remotes.get(from);
   if (m.t === 'p' && rp) {
     const wasUp = rp.blk;
-    let tc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1] = m.p; rp.torch = tc !== 0;
+    let tc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1, rp.lean = 0] = m.p; rp.torch = tc !== 0;
     if (rp.blk && !wasUp) rp.blkSince = stats.t;
   }
   else if (m.t === 'look' && rp) { relook(rp, m.look === 'f' ? 'f' : 'm'); net.send({ t: 'roster', roster: roster() }); }
@@ -1319,7 +1319,7 @@ function onGuestMessage(m) {
       const sk = skeletons.find(x => x.id === k[0]);
       if (sk && k[7] && !sk.body.dead) { sk.body.dead = true; killSkeleton(sk, { cause: 'body' }, new Vector3(0, 0, 0), world()); updateHUD(); }
     }
-    for (const [id, x, z, h, yaw, pitch, hp, dead, rev, w = 0, blk = 0, crouch = 0, tc = 1] of m.pl) {
+    for (const [id, x, z, h, yaw, pitch, hp, dead, rev, w = 0, blk = 0, crouch = 0, tc = 1, lean = 0] of m.pl) {
       if (id === myId) {
         player.hp = hp; player.revive = rev;
         if (dead && !player.dead) { player.dead = true; goDown(); }
@@ -1328,7 +1328,7 @@ function onGuestMessage(m) {
         continue;
       }
       const rp = remotes.get(id); if (!rp) continue;
-      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w, blk, crouch, torch: tc !== 0 });
+      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w, blk, crouch, torch: tc !== 0, lean });
     }
   }
   else if (m.t === 'ev') {
@@ -1386,7 +1386,7 @@ window.__cata = {
   // point the camera at a world position (for tests)
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
   put(x, z, h = null) { player.x = x; player.z = z; if (h !== null) player.h = h; },
-  clear: (x0, z0, x1, z1) => lineOfSight(level, x0, z0, x1, z1), toggleTorch, isLit: p => isLit(p), startReload,
+  clear: (x0, z0, x1, z1) => lineOfSight(level, x0, z0, x1, z1), toggleTorch, isLit: p => isLit(p), startReload, get selfAv() { return selfAv; },
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
   setWeapon, attack, camera, get stats() { return stats; },
