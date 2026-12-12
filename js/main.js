@@ -142,9 +142,22 @@ heldMesh(MeshBuilder.CreateBox('stock', { width: 0.05, height: 0.06, depth: 0.5 
 heldMesh(MeshBuilder.CreateBox('grip', { width: 0.045, height: 0.13, depth: 0.05 }, scene), wood, bow).position.set(0, -0.08, -0.14);
 const limbL = heldMesh(MeshBuilder.CreateBox('limbL', { width: 0.26, height: 0.02, depth: 0.025 }, scene), iron, bow); limbL.position.set(-0.13, 0.01, 0.22); limbL.rotation.y = 0.28;
 const limbR = heldMesh(MeshBuilder.CreateBox('limbR', { width: 0.26, height: 0.02, depth: 0.025 }, scene), iron, bow); limbR.position.set(0.13, 0.01, 0.22); limbR.rotation.y = -0.28;
-const string = heldMesh(MeshBuilder.CreateBox('string', { width: 0.5, height: 0.006, depth: 0.006 }, scene), M.bone, bow); string.position.set(0, 0.012, 0.15);
+// the string runs from each limb tip back to the catch: a V when drawn, straight across once loosed
+const BOW_TIP = { x: 0.13 + 0.13 * Math.cos(0.28), y: 0.01, z: 0.22 + 0.13 * Math.sin(0.28) };
+const BOW_NUT = { y: 0.036, drawn: -0.02 };      // the catch the string is pulled back to (on top of the stock)
+const strings = [-1, 1].map(sx => { const m = heldMesh(MeshBuilder.CreateBox('string', { width: 0.006, height: 0.006, depth: 1 }, scene), M.bone, bow); m.sx = sx; return m; });
+function drawString(nz) {
+  for (const m of strings) {
+    const dx = -m.sx * BOW_TIP.x, dy = BOW_NUT.y - BOW_TIP.y, dz = nz - BOW_TIP.z, len = Math.hypot(dx, dy, dz);
+    m.position.set(m.sx * BOW_TIP.x + dx / 2, BOW_TIP.y + dy / 2, BOW_TIP.z + dz / 2);
+    m.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0);
+    m.scaling.z = len;
+  }
+}
+drawString(BOW_NUT.drawn);
+// the loaded bolt lies in the groove with its back end on the string
 const loadedBolt = heldMesh(MeshBuilder.CreateCylinder('lbolt', { height: 0.36, diameter: 0.012, tessellation: 6 }, scene), wood, bow);
-loadedBolt.rotation.x = Math.PI / 2; loadedBolt.position.set(0, 0.04, 0.2);
+loadedBolt.rotation.x = Math.PI / 2; loadedBolt.position.set(0, 0.042, BOW_NUT.drawn + 0.18);
 const tip = heldMesh(MeshBuilder.CreateCylinder('ltip', { height: 0.05, diameterTop: 0, diameterBottom: 0.025, tessellation: 6 }, scene), iron, loadedBolt); tip.position.y = 0.2;
 
 // sword in the right hand
@@ -1268,7 +1281,9 @@ function render(dt, cmd) {
     shield.rotation.set(0.15 - 0.1 * b, -0.75 + 0.7 * b, 0.1);
   }
   loadedBolt.isVisible = player.reload <= 0.15;
-  string.position.z = player.reload > 0.15 ? 0.15 : -0.05;
+  // loosed: the string snaps straight across the tips, then is cranked back to the catch through the reload
+  const pull = player.reload > 0 ? Math.min(1, Math.max(0, (1 - player.reload / BOLT.reload) / 0.8)) : 1;
+  drawString(BOW_TIP.z + (BOW_NUT.drawn - BOW_TIP.z) * pull * pull * (3 - 2 * pull));
   // flicker
   const fl = (s) => 0.82 + 0.1 * Math.sin(time * 11 + s) + 0.06 * Math.sin(time * 23.7 + s * 2.1) + 0.04 * Math.sin(time * 41 + s);
   torchLight.intensity = (TORCH.glow + (1.1 - TORCH.glow) * tk) * fl(0.3); heldLight.intensity = (0.45 + 0.65 * tk) * fl(0.3);

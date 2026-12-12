@@ -248,7 +248,10 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   mk(box('astock', 0.05, 0.5, 0.06), M.wood, bow, V(0, -0.15, 0));
   const prod = mk(tube(scene, 'aprod', curve(V(-0.23, -0.34, 0.04), V(0, -0.38, -0.02), V(0.23, -0.34, 0.04), 8), 0.012, 6), M.iron, bow);
   prod.position.z = -0.02;
-  mk(box('astring', 0.44, 0.006, 0.006), S.linen, bow, V(0, -0.31, 0.02));
+  // the string drawn back in a V from the prod's tips to the catch, and a bolt lying in the groove ahead of it
+  for (const sx of [-1, 1]) mk(tube(scene, 'astring', [V(sx * 0.23, -0.34, 0.02), V(0, -0.2, 0.035)], 0.004, 4), S.linen, bow);
+  const abolt = mk(cyl('abolt', 0.3, 0.012, 0.012, 6), M.wood, bow, V(0, -0.35, 0.04));
+  mk(cyl('abtip', 0.045, 0, 0.022, 6), M.iron, abolt, V(0, -0.17, 0), V(Math.PI, 0, 0));
   const sword = node('asword', elR, V(0, -0.28, 0.02)); sword.rotation.x = Math.PI / 2;
   const blade = (parent) => {
     mk(lathe(scene, 'agrip', 0.14, () => 0.018, { tess: 8, round: 0.1 }), S.leather, parent);
