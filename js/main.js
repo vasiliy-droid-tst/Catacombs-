@@ -635,6 +635,8 @@ const automap = new Automap($('automap'), level);
 const input = new Input(canvas);
 let state = 'menu';
 let player, skeletons, debris, stats, lastTarget = null, showZones = false;
+const MY_ZONES = { head: 40, torso: 100, armL: 40, armR: 40, legL: 40, legR: 40 };   // your parts' shares (see woundMe)
+let woundHp = 100;
 // co-op: net is null when playing alone. The host simulates; guests follow the host's snapshots.
 let net = null, myId = 0;
 let myName = localStorage.getItem('cata.name') || '';
@@ -658,7 +660,8 @@ function newGame() {
   for (const it of fireBolts) putOut(it);
   const s = spawnFor(myId);
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
-    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0 };
+    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])) };
+  woundHp = P.hp; drawMe();
   for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 }); if (rp.avatar) rp.avatar.cur = null; }
   skSnaps.clear();
   makeSelf();
@@ -1058,7 +1061,7 @@ function flushEvents() {
         const dmg = blk.perfect ? 0 : Math.round(e.dmg * (e.from.st.chip ?? SHIELD.chip) * ((p === player ? player.crouch : p.crouch) ? CROUCH.dmg : 1));
         if (blk.perfect) staggerSkeleton(e.from, { x: e.from.x - p.x, z: e.from.z - p.z });
         p.hp = Math.max(1, p.hp - dmg);
-        if (p === player) blockedMe(blk.perfect, dmg); else sound.block(blk.perfect);
+        if (p === player) { woundMe(dmg, e.from, true); blockedMe(blk.perfect, dmg); } else sound.block(blk.perfect);
         out.push({ k: 'block', id: p.id, dmg, sk: e.from.id, perfect: blk.perfect });
         continue;
       }
@@ -1066,7 +1069,7 @@ function flushEvents() {
       e.dmg = crouched ? Math.round(e.dmg * CROUCH.dmg) : e.dmg;
       p.hp -= e.dmg;
       if (p.hp <= 0) { p.hp = 0; p.dead = true; p.revive = 0; }
-      if (p === player) hurtMe(e.from, p.dead);
+      if (p === player) { woundMe(e.dmg, e.from, false); hurtMe(e.from, p.dead); }
       else hitSound(e.from, e.from, false);
       out.push({ k: 'hurt', id: p.id, dmg: e.dmg, sk: e.from.id, down: p.dead });
     } else {
@@ -1083,6 +1086,57 @@ function playSkEvent(type, sk) {
   if (type === 'wake') k === 'zombie' ? sound.groan(sk) : k === 'goblin' ? sound.cackle(sk) : k === 'brute' ? sound.roar(sk) : sound.rattle(sk);
   else if (type === 'windup') k === 'zombie' ? sound.growl(sk) : k === 'goblin' ? sound.hiss(sk) : k === 'brute' ? sound.grunt(sk) : sound.windup(sk);
   else if (type === 'whiff') sound.whoosh(sk);
+}
+// ------------------------------------------------------------------ your own wounds
+// Where each blow landed, shown on a figure beside Vitality like the enemy's. It is a picture of the damage, not a
+// second health pool: Vitality alone decides when you go down. Each part shows how much of its own share is left.
+function woundZone(from, blocked) {
+  if (blocked) return Math.random() < 0.75 ? 'armL' : 'torso';          // what gets through the shield jars the arm behind it
+  const parts = from?.body?.parts;
+  const crawler = parts && (parts.legL?.gone || parts.legR?.gone);
+  const kind = from?.kind;
+  const w = crawler ? { head: 0, torso: 0.15, armL: 0.05, armR: 0.05, legL: 0.375, legR: 0.375 }      // from the floor: the legs
+    : kind === 'brute' ? { head: 0.25, torso: 0.45, armL: 0.1, armR: 0.1, legL: 0.05, legR: 0.05 }   // big: high blows
+    : kind === 'goblin' ? { head: 0.05, torso: 0.35, armL: 0.1, armR: 0.1, legL: 0.2, legR: 0.2 }    // small: low ones
+    : { head: 0.15, torso: 0.45, armL: 0.12, armR: 0.12, legL: 0.08, legR: 0.08 };
+  // the side the blow comes from takes more of it
+  if (from && from.x != null) {
+    let d = Math.atan2(from.x - player.x, from.z - player.z) - player.face;
+    while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+    const side = Math.sin(d);    // + right, - left
+    for (const k of ['armR', 'legR']) w[k] *= 1 + 0.6 * side;
+    for (const k of ['armL', 'legL']) w[k] *= 1 - 0.6 * side;
+  }
+  let r = Math.random() * Object.values(w).reduce((a, b) => a + b, 0);
+  for (const [k, v] of Object.entries(w)) { r -= v; if (r <= 0) return k; }
+  return 'torso';
+}
+function woundMe(dmg, from, blocked) {
+  if (!dmg || !player.wounds) return;
+  const z = woundZone(from, blocked);
+  player.wounds[z] += dmg;
+  woundHp = player.hp;
+  drawMe(z);
+}
+// healed (revived): the wounds close in proportion
+function syncWounds() {
+  if (!player?.wounds || player.hp === woundHp) return;
+  if (player.hp > woundHp) {
+    const k = woundHp >= P.hp ? 0 : Math.max(0, (P.hp - player.hp) / (P.hp - woundHp));
+    for (const z in player.wounds) player.wounds[z] *= k;
+    woundHp = player.hp; drawMe();
+  } else woundHp = player.hp;
+}
+function drawMe(flashZone) {
+  if (!player?.wounds) return;
+  const list = [];
+  for (const [k, max] of Object.entries(MY_ZONES)) {
+    const left = Math.max(0, max - player.wounds[k]), f = left / max, el = $('mz-' + k);
+    el.style.fill = `hsl(${Math.round(f * f * 110)}, 60%, ${34 + f * 14}%)`;   // green → yellow → orange → red: a part that is hit shows it
+    if (k === flashZone) { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 160); }
+    list.push(`<li class="${f < 1 ? 'hurt' : ''}"><b>${ZONES[k].label}</b> ${Math.round(left)}/${max}</li>`);
+  }
+  $('mzlist').innerHTML = list.join('');
 }
 function hurtMe(from, down) {
   player.shake = 0.35;
@@ -1486,6 +1540,7 @@ function render(dt, cmd) {
     torchLight.position.copyFrom(selfAv.flameAt.getAbsolutePosition());
     flashLight.position.set(player.x + Math.sin(player.face) * 0.9, player.h + 1.35, player.z + Math.cos(player.face) * 0.9);
   }
+  syncWounds();
   // revive prompt: you are next to a downed partner
   let rev = null;
   for (const rp of remotes.values()) if (rp.dead && !player.dead && Math.hypot(rp.x - player.x, rp.z - player.z) < REVIVE.dist) rev = rp;
@@ -1717,10 +1772,10 @@ function onGuestMessage(m) {
     for (const e of m.list) {
       const sk = skeletons.find(x => x.id === e.sk);
       if (e.k === 'hurt') {
-        if (e.id === myId) { player.hp = Math.max(0, player.hp - e.dmg); if (e.down) player.dead = true; hurtMe(sk, e.down); }
+        if (e.id === myId) { player.hp = Math.max(0, player.hp - e.dmg); if (e.down) player.dead = true; woundMe(e.dmg, sk, false); hurtMe(sk, e.down); }
         else if (sk) hitSound(sk, sk, false);
       } else if (e.k === 'block') {
-        if (e.id === myId) { player.hp = Math.max(1, player.hp - e.dmg); blockedMe(e.perfect, e.dmg); }
+        if (e.id === myId) { player.hp = Math.max(1, player.hp - e.dmg); woundMe(e.dmg, sk, true); blockedMe(e.perfect, e.dmg); }
         else sound.block(e.perfect);
       } else if (e.k === 'revived') { if (e.id === myId) revivedMe(); else logLine(`${nameOf(e.id)} is back on their feet`, true); }
       else if (sk) playSkEvent(e.k, sk);
@@ -1786,6 +1841,8 @@ window.__cata = {
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
   setWeapon, attack, camera, get stats() { return stats; },
+  // a blow on you from this one, as if it struck (tests)
+  hurt: (dmg, sk = skeletons[0]) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target: player }); flushEvents(); },
 };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

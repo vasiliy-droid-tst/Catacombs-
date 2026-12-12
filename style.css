@@ -76,6 +76,14 @@ button:disabled { opacity: 0.5; cursor: wait; }
 #log li { transition: opacity 1s; }
 #log li.old { opacity: 0.45; }
 #hp { position: absolute; left: calc(12px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom)); }
+#hp { display: flex; align-items: flex-end; gap: 9px; }
+#hp .me * { fill: #6fbf5b; stroke: rgba(0,0,0,0.6); stroke-width: 1.5; transition: fill 0.25s; }
+#hp .me .flash { fill: #fff !important; }
+#mzlist { list-style: none; margin: 0 0 6px; padding: 0; font: 11px/1.4 ui-monospace, Menlo, monospace; color: var(--bone-dim); text-shadow: 0 1px 3px #000; opacity: 0.75; }
+#mzlist li.hurt { color: #e0a98f; opacity: 1; }
+#mzlist b { color: inherit; font-weight: 500; display: inline-block; min-width: 68px; }
+body.touch #mzlist { display: none; }
+body.touch #hp .me { width: 24px; height: 47px; }
 #hp label { display: block; font-family: var(--display); font-size: 13px; color: var(--bone-dim); letter-spacing: 0.08em; margin-bottom: 3px; }
 #hp .bar { width: 180px; height: 9px; border: 1px solid var(--rule); background: rgba(0,0,0,0.5); border-radius: 2px; }
 #hp .bar span { display: block; height: 100%; width: 100%; background: linear-gradient(#c8392f, #7a1a14); transition: width 0.25s; }

@@ -38,7 +38,17 @@
 
   <div id="downMsg" hidden>You are down. Your partner can revive you by standing next to you.</div>
   <div id="revive" hidden></div>
-  <div id="hp"><label>Vitality</label><div class="bar"><span></span></div></div>
+  <div id="hp">
+    <svg class="me" viewBox="0 0 60 118" width="44" height="86" aria-hidden="true">
+      <circle id="mz-head" cx="30" cy="12" r="10"/>
+      <rect id="mz-torso" x="19" y="25" width="22" height="38" rx="5"/>
+      <rect id="mz-armL" x="7" y="26" width="9" height="40" rx="4"/>
+      <rect id="mz-armR" x="44" y="26" width="9" height="40" rx="4"/>
+      <rect id="mz-legL" x="19" y="66" width="9.5" height="48" rx="4"/>
+      <rect id="mz-legR" x="31.5" y="66" width="9.5" height="48" rx="4"/>
+    </svg>
+    <div class="col"><ul id="mzlist"></ul><label>Vitality</label><div class="bar"><span></span></div></div>
+  </div>
   <div id="count"><span id="left">17</span> restless dead</div>
   <button id="tPause" class="tbtn" aria-label="Pause">❚❚</button>
   <button id="tMap" class="tbtn" aria-label="Toggle map">MAP</button>

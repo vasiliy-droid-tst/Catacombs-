@@ -18,6 +18,12 @@ All textures and sounds are generated in code, so the game ships no image or aud
 Each hit comes off that part's own health and the body's total health, so enough limb hits also finish it.
 The panel in the top-left shows the last one you hit, part by part. Press **H** to see the invisible hitboxes.
 
+**Your own wounds** show the same way, on the figure beside your Vitality bar (with the list of parts above it on a
+computer): each blow marks where it landed, from green through yellow and orange to red. Crawlers bite your legs, a
+brute's blows land high and a goblin's low, the side a blow comes from takes more of it, and what gets through the
+shield jars the arm behind it. It is a picture of the damage only: Vitality alone decides when you go down. Being
+revived closes the wounds in proportion.
+
 ## The dead
 
 | | Skeleton | Zombie | Goblin | Goblin brute |
