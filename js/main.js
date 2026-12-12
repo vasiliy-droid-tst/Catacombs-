@@ -3,7 +3,7 @@ import {
   Engine, Scene, Color3, Color4, Vector3, Matrix, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
   TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion,
 } from '../vendor/babylon.js';
-import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight } from './map.js';
+import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP } from './map.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame } from './level.js';
 import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton } from './skeleton.js';
@@ -20,6 +20,8 @@ document.body.classList.toggle('touch', TOUCH);
 const $ = id => document.getElementById(id);
 
 const P = { walk: 3.3, run: 5.6, accel: 14, eye: 1.62, radius: 0.32, hp: 100 };
+// jumping (about a metre up) and pulling yourself onto a ledge your hands reach mid-jump
+const JUMP = { v: 6.2, reach: 0.95, climb: 0.5, probe: 0.4 };
 const BOLT = { dmg: 25, reload: 0.85, range: 45 };
 // sword: one swing every half second; the blow lands 40% of the way through the swing
 const SWORD = { dmg: 34, time: 0.5, hitAt: 0.4, reach: 2.4 };
@@ -677,6 +679,25 @@ function stickBolt(pt, dir, loud) {
   if (stuck.length > 40) stuck.shift().dispose();
 }
 // gunfire wakes skeletons within a few cells
+// a ledge in front of you, higher than a step but within reach of your hands: start pulling up onto it
+function tryClimb(fx, fz) {
+  const d = player.r + JUMP.probe, px = player.x + fx * d, pz = player.z + fz * d;
+  const top = heightAt(level, px, pz), rise = top - player.h;
+  if (rise <= STEP * 0.5 || rise > JUMP.reach) return;
+  if (blocked(level, px, pz, player.r, top, [...skeletons, ...remotes.values()], player)) return;   // no room up there
+  player.mantle = { t: 0, h0: player.h, h1: top, x0: player.x, z0: player.z, x1: px, z1: pz };
+  player.vy = 0; sound.climb();
+}
+// the climb itself: up first, then over the edge
+function climbTick(dt) {
+  const m = player.mantle;
+  m.t = Math.min(1, m.t + dt / JUMP.climb);
+  const up = Math.min(1, m.t / 0.6), over = Math.max(0, (m.t - 0.35) / 0.65);
+  player.h = m.h0 + (m.h1 - m.h0) * (1 - (1 - up) ** 2);
+  player.x = m.x0 + (m.x1 - m.x0) * over; player.z = m.z0 + (m.z1 - m.z0) * over;
+  player.vx = player.vz = player.vy = 0;
+  if (m.t >= 1) { player.mantle = null; player.h = m.h1; player.grounded = true; }
+}
 // can the dead see you? a lit torch, a wall torch close by, or the flash of a shotgun gives you away
 function isLit(p) {
   if (p.torch !== false || p.dead || (p.litT || 0) > stats.t) return true;
@@ -947,7 +968,7 @@ $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('c
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {
-  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload') });
+  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload'), jump: $('tJump') });
   const checkRot = () => { $('rotate').hidden = !(innerHeight > innerWidth && state !== 'menu'); };
   addEventListener('resize', checkRot); setInterval(checkRot, 800);
 }
@@ -962,7 +983,7 @@ let acc = 0, time = 0;
 function tick(dt) {
   stats.t += dt;
   const cmd = input.command();
-  if (state !== 'playing') { cmd.forward = cmd.strafe = 0; cmd.firePressed = cmd.fire = cmd.block = false; cmd.lean = 0; }
+  if (state !== 'playing') { cmd.forward = cmd.strafe = 0; cmd.firePressed = cmd.fire = cmd.block = cmd.jump = false; cmd.lean = 0; }
   // shield up (sword only, not mid-swing)
   const wantBlock = cmd.block && player.weapon === 'sword' && !player.dead && player.swing <= 0 && player.swap <= 0;
   if (wantBlock && !player.blocking) player.blockT = 0;
@@ -982,9 +1003,15 @@ function tick(dt) {
     if (player.aiming) speed = Math.min(speed, P.walk) * AIM.speed;
     const k = Math.min(1, P.accel * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
-    moveBody(level, player, player.vx * dt, player.vz * dt, [...skeletons, ...remotes.values()]);
-    const impact = settle(level, player, dt);
-    if (impact > 4) { sound.land(); player.shake = 0.2; }
+    if (player.mantle) climbTick(dt);
+    else {
+      if (cmd.jump && player.grounded) { player.vy = JUMP.v; player.grounded = false; sound.jump(); }
+      moveBody(level, player, player.vx * dt, player.vz * dt, [...skeletons, ...remotes.values()]);
+      const impact = settle(level, player, dt);
+      if (impact > 4) { sound.land(); player.shake = 0.2; }
+      // mid-air, pushing into a ledge whose top your hands can reach: climb up onto it
+      if (!player.grounded && cmd.forward > 0.3) tryClimb(fx, fz);
+    }
     const sp = Math.hypot(player.vx, player.vz);
     if (player.grounded && sp > 0.5) {
       player.bob += dt * sp * 2.3;
@@ -999,7 +1026,7 @@ function tick(dt) {
     for (let i = 0; i < 6 && Math.abs(off) > 0.01 && blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h); i++) off *= 0.6;
     if (Math.abs(off) <= 0.01 || blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h)) off = 0;
     player.leanOff += (off - player.leanOff) * Math.min(1, dt * 14);
-  } else { player.lean = 0; player.leanOff = 0; player.crouch = false; }
+  } else { player.lean = 0; player.leanOff = 0; player.crouch = false; player.mantle = null; }
   // sword swing: the blow lands part-way through
   if (player.swing > 0) {
     player.swing = Math.max(0, player.swing - dt);

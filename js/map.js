@@ -34,6 +34,8 @@ export const CELL = 3;        // metres per cell
 export const CEIL = 3.0;      // ceiling height (same everywhere, so the crypt is taller)
 export const LOW = -1.6;      // crypt floor height
 export const STEP = 0.55;     // highest edge a walker can step up
+// sarcophagus: half-size of the stone box, its height, and the top of its lid (you can climb onto it)
+export const TOMB = { hx: 0.6, hz: 1.2, h: 1.0, top: 1.14 };
 
 const WALLS = new Set(['#', 'N', 'T']);
 const LOWER = new Set(['l', 's', 'b', 'O', 'X', 'z', 'g', 'h']);
@@ -88,6 +90,10 @@ export function heightAt(level, x, z) {
     const rp = level.ramps[`${c},${r}`];
     const t = Math.min(1, Math.max(0, z / CELL - r));
     return rp.top + (rp.bottom - rp.top) * t;
+  }
+  if (ch === 'X') {                        // standing on a sarcophagus lid
+    const px = (c + 0.5) * CELL, pz = (r + 0.5) * CELL;
+    if (Math.abs(x - px) <= TOMB.hx + 0.06 && Math.abs(z - pz) <= TOMB.hz + 0.06) return LOW + TOMB.top;
   }
   return LOWER.has(ch) ? LOW : 0;
 }

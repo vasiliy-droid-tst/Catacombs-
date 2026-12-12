@@ -45,10 +45,13 @@ and a club blow pushes almost half its damage through a raised shield, so time y
 - **Shield**: hold right click (phone: BLOCK). It stops blows from the front: only a fifth of the damage gets through,
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
   no damage, and the attacker reels back, open to a counter-blow.
-- **Peek**: hold Q or E to lean about a metre round a corner (phone: ◁ ▷). You can shoot while leaning; you never lean into a wall.
+- **Peek**: hold Q or E to lean about a metre round a corner (phone: ◁ ▷), standing or crouched. You can shoot while
+  leaning; you never lean into a wall. Partners see your character lean.
 - **Aim down the sights**: hold right click with the crossbow or shotgun (phone: hold AIM). The view zooms in,
   the weapon comes up to your eye, the look slows for fine aim, you walk slower, and the shotgun's spread
   tightens by 40%. With the sword, right click still raises the shield.
+- **Jump**: Space (phone: JUMP), about a metre. Jump at a ledge while moving forward and, if your hands can reach
+  its top, you pull yourself up: onto the sarcophagi in the crypt, or back up the 1.6 m drop from the upper floor.
 - **Crouch**: hold Ctrl or C (phone: CROUCH toggles). You move at half speed, but blows land less squarely: 40% less damage.
 
 On PC the game plays fullscreen with the keyboard locked (Chrome and Edge), so Ctrl+W (crouch while walking
@@ -75,6 +78,7 @@ With the torch put away, you hold the shotgun in both hands.
 | Crossbow / sword & shield / shotgun | 1, 2, 3 or mouse wheel | ⇄ button |
 | Aim (crossbow, shotgun) / raise shield (sword) | Hold right click | Hold AIM / BLOCK |
 | Peek round a corner | Hold Q / E | Hold ◁ / ▷ |
+| Jump / climb a ledge | Space | JUMP |
 | Crouch | Hold Ctrl (or C) | CROUCH (tap on / off) |
 | Reload the shotgun | R (or fire when empty) | RELOAD |
 | Torch away / light it | T | TORCH (tap) |

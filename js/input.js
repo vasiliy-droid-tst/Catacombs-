@@ -25,6 +25,7 @@ export class Input {
       if (this.playing?.() && !['F5', 'F11', 'F12'].includes(e.code)) e.preventDefault();
       else if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
+      if (e.code === 'Space') this.jumpPressed = true;
       this.keys.add(e.code);
       this.onKey?.(e.code);
     });
@@ -125,6 +126,7 @@ export class Input {
     // torch: a tap puts it away or lights it again
     if (ui.torch) ui.torch.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Torch'); });
     if (ui.reload) ui.reload.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Reload'); });
+    if (ui.jump) ui.jump.addEventListener('pointerdown', e => { stop(e); this.jumpPressed = true; ui.jump.classList.add('down'); setTimeout(() => ui.jump.classList.remove('down'), 150); });
     this.touchUI = ui;
   }
 
@@ -146,11 +148,12 @@ export class Input {
       sprint: k('ShiftLeft') || k('ShiftRight') || this.stick.sprint,
       yaw: this.yaw, pitch: this.pitch,
       fire: this.fireHeld || this.touchFire, firePressed: this.firePressed,
+      jump: this.jumpPressed,
       block: this.blockHeld || this.touchBlock,
       crouch: k('ControlLeft') || k('ControlRight') || k('KeyC') || this.touchCrouch,
       lean: clamp1((k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0) + this.touchLean),
     };
-    this.firePressed = false;
+    this.firePressed = false; this.jumpPressed = false;
     return cmd;
   }
 }

@@ -1,8 +1,8 @@
 // Grid collision for the player and the skeletons. Pure (no Babylon), so it can run on a co-op host later.
-import { CELL, STEP, charAt, isWall, heightAt } from './map.js';
+import { CELL, STEP, charAt, isWall, heightAt, TOMB } from './map.js';
+export { TOMB };
 
 export const PILLAR_R = 0.45;
-export const TOMB = { hx: 0.6, hz: 1.2, h: 1.0 };
 
 function circleBox(x, z, r, minX, minZ, maxX, maxZ) {
   const cx = Math.max(minX, Math.min(x, maxX)), cz = Math.max(minZ, Math.min(z, maxZ));
@@ -21,10 +21,8 @@ export function blocked(level, x, z, r, h, others = null, self = null) {
     } else if (ch === 'O') {
       const px = bx + CELL / 2, pz = bz + CELL / 2;
       if ((x - px) ** 2 + (z - pz) ** 2 < (r + PILLAR_R) ** 2) return true;
-    } else if (ch === 'X') {
-      const px = bx + CELL / 2, pz = bz + CELL / 2;
-      if (circleBox(x, z, r, px - TOMB.hx, pz - TOMB.hz, px + TOMB.hx, pz + TOMB.hz)) return true;
     }
+    // sarcophagi are solid through their height in heightAt: too tall to step onto, but you can climb up
   }
   // cannot climb more than a step (checks the centre and four points round the rim)
   const k = r * 0.8;
@@ -55,7 +53,7 @@ export function moveBody(level, b, dx, dz, others = null) {
 // follow the floor: step up instantly, fall with gravity when the floor drops away
 export function settle(level, b, dt, gravity = 18) {
   const floor = heightAt(level, b.x, b.z);
-  if (b.h <= floor + 0.06) { b.h = floor; b.vy = 0; b.grounded = true; return 0; }
+  if (b.h <= floor + 0.06 && !(b.vy > 0)) { b.h = floor; b.vy = 0; b.grounded = true; return 0; }   // (not while jumping up)
   b.vy = (b.vy || 0) - gravity * dt;
   b.h += b.vy * dt;
   b.grounded = false;

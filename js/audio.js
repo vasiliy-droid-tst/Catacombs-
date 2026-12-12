@@ -81,6 +81,8 @@ export class Sound {
   // ---- effects
   drip(pos) { const f = 1400 + Math.random() * 1600; this.tone(f, f * 2.2, 0.07, 0.25, { pos }); this.tone(f * 0.8, f * 1.4, 0.05, 0.08, { pos, delay: 0.09 }); }
   step(run, wet) { this.noise(run ? 0.07 : 0.09, wet ? 500 : 260, run ? 0.32 : 0.22, { type: 'lowpass', decay: 3 }); this.noise(0.03, 2400, 0.05, { decay: 4 }); }
+  jump() { this.noise(0.08, 300, 0.25, { type: 'lowpass', decay: 3 }); }
+  climb() { this.noise(0.25, 420, 0.3, { type: 'lowpass', decay: 1.5 }); this.noise(0.05, 2000, 0.08, { decay: 4 }); }
   land() { this.noise(0.18, 180, 0.8, { type: 'lowpass' }); }
   twang(pos = null) {
     this.tone(220, 150, 0.22, 0.25, { type: 'sawtooth', pos });
