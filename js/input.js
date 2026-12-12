@@ -14,7 +14,9 @@ export class Input {
     this.stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, sprint: false };
     this.lookIds = new Map();
     this.touchFire = false;
-    this.onKey = null;
+    this.blockHeld = false; this.touchBlock = false;
+    this.touchLean = 0;
+    this.onKey = null; this.onWheel = null;
 
     addEventListener('keydown', e => {
       if (e.repeat) return;
@@ -23,10 +25,10 @@ export class Input {
       if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
-    addEventListener('blur', () => { this.keys.clear(); this.fireHeld = false; });
+    addEventListener('blur', () => { this.keys.clear(); this.fireHeld = false; this.blockHeld = false; });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
-      if (!this.locked) { this.keys.clear(); this.fireHeld = false; }
+      if (!this.locked) { this.keys.clear(); this.fireHeld = false; this.blockHeld = false; }
       this.onLockChange?.(this.locked);
     });
     addEventListener('mousemove', e => {
@@ -35,8 +37,10 @@ export class Input {
     });
     canvas.addEventListener('mousedown', e => {
       if (this.locked && e.button === 0) { this.fireHeld = true; this.firePressed = true; }
+      if (this.locked && e.button === 2) this.blockHeld = true;
     });
-    addEventListener('mouseup', e => { if (e.button === 0) this.fireHeld = false; });
+    addEventListener('mouseup', e => { if (e.button === 0) this.fireHeld = false; if (e.button === 2) this.blockHeld = false; });
+    addEventListener('wheel', e => { if (this.locked && Math.abs(e.deltaY) > 0) this.onWheel?.(Math.sign(e.deltaY)); }, { passive: true });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
   }
 
@@ -96,12 +100,23 @@ export class Input {
     const fEnd = e => { f.classList.remove('down'); this.touchFire = false; this.lookIds.delete(e.pointerId); };
     f.addEventListener('pointerup', fEnd);
     f.addEventListener('pointercancel', fEnd);
+    // hold buttons: shield and peeking; tap button: switch weapon
+    const hold = (el, on, off) => {
+      el.addEventListener('pointerdown', e => { stop(e); el.setPointerCapture(e.pointerId); el.classList.add('down'); on(); });
+      const end = e => { el.classList.remove('down'); off(); };
+      el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    };
+    hold(ui.block, () => { this.touchBlock = true; }, () => { this.touchBlock = false; });
+    hold(ui.leanL, () => { this.touchLean = -1; }, () => { if (this.touchLean < 0) this.touchLean = 0; });
+    hold(ui.leanR, () => { this.touchLean = 1; }, () => { if (this.touchLean > 0) this.touchLean = 0; });
+    hold(ui.swap, () => this.onKey?.('Swap'), () => {});
     this.touchUI = ui;
   }
 
   resetTouch() {
     Object.assign(this.stick, { id: null, x: 0, y: 0, sprint: false });
-    this.lookIds.clear(); this.touchFire = false;
+    this.lookIds.clear(); this.touchFire = false; this.touchBlock = false; this.touchLean = 0;
+    for (const b of ['block', 'leanL', 'leanR', 'swap', 'fire']) this.touchUI?.[b]?.classList.remove('down');
     this.touchUI?.stickBase.classList.remove('on', 'sprint');
   }
 
@@ -116,6 +131,8 @@ export class Input {
       sprint: k('ShiftLeft') || k('ShiftRight') || this.stick.sprint,
       yaw: this.yaw, pitch: this.pitch,
       fire: this.fireHeld || this.touchFire, firePressed: this.firePressed,
+      block: this.blockHeld || this.touchBlock,
+      lean: clamp1((k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0) + this.touchLean),
     };
     this.firePressed = false;
     return cmd;

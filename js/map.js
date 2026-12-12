@@ -2,7 +2,8 @@
 //   #  wall            N  wall with a burial niche     T  wall with a torch
 //   .  upper floor     P  player start                S  skeleton (upper)    B  bone pile (upper)
 //   v  ramp down (heading south)
-//   l  crypt floor     s  skeleton (crypt)            b  bone pile (crypt)
+//   Z  zombie (upper)
+//   l  crypt floor     s  skeleton (crypt)            b  bone pile (crypt)   z  zombie (crypt)
 //   O  pillar (crypt)  X  sarcophagus (crypt)
 export const MAP = [
   '####N#######T####N###',
@@ -14,17 +15,17 @@ export const MAP = [
   '#...#.##.##.##.##.#.#',
   '###.#.............#.#',
   '#...####.#N.##.####.#',
-  '#.#....#.#...#.#....#',
+  '#.#....#.#...#.#..Z.#',
   '#.#.S..T.#.S.#.T..B.#',
   '#.#....#.#...#.#....#',
   '#.####.#.##v##.#.####',
-  '#......N..#v#..N....#',
+  '#..Z...N..#v#..N....#',
   '#####.#####v#####.###',
-  '####lllllllllllll####',
+  '####llllzllllllll####',
   '####lOlllXlXlllOl####',
   '###Tllslllllllsll####',
   '####lOlllbllllbOl####',
-  '####lllllllllllll####',
+  '####llllllllzllll####',
   '####N####T#####N#####',
 ];
 
@@ -34,7 +35,7 @@ export const LOW = -1.6;      // crypt floor height
 export const STEP = 0.55;     // highest edge a walker can step up
 
 const WALLS = new Set(['#', 'N', 'T']);
-const LOWER = new Set(['l', 's', 'b', 'O', 'X']);
+const LOWER = new Set(['l', 's', 'b', 'O', 'X', 'z']);
 
 export function parseMap(rows = MAP) {
   const H = rows.length, W = rows[0].length;
@@ -45,7 +46,8 @@ export function parseMap(rows = MAP) {
     for (let c = 0; c < W; c++) {
       const ch = grid[r][c];
       if (ch === 'P') level.start = { c, r };
-      if (ch === 'S' || ch === 's') level.skeletons.push({ c, r });
+      if (ch === 'S' || ch === 's') level.skeletons.push({ c, r, kind: 'skeleton' });
+      if (ch === 'Z' || ch === 'z') level.skeletons.push({ c, r, kind: 'zombie' });
       if (ch === 'T') level.torches.push({ c, r });
       if (ch === 'N') level.niches.push({ c, r });
       if (ch === 'B' || ch === 'b') level.bones.push({ c, r });

@@ -99,6 +99,27 @@ export class Sound {
   shuffle(pos) { this.noise(0.12, 380, 0.12, { pos, type: 'lowpass', decay: 1.5 }); this.noise(0.02, 2600, 0.08, { pos, q: 6, decay: 6 }); }
   windup(pos) { this.tone(160, 90, 0.5, 0.12, { type: 'sawtooth', pos }); this.noise(0.4, 900, 0.1, { pos, sweep: 2 }); }
   whoosh(pos) { this.noise(0.18, 600, 0.35, { pos, sweep: 3 }); }
+  // zombies: a low wet groan, a growl before they grab, soft meaty hits
+  groan(pos) {
+    const f = 70 + Math.random() * 30;
+    this.tone(f, f * 0.7, 1.1, 0.18, { type: 'sawtooth', pos }); this.tone(f * 1.5, f * 1.1, 0.9, 0.08, { type: 'sawtooth', pos, delay: 0.05 });
+    this.noise(1.0, 420, 0.12, { pos, q: 2, decay: 1.2, sweep: 0.6 });
+  }
+  growl(pos) { this.tone(95, 60, 0.6, 0.2, { type: 'sawtooth', pos }); this.noise(0.5, 300, 0.25, { pos, q: 1.5, decay: 1.5 }); }
+  fleshHit(pos, crit) {
+    this.noise(0.12, crit ? 700 : 450, crit ? 0.9 : 0.65, { pos, type: 'lowpass', decay: 3 });
+    this.noise(0.08, 1300, 0.25, { pos, q: 2, decay: 4, sweep: 0.5 });
+  }
+  squelch(pos) { this.noise(0.25, 380, 0.6, { pos, type: 'lowpass', decay: 2, sweep: 0.4 }); this.noise(0.1, 900, 0.2, { pos, q: 3, decay: 3 }); }
+  thud(pos) { this.noise(0.35, 140, 0.9, { pos, type: 'lowpass', decay: 2 }); }
+  // sword and shield
+  swing() { this.noise(0.22, 700, 0.4, { sweep: 2.8, q: 1.2, decay: 1.5 }); }
+  clang(pos) { this.tone(1900, 1700, 0.35, 0.12, { type: 'triangle', pos }); this.tone(2650, 2500, 0.25, 0.06, { type: 'sine', pos }); this.noise(0.05, 3500, 0.5, { pos, q: 2, decay: 5 }); }
+  block(perfect) {
+    this.noise(0.12, 300, 0.9, { type: 'lowpass', decay: 3 });   // wood thump
+    this.tone(perfect ? 1300 : 900, perfect ? 1200 : 820, perfect ? 0.45 : 0.2, perfect ? 0.14 : 0.07, { type: 'triangle' });
+  }
+  draw() { this.noise(0.18, 2600, 0.12, { q: 4, decay: 1, sweep: 1.5 }); }
   hurt() { this.noise(0.25, 260, 0.9, { type: 'lowpass' }); this.tone(130, 60, 0.25, 0.35, { type: 'sawtooth' }); }
   death() { this.tone(110, 30, 2.5, 0.35, { type: 'sawtooth' }); this.noise(2.0, 200, 0.4, { type: 'lowpass', decay: 1 }); }
   win() { [262, 330, 392, 523].forEach((f, i) => this.tone(f, f, 1.6, 0.12, { type: 'triangle', delay: i * 0.25 })); }

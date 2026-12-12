@@ -124,3 +124,16 @@ body:not(.coop) .coopNote { display: none; }
 #revive { top: 62%; font-size: 16px; color: #9fe8b0; }
 #log li.other { color: #9fc4e8; }
 #start.lobbyOn .keys, #start.lobbyOn .lore, #start.lobbyOn .tip, #start.lobbyOn #go { display: none; }
+
+/* weapons, shield, peeking */
+#weapon { position: absolute; left: 50%; transform: translateX(-50%); bottom: 16px; display: flex; gap: 6px; font-size: 12px; letter-spacing: 0.04em; pointer-events: none; }
+#weapon span { padding: 4px 8px; border: 1px solid var(--rule); border-radius: 5px; background: rgba(0,0,0,0.35); color: var(--bone-dim); }
+#weapon span.on { color: var(--ember); border-color: var(--ember); }
+body.touch #weapon { display: none; }
+#tBlock { position: absolute; right: calc(122px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); width: 72px; height: 72px; border-radius: 50%; pointer-events: auto; touch-action: none; background: rgba(60,50,40,0.5); border: 2px solid rgba(200,180,150,0.6); font-size: 12px; letter-spacing: 0.06em; margin: 0; }
+#tBlock.down { background: rgba(200,180,150,0.45); }
+#tSwap { position: absolute; right: calc(30px + env(safe-area-inset-right)); bottom: calc(126px + env(safe-area-inset-bottom)); width: 56px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 20px; padding: 0; margin: 0; }
+.lean { position: absolute; top: calc(56px + env(safe-area-inset-top)); width: 50px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 18px; padding: 0; margin: 0; }
+#tLeanL { left: calc(16px + env(safe-area-inset-left)); }
+#tLeanR { left: calc(74px + env(safe-area-inset-left)); }
+.lean.down, #tSwap.down { border-color: var(--ember); color: var(--ember); }

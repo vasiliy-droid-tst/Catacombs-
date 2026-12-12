@@ -4,9 +4,9 @@ import {
   TransformNode, GlowLayer, Ray, ParticleSystem,
 } from '../vendor/babylon.js';
 import { parseMap, cellCenter, cellOf, flowField, CELL } from './map.js';
-import { moveBody, settle } from './physics.js';
+import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame } from './level.js';
-import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton } from './skeleton.js';
+import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton } from './skeleton.js';
 import { ZONES } from './zones.js';
 import { makeSprite } from './textures.js';
 import { Input, isTouchDevice } from './input.js';
@@ -21,6 +21,12 @@ const $ = id => document.getElementById(id);
 
 const P = { walk: 3.3, run: 5.6, accel: 14, eye: 1.62, radius: 0.32, hp: 100 };
 const BOLT = { dmg: 25, reload: 0.85, range: 45 };
+// sword: one swing every half second; the blow lands 40% of the way through the swing
+const SWORD = { dmg: 34, time: 0.5, hitAt: 0.4, reach: 2.4 };
+// shield: blocks blows from the front; raise it just before a blow lands to knock the attacker off balance
+const SHIELD = { arc: 1.25, chip: 0.2, perfect: 0.3, slow: 0.55 };
+const DMG = { bow: BOLT.dmg, sword: SWORD.dmg };
+const LEAN = { dist: 0.55, roll: 0.14 };
 
 // ------------------------------------------------------------------ engine and scene
 const canvas = $('c');
@@ -98,6 +104,38 @@ const loadedBolt = heldMesh(MeshBuilder.CreateCylinder('lbolt', { height: 0.36, 
 loadedBolt.rotation.x = Math.PI / 2; loadedBolt.position.set(0, 0.04, 0.2);
 const tip = heldMesh(MeshBuilder.CreateCylinder('ltip', { height: 0.05, diameterTop: 0, diameterBottom: 0.025, tessellation: 6 }, scene), iron, loadedBolt); tip.position.y = 0.2;
 
+// sword in the right hand
+const steel = new StandardMaterial('steelMat', scene);
+steel.diffuseColor = new Color3(0.5, 0.52, 0.55); steel.specularColor = new Color3(0.9, 0.85, 0.75);
+const sword = new TransformNode('sword', scene); sword.parent = held; sword.scaling.setAll(0.85);
+heldMesh(MeshBuilder.CreateCylinder('sgrip', { height: 0.15, diameter: 0.032, tessellation: 8 }, scene), wood, sword);
+heldMesh(MeshBuilder.CreateSphere('spommel', { diameter: 0.05, segments: 6 }, scene), iron, sword).position.y = -0.09;
+heldMesh(MeshBuilder.CreateBox('sguard', { width: 0.2, height: 0.03, depth: 0.04 }, scene), iron, sword).position.y = 0.09;
+const blade = heldMesh(MeshBuilder.CreateBox('sblade', { width: 0.05, height: 0.62, depth: 0.012 }, scene), steel, sword); blade.position.y = 0.41;
+heldMesh(MeshBuilder.CreateCylinder('stip', { height: 0.08, diameterTop: 0, diameterBottom: 0.05, tessellation: 4 }, scene), steel, sword).position.y = 0.76;
+heldMesh(MeshBuilder.CreateBox('sfuller', { width: 0.012, height: 0.5, depth: 0.014 }, scene), iron, sword).position.y = 0.38;
+// round wooden shield on the left arm
+const shield = new TransformNode('shield', scene); shield.parent = held;
+const disc = heldMesh(MeshBuilder.CreateCylinder('shdisc', { height: 0.035, diameter: 0.52, tessellation: 20 }, scene), wood, shield); disc.rotation.x = Math.PI / 2;
+const rim = heldMesh(MeshBuilder.CreateTorus('shrim', { diameter: 0.52, thickness: 0.03, tessellation: 24 }, scene), iron, shield); rim.rotation.x = Math.PI / 2;
+heldMesh(MeshBuilder.CreateSphere('shboss', { diameter: 0.12, segments: 8 }, scene), iron, shield).position.z = 0.03;
+for (const a of [0, Math.PI / 2]) { const band = heldMesh(MeshBuilder.CreateBox('shband', { width: 0.5, height: 0.03, depth: 0.04 }, scene), iron, shield); band.rotation.z = a; }
+// keyframes for the swing: [progress, x, y, z, rotX, rotZ]
+const SWING_KEYS = [
+  [0, 0.3, -0.32, 0.55, 0.35, 0.3],
+  [0.22, 0.42, -0.12, 0.5, -0.35, -0.7],    // wind back, up and to the right
+  [0.5, -0.12, -0.42, 0.62, 1.25, 1.75],    // slash down and across
+  [0.7, -0.08, -0.45, 0.58, 1.15, 1.6],
+  [1, 0.3, -0.32, 0.55, 0.35, 0.3],
+];
+function swingPose(s) {
+  let i = 0; while (i < SWING_KEYS.length - 2 && s > SWING_KEYS[i + 1][0]) i++;
+  const a = SWING_KEYS[i], b = SWING_KEYS[i + 1];
+  let k = Math.max(0, Math.min(1, (s - a[0]) / (b[0] - a[0])));
+  k = k * k * (3 - 2 * k);
+  return a.map((v, j) => v + (b[j] - v) * k);
+}
+
 torchLight.excludedMeshes = heldMeshes;
 for (const t of built.torches) t.light.excludedMeshes.push(...heldMeshes);
 const heldLight = new PointLight('heldLight', new Vector3(-0.15, 0.08, 0.45), scene);
@@ -123,6 +161,9 @@ function chips(color, count) {
   return (pos, n = count) => { ps.emitter = pos.clone(); ps.manualEmitCount = n; };
 }
 const boneChips = chips(new Color4(0.9, 0.85, 0.72, 1), 18);
+const bloodChips = chips(new Color4(0.32, 0.03, 0.02, 1), 22);
+const fleshFx = (sk, pt, n) => (sk.kind === 'zombie' ? bloodChips : boneChips)(pt, n);
+const hitSound = (sk, pt, crit) => sk.kind === 'zombie' ? sound.fleshHit(pt, crit) : sound.boneHit(pt, crit);
 const stoneChips = chips(new Color4(0.5, 0.45, 0.4, 1), 10);
 
 // floating dust in the torchlight
@@ -162,23 +203,24 @@ function newGame() {
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
   const s = spawnFor(myId);
-  player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0 };
-  for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0 }); if (rp.avatar) rp.avatar.cur = null; }
+  player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
+    weapon: player?.weapon || 'bow', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0 };
+  for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0, blk: 0 }); if (rp.avatar) rp.avatar.cur = null; }
   skSnaps.clear();
   input.yaw = Math.PI / 2; input.pitch = 0.05;
   debris = new Debris(level);
   skeletons = level.skeletons.map((p, i) => {
     const c = cellCenter(p.c, p.r);
-    return createSkeleton(scene, M, c.x, c.z, level.grid[p.r][p.c] === 's' ? -1.6 : 0, i + 1, glow);
+    return createSkeleton(scene, M, c.x, c.z, 'sz'.includes(level.grid[p.r][p.c]) ? -1.6 : 0, i + 1, glow, p.kind);
   });
   showHitboxes(skeletons, showZones);
   flowCache.clear();
   $('downMsg').hidden = true;
   automap.reset();
-  stats = { t: 0, shots: 0, hits: 0, heads: 0, severed: 0, kills: 0 };
+  stats = { t: 0, shots: 0, swings: 0, hits: 0, heads: 0, severed: 0, kills: 0, blocks: 0 };
   lastTarget = null;
   $('target').hidden = true; $('log').innerHTML = '';
-  updateHUD();
+  updateHUD(); showWeapon();
 }
 
 const allPlayers = () => [player, ...remotes.values()];
@@ -203,14 +245,78 @@ function fire() {
     const { zone, sk } = pick.pickedMesh.metadata;
     if (isGuest()) {
       // the host decides the damage; show the impact straight away so it feels instant
-      boneChips(pt, 18); sound.boneHit(pt, zone === 'head');
-      net.send({ t: 'hit', sk: sk.id, zone, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
-    } else authHit(myId, sk, zone, dir, pt);
+      fleshFx(sk, pt, 18); hitSound(sk, pt, zone === 'head');
+      net.send({ t: 'hit', w: 'bow', sk: sk.id, zone, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
+    } else authHit(myId, sk, zone, dir, pt, BOLT.dmg);
   } else {
     stickBolt(pt, dir, true);
     if (net) net.send({ t: 'bolt', p: [pt.x, pt.y, pt.z], d: [dir.x, dir.y, dir.z] });
   }
 }
+// ------------------------------------------------------------------ sword and shield
+function attack() {
+  if (player.weapon === 'bow') fire(); else swingSword();
+}
+function swingSword() {
+  if (player.dead || player.swing > 0 || player.swap > 0 || player.blocking) return;
+  player.swing = SWORD.time; player.swung = false; stats.swings++;
+  sound.swing();
+  if (net) net.send({ t: 'swing', id: myId });
+}
+// the moment the blade comes across: a fan of short rays finds what it cuts
+function swordBlow() {
+  const origin = camera.globalPosition.clone();
+  const fwd = camera.getDirection(new Vector3(0, 0, 1)).normalize();
+  const pred = m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled();
+  let wallHit = null;
+  // straight ahead first, then a little either side, then low (for crawlers)
+  for (const [dy, dp] of [[0, 0], [-0.28, 0], [0.28, 0], [0, 0.35], [-0.5, 0.1], [0.5, 0.1]]) {
+    const d = camera.getDirection(new Vector3(Math.sin(dy), -Math.sin(dp), Math.cos(dy) * Math.cos(dp))).normalize();
+    const pick = scene.pickWithRay(new Ray(origin, d, SWORD.reach), pred);
+    if (!pick?.hit) continue;
+    const pt = pick.pickedPoint;
+    if (pick.pickedMesh.metadata.pick === 'zone') {
+      const { zone, sk } = pick.pickedMesh.metadata;
+      if (isGuest()) {
+        fleshFx(sk, pt, 18); hitSound(sk, pt, zone === 'head');
+        net.send({ t: 'hit', w: 'sword', sk: sk.id, zone, dir: [fwd.x, fwd.y, fwd.z], pt: [pt.x, pt.y, pt.z] });
+      } else authHit(myId, sk, zone, fwd, pt, SWORD.dmg);
+      player.shake = Math.max(player.shake, 0.08);
+      return;
+    }
+    if (dy === 0 && dp === 0) wallHit = pt;
+  }
+  if (wallHit) { stoneChips(wallHit, 8); sound.clang(wallHit); player.shake = 0.12; }
+}
+function setWeapon(w) {
+  if (player.dead || player.weapon === w) return;
+  player.weapon = w; player.swing = 0; player.swap = 0.3; player.blocking = false;
+  sound.draw();
+  showWeapon();
+}
+function showWeapon() {
+  for (const el of document.querySelectorAll('#weapon span')) el.classList.toggle('on', el.dataset.w === player.weapon);
+  $('tBlock').hidden = player.weapon !== 'sword';
+  $('tFire').textContent = player.weapon === 'sword' ? 'SWING' : 'FIRE';
+}
+// is this player holding the shield up towards the attacker?
+function shieldBlocks(p, sk) {
+  const up = p === player ? player.blocking : !!p.blk;
+  if (!up || p.dead) return null;
+  let d = Math.atan2(sk.x - p.x, sk.z - p.z) - (p === player ? input.yaw : p.yaw);
+  while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+  if (Math.abs(d) > SHIELD.arc) return null;
+  const held = p === player ? player.blockT : stats.t - (p.blkSince ?? -9);
+  return { perfect: held < SHIELD.perfect };
+}
+function blockedMe(perfect, dmg) {
+  player.shieldKick = 1; player.shake = perfect ? 0.1 : 0.18; stats.blocks++;
+  sound.block(perfect);
+  logLine(perfect ? 'Perfect block — it reels back!' : `Blocked${dmg ? ` (−${dmg})` : ''}`);
+  if (dmg) { const v = $('vignette'); v.classList.remove('hurt'); void v.offsetWidth; v.classList.add('hurt'); }
+  updateHUD();
+}
+
 function stickBolt(pt, dir, loud) {
   stoneChips(pt);
   sound.stoneHit(pt);
@@ -230,10 +336,10 @@ function wakeNear(x, z) {
   }
 }
 // host (or solo): apply a hit, show it, and tell the guests
-function authHit(by, sk, zone, dir, pt) {
+function authHit(by, sk, zone, dir, pt, dmg = BOLT.dmg) {
   if (!sk || sk.body.dead) return;
   const w = world();
-  const res = hitSkeleton(sk, zone, BOLT.dmg, dir, w);
+  const res = hitSkeleton(sk, zone, dmg, dir, w);
   if (!res) return;
   showImpact(by, sk, res, dir, pt, w);
   if (net) net.send({ t: 'hitres', by, sk: sk.id, res, part: sk.body.parts[zone], hp: sk.body.hp, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
@@ -241,10 +347,11 @@ function authHit(by, sk, zone, dir, pt) {
 }
 function showImpact(by, sk, res, dir, pt, w) {
   const mine = by === myId;
-  if (!(isGuest() && mine)) { boneChips(pt, res.killed ? 40 : 18); sound.boneHit(pt, res.zone === 'head'); }
-  else if (res.killed) boneChips(pt, 30);
-  if (res.severed) { sound.crack(pt); if (isGuest()) sever(sk, res.zone, dir, w); }
-  if (res.killed) { killSkeleton(sk, res, dir, w); sound.clatter(pt); }
+  const zombie = sk.kind === 'zombie';
+  if (!(isGuest() && mine)) { fleshFx(sk, pt, res.killed ? 40 : 18); hitSound(sk, pt, res.zone === 'head'); }
+  else if (res.killed) fleshFx(sk, pt, 30);
+  if (res.severed) { if (zombie) sound.squelch(pt); else sound.crack(pt); if (isGuest()) sever(sk, res.zone, dir, w); }
+  if (res.killed) { killSkeleton(sk, res, dir, w); if (zombie) { sound.squelch(pt); setTimeout(() => sound.thud(sk), 450); } else sound.clatter(pt); }
   if (mine) {
     stats.hits++;
     if (res.zone === 'head') stats.heads++;
@@ -253,7 +360,7 @@ function showImpact(by, sk, res, dir, pt, w) {
     showHit(sk, res);
   } else {
     if (lastTarget === sk) drawTarget(res.zone);
-    logLine(`${nameOf(by)} · Skeleton ${sk.id} · ${res.label}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`, true);
+    logLine(`${nameOf(by)} · ${sk.label} ${sk.id} · ${res.label}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`, true);
     updateHUD();
   }
 }
@@ -273,7 +380,7 @@ function showHit(sk, res) {
   $('popup').innerHTML = `<span class="${cls}">${res.label} ×${mult} · −${res.dmg}${what ? ' · ' + what : ''}</span>`;
   $('popup').classList.add('on'); popupT = 0.05;
   const hm = $('hitmark'); hm.classList.add('on'); hm.classList.toggle('kill', res.killed); hitT = 0.08;
-  logLine(`Skeleton ${sk.id} · ${res.label} −${res.dmg}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`);
+  logLine(`${sk.label} ${sk.id} · ${res.label} −${res.dmg}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`);
   lastTarget = sk;
   drawTarget(res.zone);
   updateHUD();
@@ -287,15 +394,16 @@ function logLine(text, other = false) {
 function drawTarget(flashZone) {
   const sk = lastTarget; if (!sk) return;
   $('target').hidden = false;
-  $('target').querySelector('.tname').textContent = `Skeleton ${sk.id} — ${sk.body.dead ? 'at rest' : Math.max(0, Math.round(sk.body.hp)) + ' / 100'}`;
+  $('target').querySelector('.tname').textContent = `${sk.label} ${sk.id} — ${sk.body.dead ? 'at rest' : Math.max(0, Math.round(sk.body.hp)) + ' / ' + sk.body.max.body}`;
   const list = [];
   for (const [k, z] of Object.entries(ZONES)) {
     const p = sk.body.parts[k], el = $('z-' + k);
-    const f = Math.max(0, p.hp / z.hp);
+    const max = sk.body.max[k];
+    const f = Math.max(0, p.hp / max);
     el.classList.toggle('gone', p.gone);
     el.style.fill = p.gone ? '' : `hsl(${Math.round(f * 110)}, 55%, ${38 + f * 10}%)`;
     if (k === flashZone) { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 120); }
-    list.push(`<li><b>${z.label}</b> ${p.gone ? '—' : Math.max(0, Math.round(p.hp)) + '/' + z.hp}</li>`);
+    list.push(`<li><b>${z.label}</b> ${p.gone ? '—' : Math.max(0, Math.round(p.hp)) + '/' + max}</li>`);
   }
   $('zlist').innerHTML = list.join('');
 }
@@ -307,10 +415,20 @@ function flushEvents() {
     if (e.type === 'hurtPlayer') {
       const p = e.target || player;
       if (p.dead) continue;
+      const blk = shieldBlocks(p, e.from);
+      if (blk) {
+        // the shield takes it: a little gets through, unless it was timed perfectly (then the attacker reels)
+        const dmg = blk.perfect ? 0 : Math.round(e.dmg * SHIELD.chip);
+        if (blk.perfect) staggerSkeleton(e.from, { x: e.from.x - p.x, z: e.from.z - p.z });
+        p.hp = Math.max(1, p.hp - dmg);
+        if (p === player) blockedMe(blk.perfect, dmg); else sound.block(blk.perfect);
+        out.push({ k: 'block', id: p.id, dmg, sk: e.from.id, perfect: blk.perfect });
+        continue;
+      }
       p.hp -= e.dmg;
       if (p.hp <= 0) { p.hp = 0; p.dead = true; p.revive = 0; }
       if (p === player) hurtMe(e.from, p.dead);
-      else sound.boneHit(e.from, false);
+      else hitSound(e.from, e.from, false);
       out.push({ k: 'hurt', id: p.id, dmg: e.dmg, sk: e.from.id, down: p.dead });
     } else {
       playSkEvent(e.type, e.sk);
@@ -322,13 +440,14 @@ function flushEvents() {
   checkOutcome();
 }
 function playSkEvent(type, sk) {
-  if (type === 'wake') sound.rattle(sk);
-  else if (type === 'windup') sound.windup(sk);
+  const z = sk.kind === 'zombie';
+  if (type === 'wake') z ? sound.groan(sk) : sound.rattle(sk);
+  else if (type === 'windup') z ? sound.growl(sk) : sound.windup(sk);
   else if (type === 'whiff') sound.whoosh(sk);
 }
 function hurtMe(from, down) {
   player.shake = 0.35;
-  sound.hurt(); if (from) sound.boneHit(from, false);
+  sound.hurt(); if (from) hitSound(from, from, false);
   const v = $('vignette'); v.classList.remove('hurt'); void v.offsetWidth; v.classList.add('hurt');
   if (down) goDown();
   updateHUD();
@@ -399,9 +518,10 @@ function endButtons() {
   for (const el of document.querySelectorAll('.waitHost')) el.hidden = !isGuest();
 }
 function summary() {
-  const acc = stats.shots ? Math.round(stats.hits / stats.shots * 100) : 0;
+  const tries = stats.shots + stats.swings;
+  const acc = tries ? Math.round(stats.hits / tries * 100) : 0;
   const m = Math.floor(stats.t / 60), s = Math.floor(stats.t % 60).toString().padStart(2, '0');
-  return `Time ${m}:${s}<br>Laid to rest ${stats.kills} of ${skeletons.length}<br>Bolts ${stats.shots} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed}`;
+  return `Time ${m}:${s}<br>Laid to rest ${stats.kills} of ${skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
 }
 
 input.onLockChange = locked => { if (!locked && state === 'playing' && !TOUCH) pause(); };
@@ -409,7 +529,13 @@ input.onKey = code => {
   if (code === 'KeyH') { showZones = !showZones; showHitboxes(skeletons, showZones); $('zonesBox').checked = showZones; }
   if (code === 'Escape' && state === 'paused') resume();
   if ((code === 'Tab' || code === 'KeyM') && state === 'playing') toggleMap();
+  if (state === 'playing') {
+    if (code === 'Digit1') setWeapon('bow');
+    else if (code === 'Digit2') setWeapon('sword');
+    else if (code === 'Swap') setWeapon(player.weapon === 'bow' ? 'sword' : 'bow');
+  }
 };
+input.onWheel = () => { if (state === 'playing') setWeapon(player.weapon === 'bow' ? 'sword' : 'bow'); };
 $('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; newGame(); begin(); };
 $('resume').onclick = resume;
 $('restart1').onclick = () => { if (isGuest()) return; startRound(); };
@@ -431,7 +557,7 @@ $('sens').value = (input.sens / 0.0022).toFixed(2);
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {
-  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire') });
+  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR') });
   const checkRot = () => { $('rotate').hidden = !(innerHeight > innerWidth && state !== 'menu'); };
   addEventListener('resize', checkRot); setInterval(checkRot, 800);
 }
@@ -446,14 +572,20 @@ let acc = 0, time = 0;
 function tick(dt) {
   stats.t += dt;
   const cmd = input.command();
-  if (state !== 'playing') { cmd.forward = cmd.strafe = 0; cmd.firePressed = cmd.fire = false; }
+  if (state !== 'playing') { cmd.forward = cmd.strafe = 0; cmd.firePressed = cmd.fire = cmd.block = false; cmd.lean = 0; }
+  // shield up (sword only, not mid-swing)
+  const wantBlock = cmd.block && player.weapon === 'sword' && !player.dead && player.swing <= 0 && player.swap <= 0;
+  if (wantBlock && !player.blocking) player.blockT = 0;
+  player.blocking = wantBlock;
+  if (player.blocking) player.blockT += dt;
+  player.yaw = input.yaw;
   // movement
   if (!player.dead) {
     const yaw = cmd.yaw;
     const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
     let mx = fx * cmd.forward + rx * cmd.strafe, mz = fz * cmd.forward + rz * cmd.strafe;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
-    const speed = cmd.sprint && cmd.forward > 0 ? P.run : P.walk;
+    const speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 ? P.run : P.walk;
     const k = Math.min(1, P.accel * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
     moveBody(level, player, player.vx * dt, player.vz * dt, [...skeletons, ...remotes.values()]);
@@ -465,8 +597,22 @@ function tick(dt) {
       player.stepT += dt * sp;
       if (player.stepT > 1.55) { player.stepT = 0; sound.step(sp > 4.5, false); }
     }
-    if (cmd.firePressed || (cmd.fire && player.reload <= 0 && TOUCH && false)) fire();
+    if (cmd.firePressed) attack();
+    // leaning: slide the eye sideways, but never into a wall
+    player.lean += (cmd.lean - player.lean) * Math.min(1, dt * 10);
+    let off = player.lean * LEAN.dist;
+    const lx = Math.cos(input.yaw), lz = -Math.sin(input.yaw);
+    for (let i = 0; i < 6 && Math.abs(off) > 0.01 && blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h); i++) off *= 0.6;
+    if (Math.abs(off) <= 0.01 || blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h)) off = 0;
+    player.leanOff += (off - player.leanOff) * Math.min(1, dt * 14);
+  } else { player.lean = 0; player.leanOff = 0; }
+  // sword swing: the blow lands part-way through
+  if (player.swing > 0) {
+    player.swing = Math.max(0, player.swing - dt);
+    if (!player.swung && 1 - player.swing / SWORD.time >= SWORD.hitAt) { player.swung = true; if (!player.dead) swordBlow(); }
   }
+  player.swap = Math.max(0, player.swap - dt);
+  player.shieldKick = Math.max(0, player.shieldKick - dt * 4);
   player.reload = Math.max(0, player.reload - dt);
   player.recoil = Math.max(0, player.recoil - dt * 5);
   player.shake = Math.max(0, player.shake - dt);
@@ -506,10 +652,11 @@ function revivedMe() { player.dead = false; $('downMsg').hidden = true; sound.ra
 let netT = 0;
 function netTick() {
   if (!net || ++netT % 3) return;
-  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +input.yaw.toFixed(3), +input.pitch.toFixed(3)];
+  const w = player.weapon === 'sword' ? 1 : 0, blk = player.blocking ? 1 : 0;
+  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +input.yaw.toFixed(3), +input.pitch.toFixed(3), w, blk];
   if (isHost()) {
-    const pl = allPlayers().map(p => p === player ? [...me, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2)]
-      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2)]);
+    const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk]
+      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), p.w || 0, p.blk || 0]);
     net.send({ t: 's', sk: skeletons.map(snapSkeleton), pl });
   } else net.send({ t: 'p', p: me });
 }
@@ -519,12 +666,27 @@ function render(dt, cmd) {
   const bob = Math.sin(player.bob) * 0.035, sway = Math.cos(player.bob * 0.5) * 0.02;
   const shake = player.shake > 0 ? (Math.random() - 0.5) * player.shake * 0.12 : 0;
   const eyeH = player.dead ? player.h + 0.35 : player.h + P.eye + bob;
-  camera.position.set(player.x, eyeH, player.z);
-  camera.rotation.set(input.pitch + shake, input.yaw + shake * 0.5, player.dead ? 0.6 : sway * 0.3);
+  const lo = player.leanOff || 0;
+  camera.position.set(player.x + Math.cos(input.yaw) * lo, eyeH - Math.abs(lo) * 0.1, player.z - Math.sin(input.yaw) * lo);
+  camera.rotation.set(input.pitch + shake, input.yaw + shake * 0.5, player.dead ? 0.6 : sway * 0.3 - (player.lean || 0) * LEAN.roll);
   // held items: sway with steps, kick back when firing, hide the bolt while reloading
-  held.position.set(sway * 0.6, bob * 0.5 - player.recoil * 0.02, -player.recoil * 0.08);
+  const swapDip = player.swap > 0 ? Math.sin(player.swap / 0.3 * Math.PI) * 0.25 : 0;
+  held.position.set(sway * 0.6, bob * 0.5 - player.recoil * 0.02 - swapDip, -player.recoil * 0.08);
   bow.rotation.x = -player.recoil * 0.25;
   held.setEnabled(!player.dead);
+  const swordOut = player.weapon === 'sword';
+  bow.setEnabled(!swordOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(!swordOut);
+  if (swordOut === handFlame.ps.isStarted()) { if (swordOut) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
+  if (swordOut) {
+    const s = player.swing > 0 ? 1 - player.swing / SWORD.time : 0;
+    const [, x, y, z, rx, rz] = swingPose(s);
+    const low = player.blocking ? 0.12 : 0;
+    sword.position.set(x + low * 0.5, y - low, z); sword.rotation.set(rx + low, 0, rz + low);
+    const b = player.blockK = (player.blockK || 0) + ((player.blocking ? 1 : 0) - (player.blockK || 0)) * Math.min(1, dt * 16);
+    const kick = player.shieldKick * 0.06;
+    shield.position.set(-0.42 + 0.27 * b, -0.42 + 0.16 * b - kick * 0.5, 0.62 - 0.1 * b - kick);
+    shield.rotation.set(0.15 - 0.1 * b, -0.75 + 0.7 * b, 0.1);
+  }
   loadedBolt.isVisible = player.reload <= 0.15;
   string.position.z = player.reload > 0.15 ? 0.15 : -0.05;
   // flicker
@@ -551,7 +713,7 @@ function render(dt, cmd) {
   sound.setListener(player.x, player.z, input.yaw);
   sound.update(dt);
   // HUD timers
-  $('reload').classList.toggle('on', player.reload > 0);
+  $('reload').classList.toggle('on', player.reload > 0 && player.weapon === 'bow');
   $('reload').firstElementChild.style.width = (1 - player.reload / BOLT.reload) * 100 + '%';
   if (popupT > 0 && (popupT -= dt) <= 0) $('popup').classList.remove('on');
   if (hitT > 0 && (hitT -= dt) <= 0) $('hitmark').classList.remove('on');
@@ -585,6 +747,7 @@ function makeRemote(id, name) {
   const rp = { id, name, color: COLORS[id % COLORS.length], x: sp.x, z: sp.z, h: 0, yaw: 0, pitch: 0, hp: P.hp, dead: false, revive: 0, r: P.radius, solid: true };
   rp.avatar = createAvatar(scene, M, id, name, $('hud'));
   rp.avatar.light.excludedMeshes = heldMeshes;
+  rp.avatar.makeSword(steel);
   remotes.set(id, rp);
   return rp;
 }
@@ -645,11 +808,16 @@ async function hostGame() {
 
 function onHostMessage(m, from) {
   const rp = remotes.get(from);
-  if (m.t === 'p' && rp) { [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch] = m.p; }
+  if (m.t === 'p' && rp) {
+    const wasUp = rp.blk;
+    [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0] = m.p;
+    if (rp.blk && !wasUp) rp.blkSince = stats.t;
+  }
+  else if (m.t === 'swing') { if (rp) { rp.swingT = time; sound.swing(); } net.send(m, from); }
   else if (m.t === 'fire') { wakeNear(m.x, m.z); sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
   else if (m.t === 'hit') {
     const sk = skeletons.find(k => k.id === m.sk);
-    authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt));
+    authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt), DMG[m.w] || BOLT.dmg);
   } else if (m.t === 'bolt') { stickBolt(new Vector3(...m.p), new Vector3(...m.d)); net.send(m, from); }
 }
 
@@ -707,7 +875,7 @@ function onGuestMessage(m) {
       const sk = skeletons.find(x => x.id === k[0]);
       if (sk && k[7] && !sk.body.dead) { sk.body.dead = true; killSkeleton(sk, { cause: 'body' }, new Vector3(0, 0, 0), world()); updateHUD(); }
     }
-    for (const [id, x, z, h, yaw, pitch, hp, dead, rev] of m.pl) {
+    for (const [id, x, z, h, yaw, pitch, hp, dead, rev, w = 0, blk = 0] of m.pl) {
       if (id === myId) {
         player.hp = hp; player.revive = rev;
         if (dead && !player.dead) { player.dead = true; goDown(); }
@@ -716,7 +884,7 @@ function onGuestMessage(m) {
         continue;
       }
       const rp = remotes.get(id); if (!rp) continue;
-      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev });
+      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w, blk });
     }
   }
   else if (m.t === 'ev') {
@@ -724,7 +892,10 @@ function onGuestMessage(m) {
       const sk = skeletons.find(x => x.id === e.sk);
       if (e.k === 'hurt') {
         if (e.id === myId) { player.hp = Math.max(0, player.hp - e.dmg); if (e.down) player.dead = true; hurtMe(sk, e.down); }
-        else if (sk) sound.boneHit(sk, false);
+        else if (sk) hitSound(sk, sk, false);
+      } else if (e.k === 'block') {
+        if (e.id === myId) { player.hp = Math.max(1, player.hp - e.dmg); blockedMe(e.perfect, e.dmg); }
+        else sound.block(e.perfect);
       } else if (e.k === 'revived') { if (e.id === myId) revivedMe(); else logLine(`${nameOf(e.id)} is back on their feet`, true); }
       else if (sk) playSkEvent(e.k, sk);
     }
@@ -737,6 +908,7 @@ function onGuestMessage(m) {
     showImpact(m.by, sk, m.res, new Vector3(...m.dir), new Vector3(...m.pt), world());
   }
   else if (m.t === 'fire' && m.id !== myId) sound.twang({ x: m.x, z: m.z });
+  else if (m.t === 'swing' && m.id !== myId) { const rp = remotes.get(m.id); if (rp) { rp.swingT = time; sound.swing(); } }
   else if (m.t === 'bolt') stickBolt(new Vector3(...m.p), new Vector3(...m.d));
   else if (m.t === 'over') { stats.over = true; if (m.win) win(); else die(); }
 }
@@ -760,6 +932,7 @@ window.__cata = {
   put(x, z, h = null) { player.x = x; player.z = z; if (h !== null) player.h = h; },
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
+  setWeapon, attack, camera, get stats() { return stats; },
 };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

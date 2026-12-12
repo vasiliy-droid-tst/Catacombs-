@@ -5,6 +5,7 @@ import { parseMap, flowField, isWalkable, heightAt, LOW, CELL, cellCenter } from
 import { moveBody, settle } from '../js/physics.js';
 
 let n = 0;
+const SWORD = 34;
 const test = (name, fn) => { fn(); n++; console.log('ok  ' + name); };
 const BOLT = 25;
 
@@ -99,6 +100,31 @@ test('a body walks down the ramp and cannot climb the crypt ledge', () => {
   const c = { x: cellCenter(5, 15).x, z: cellCenter(5, 15).z, h: LOW, r: 0.35 };
   for (let i = 0; i < 200; i++) moveBody(level, c, 0, -0.05);
   assert.ok(c.z > 15 * CELL - 0.01, 'blocked by the ledge');
+});
+
+test('a zombie survives a crossbow headshot but not a sword blow to the head', () => {
+  const b = newBody('zombie');
+  const r = applyHit(b, 'head', BOLT);
+  assert.equal(r.killed, false);
+  const z = newBody('zombie');
+  const s = applyHit(z, 'head', SWORD);
+  assert.equal(s.killed, true);
+  assert.equal(s.cause, 'head');
+});
+
+test('a zombie hits harder than a skeleton and keeps its own max health', () => {
+  const z = newBody('zombie'), k = newBody();
+  assert.ok(abilities(z).damage > abilities(k).damage);
+  assert.equal(z.max.body, 180); assert.equal(k.max.body, 100);
+  assert.equal(z.max.head, 70);
+});
+
+test('every zombie and skeleton spawn on the map is reachable from the start', () => {
+  const level = parseMap();
+  const kinds = level.skeletons.map(s => s.kind);
+  assert.ok(kinds.filter(k => k === 'zombie').length >= 4);
+  const flow = flowField(level, level.start.c, level.start.r);
+  for (const s of level.skeletons) assert.ok(flow[s.r][s.c] < Infinity, `spawn ${s.c},${s.r} unreachable`);
 });
 
 console.log(`\n${n} tests passed`);

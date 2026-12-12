@@ -1,7 +1,7 @@
 # Catacombs
 
-A first-person crawl through torch-lit catacombs. Put the restless dead back to rest with a crossbow,
-where **where you hit matters**: every skeleton tracks damage per body part.
+A first-person crawl through torch-lit catacombs. Put the restless dead back to rest with a crossbow or a sword and shield,
+where **where you hit matters**: every skeleton and zombie tracks damage per body part.
 
 Runs in the browser on PC and phone, with no install needed. Built with [Babylon.js](https://www.babylonjs.com/) (Apache 2.0).
 All textures and sounds are generated in code, so the game ships no image or audio files.
@@ -15,8 +15,29 @@ All textures and sounds are generated in code, so the game ships no image or aud
 | Arm (each) | ×0.6 | Arm falls off: slower attacks; with no arms it can only bite |
 | Leg (each) | ×0.6 | Leg falls off: it crawls after you |
 
-Each hit comes off that part's own health and the skeleton's total health (100), so enough limb hits also finish it.
-The panel in the top-left shows the last skeleton you hit, part by part. Press **H** to see the invisible hitboxes.
+Each hit comes off that part's own health and the body's total health, so enough limb hits also finish it.
+The panel in the top-left shows the last one you hit, part by part. Press **H** to see the invisible hitboxes.
+
+## The dead
+
+| | Skeleton | Zombie |
+| --- | --- | --- |
+| Health (body · head · torso · arm · leg) | 100 · 50 · 100 · 25 · 25 | 180 · 70 · 150 · 40 · 45 |
+| Hits for | 15 (bite 6) | 20 (bite 9) |
+| Speed | quick | slow, lurching |
+| Head | one bolt or one sword blow | survives a bolt; one sword blow finishes it |
+
+Zombies groan when they wake, growl before they grab, and topple over in one piece.
+
+## Weapons
+
+- **Crossbow** (1): 25 damage, long range, one bolt every 0.85 s. The twang wakes the dead nearby.
+- **Sword and shield** (2): 34 damage per blow, about 2.4 m reach, one swing every 0.5 s. The blade hits whatever
+  zone you aim at, so a blow to the head counts ×2.5 like a headshot.
+- **Shield**: hold right click (phone: BLOCK). It stops blows from the front: only a fifth of the damage gets through,
+  and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
+  no damage, and the attacker reels back, open to a counter-blow.
+- **Peek**: hold Q or E to lean round a corner (phone: ◁ ▷). You can shoot while leaning; you never lean into a wall.
 
 ## Controls
 
@@ -25,7 +46,10 @@ The panel in the top-left shows the last skeleton you hit, part by part. Press *
 | Move | W A S D | Left thumb (push far to run) |
 | Run | Shift | |
 | Look | Mouse | Drag on the right |
-| Shoot | Left click | FIRE (drag it to aim) |
+| Shoot / swing | Left click | FIRE / SWING (drag it to aim) |
+| Crossbow / sword & shield | 1, 2 or mouse wheel | ⇄ button |
+| Raise shield | Hold right click | Hold BLOCK |
+| Peek round a corner | Hold Q / E | Hold ◁ / ▷ |
 | Map on / off | Tab or M | MAP button |
 | Show hit zones | H | Pause menu |
 | Pause | Esc | ❚❚ button |
@@ -39,7 +63,7 @@ The panel in the top-left shows the last skeleton you hit, part by part. Press *
 
 Works over the internet or on the same Wi-Fi. Phones and PCs can play together.
 
-- Skeletons are shared; each player has their own health. No friendly fire.
+- The dead are shared; each player has their own health. No friendly fire.
 - If you go down, a partner standing next to you for 2.5 seconds revives you at half health.
   You lose only when everyone is down.
 - Partners appear as hooded figures carrying a torch (it really lights the tunnels), with a name tag and an arrow on the map.
@@ -76,7 +100,7 @@ js/main.js       scene, player, crossbow, HUD, game loop
 js/map.js        the level grid (one character per 3 m cell), heights, pathfinding, line of sight
 js/physics.js    grid collision for the player and skeletons (no Babylon: can run on a co-op host)
 js/zones.js      hit-zone damage rules (no Babylon)
-js/skeleton.js   skeleton model, hitboxes, AI, animation, falling bones
+js/skeleton.js   skeleton and zombie models, hitboxes, AI, animation, falling bones
 js/level.js      builds walls, niches, ribs, decor and torches from the grid
 js/textures.js   procedural stone, bone, flame and cobweb textures
 js/audio.js      synthesised sound with a stone-hall reverb

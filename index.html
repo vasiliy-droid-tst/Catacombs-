@@ -39,7 +39,7 @@
   <div id="downMsg" hidden>You are down. Your partner can revive you by standing next to you.</div>
   <div id="revive" hidden></div>
   <div id="hp"><label>Vitality</label><div class="bar"><span></span></div></div>
-  <div id="count"><span id="left">6</span> restless dead</div>
+  <div id="count"><span id="left">10</span> restless dead</div>
   <button id="tPause" class="tbtn" aria-label="Pause">❚❚</button>
   <button id="tMap" class="tbtn" aria-label="Toggle map">MAP</button>
 
@@ -47,19 +47,27 @@
     <div id="stickZone"></div>
     <div id="lookZone"></div>
     <div id="stickBase"><div id="stickKnob"></div></div>
-    <button id="tFire" aria-label="Fire crossbow">FIRE</button>
+    <button id="tFire" aria-label="Attack">FIRE</button>
+    <button id="tBlock" aria-label="Raise shield (hold)" hidden>BLOCK</button>
+    <button id="tSwap" aria-label="Switch weapon">⇄</button>
+    <button id="tLeanL" class="lean" aria-label="Peek left (hold)">◁</button>
+    <button id="tLeanR" class="lean" aria-label="Peek right (hold)">▷</button>
   </div>
+  <div id="weapon"><span data-w="bow">1 · Crossbow</span><span data-w="sword">2 · Sword &amp; shield</span></div>
 </div>
 
 <div id="start" class="screen">
   <div class="panel">
     <h1>Catacombs</h1>
-    <p class="lore">Below the chapel the dead do not lie still. Take the torch, take the crossbow, and put them back to rest.</p>
+    <p class="lore">Below the chapel the dead do not lie still. Take the torch, the crossbow and the sword, and put them back to rest: bare skeletons and the slow, hard-to-kill zombies.</p>
     <table class="keys desk">
       <tr><td>Move</td><td><kbd>W A S D</kbd></td></tr>
       <tr><td>Run</td><td><kbd>Shift</kbd></td></tr>
       <tr><td>Look</td><td>Mouse</td></tr>
-      <tr><td>Shoot</td><td>Left click</td></tr>
+      <tr><td>Shoot / swing</td><td>Left click</td></tr>
+      <tr><td>Crossbow / sword &amp; shield</td><td><kbd>1</kbd> <kbd>2</kbd> or mouse wheel</td></tr>
+      <tr><td>Raise shield</td><td>Hold right click</td></tr>
+      <tr><td>Peek round a corner</td><td>Hold <kbd>Q</kbd> / <kbd>E</kbd></td></tr>
       <tr><td>Map on / off</td><td><kbd>Tab</kbd> or <kbd>M</kbd></td></tr>
       <tr><td>Show hit zones</td><td><kbd>H</kbd></td></tr>
       <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
@@ -67,7 +75,10 @@
     <table class="keys mob">
       <tr><td>Move</td><td>Left thumb (push far to run)</td></tr>
       <tr><td>Look</td><td>Drag on the right</td></tr>
-      <tr><td>Shoot</td><td>FIRE (drag it to aim)</td></tr>
+      <tr><td>Shoot / swing</td><td>FIRE (drag it to aim)</td></tr>
+      <tr><td>Switch weapon</td><td>⇄ button</td></tr>
+      <tr><td>Raise shield</td><td>Hold BLOCK</td></tr>
+      <tr><td>Peek</td><td>Hold ◁ / ▷</td></tr>
       <tr><td>Map</td><td>MAP button</td></tr>
     </table>
     <p class="tip">Aim matters: the head kills in one bolt, legs make them crawl, arms make them drop their attacks.</p>

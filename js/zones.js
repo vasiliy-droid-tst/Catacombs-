@@ -16,10 +16,18 @@ export const ZONES = {
 };
 export const BODY_HP = 100;
 
-export function newBody() {
+// each kind of undead: zone health, body health and how hard it hits.
+// Zombies are tougher: one bolt to the head is not enough, a sword blow is.
+export const KINDS = {
+  skeleton: { label: 'Skeleton', body: 100, hp: { head: 50, torso: 100, armL: 25, armR: 25, legL: 25, legR: 25 }, damage: 15, bite: 6 },
+  zombie:   { label: 'Zombie',   body: 180, hp: { head: 70, torso: 150, armL: 40, armR: 40, legL: 45, legR: 45 }, damage: 20, bite: 9 },
+};
+
+export function newBody(kind = 'skeleton') {
+  const K = KINDS[kind] || KINDS.skeleton;
   const parts = {};
-  for (const [k, z] of Object.entries(ZONES)) parts[k] = { hp: z.hp, gone: false };
-  return { hp: BODY_HP, parts, dead: false, log: [] };
+  for (const k of Object.keys(ZONES)) parts[k] = { hp: K.hp[k], gone: false };
+  return { kind, hp: K.body, max: { ...K.hp, body: K.body }, parts, dead: false, log: [] };
 }
 
 // returns { zone, dmg, severed, killed, cause }
@@ -47,13 +55,13 @@ export const legsLeft = b => (b.parts.legL.gone ? 0 : 1) + (b.parts.legR.gone ? 
 
 // how the injuries change the way it moves and fights
 export function abilities(b) {
-  const arms = armsLeft(b), legs = legsLeft(b);
+  const arms = armsLeft(b), legs = legsLeft(b), K = KINDS[b.kind] || KINDS.skeleton;
   const crawling = legs < 2;
   return {
     crawling,
     speed: legs === 2 ? 1 : legs === 1 ? 0.4 : (arms > 0 ? 0.28 : 0.12),
     attackTime: arms === 2 ? 1 : arms === 1 ? 1.5 : 1.2,   // wind-up multiplier
-    damage: arms > 0 ? 15 : 6,                              // no arms: it bites
+    damage: arms > 0 ? K.damage : K.bite,                   // no arms: it bites
     reach: crawling ? 1.2 : 1.6,
     bites: arms === 0,
   };

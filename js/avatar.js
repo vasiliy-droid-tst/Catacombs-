@@ -1,4 +1,4 @@
-// Your partner as others see them: a hooded figure with a lit torch and a crossbow, and a name tag.
+// Your partner as others see them: a hooded figure with a lit torch and a crossbow (or sword and shield), and a name tag.
 import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, PointLight } from '../vendor/babylon.js';
 import { makeFlame } from './level.js';
 
@@ -45,8 +45,19 @@ export function createAvatar(scene, M, id, name, hud) {
   tag.className = 'nametag'; tag.textContent = name; tag.style.color = COLORS[id % COLORS.length];
   hud.appendChild(tag);
 
+  let sword = null, shield = null, torchOn = true;
   const a = {
     id, name, root, tag, light, flame, cur: null, phase: 0,
+    makeSword(steel) {
+      sword = new TransformNode('asword', scene); sword.parent = armR; sword.position.set(0, -0.48, 0.05);
+      mk(MeshBuilder.CreateBox('ablade', { width: 0.05, height: 0.7, depth: 0.012 }, scene), steel, sword).position.y = 0.42;
+      mk(MeshBuilder.CreateBox('aguard', { width: 0.2, height: 0.03, depth: 0.04 }, scene), M.iron, sword).position.y = 0.06;
+      mk(MeshBuilder.CreateCylinder('agrip', { height: 0.14, diameter: 0.035, tessellation: 6 }, scene), M.wood, sword);
+      shield = new TransformNode('ashield', scene); shield.parent = body; shield.position.set(-0.3, 1.05, 0.28);
+      const d = mk(MeshBuilder.CreateCylinder('ashd', { height: 0.04, diameter: 0.55, tessellation: 16 }, scene), M.wood, shield); d.rotation.x = Math.PI / 2;
+      mk(MeshBuilder.CreateSphere('ashb', { diameter: 0.12, segments: 6 }, scene), M.iron, shield).position.z = 0.03;
+      sword.setEnabled(false); shield.setEnabled(false);
+    },
     setName(n) { a.name = n; tag.textContent = n; },
     // smooth towards the latest network position and pose the body
     update(target, dt, time) {
@@ -59,11 +70,26 @@ export function createAvatar(scene, M, id, name, hud) {
       root.position.set(a.cur.x, a.cur.h, a.cur.z);
       root.rotation.y = a.cur.yaw;
       a.phase += Math.min(moved, 0.3) * 9;
-      const down = target.down;
+      const down = target.down ?? target.dead;
+      const sw = target.w === 1 && !!sword;
       body.rotation.x = down ? -Math.PI / 2 + 0.15 : Math.sin(a.phase) * 0.03;
       body.position.y = down ? 0.25 : Math.abs(Math.sin(a.phase)) * 0.04;
       head.rotation.x = down ? 0 : Math.max(-0.6, Math.min(0.6, a.cur.pitch));
       armR.rotation.x = down ? 0 : -1.35 - a.cur.pitch * 0.8;
+      if (sword) {
+        sword.setEnabled(sw); shield.setEnabled(sw); bow.setEnabled(!sw); torch.setEnabled(!sw); armL.setEnabled(!sw);
+        if (sw === !torchOn) { torchOn = !sw; if (sw) { flame.ps.stop(); flame.sp.stop(); } else { flame.ps.start(); flame.sp.start(); } }
+        if (sw && !down) {
+          // sword held up; a quick chop when they swing; shield comes up to the face when blocking
+          const st = target.swingT != null ? (time - target.swingT) / 0.5 : 1;
+          const chop = st >= 0 && st < 1 ? Math.sin(st * Math.PI) : 0;
+          armR.rotation.x = -1.0 - chop * 1.6 + (st > 0.4 && st < 1 ? 1.8 * Math.sin((st - 0.4) / 0.6 * Math.PI) : 0);
+          sword.rotation.x = 0.3;
+          const up = target.blk ? 1 : 0;
+          shield.position.set(-0.3 + 0.18 * up, 1.0 + 0.3 * up, 0.28 + 0.12 * up);
+          shield.rotation.y = -0.5 + 0.5 * up;
+        }
+      }
       cloak.scaling.x = 1 + Math.sin(a.phase * 2) * 0.02;
       flameAt.computeWorldMatrix(true);
       light.position.copyFrom(flameAt.getAbsolutePosition());
