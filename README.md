@@ -55,6 +55,9 @@ and a club blow pushes almost half its damage through a raised shield, so time y
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
   no damage, and the attacker reels back, open to a counter-blow. You can strike while holding it up: the shield
   swings aside for the blow (you are open for that moment) and comes back up after.
+- **Slash or stab**: with the shield up, turn the mouse wheel (or press B; phone: SLASH) to pick the sword stroke.
+  A **slash** is a wide cut that catches what is a little to either side. A **stab** is a straight thrust: quicker,
+  further and harder (46 against 34), but it only hits what is right in front of the point.
 - **Peek**: hold Q or E to lean about a metre round a corner (phone: ◁ ▷), standing or crouched. You can shoot while
   leaning; you never lean into a wall. Partners see your character lean.
 - **Aim down the sights**: hold right click with the crossbow or shotgun (phone: hold AIM). The view zooms in,
@@ -101,6 +104,7 @@ switches either way by hand.
 | Reload the shotgun | R (or fire when empty) | RELOAD |
 | Torch away / light it | T | TORCH (tap) |
 | Fire bolts / plain bolts | Mouse wheel while aiming the crossbow, or B | BOLT |
+| Sword: slash / stab | Mouse wheel while holding the shield up, or B | SLASH |
 | First / third person | V | 3RD / 1ST |
 | Map on / off | Tab or M | MAP button |
 | Show hit zones | H | Pause menu |

@@ -26,6 +26,9 @@ const JUMP = { v: 6.2, reach: 0.95, climb: 0.5, probe: 0.4 };
 const BOLT = { dmg: 25, reload: 2.5, range: 45 };
 // sword: one swing every half second; the blow lands 40% of the way through the swing
 const SWORD = { dmg: 34, time: 0.5, hitAt: 0.4, reach: 2.4 };
+// a stab: a straight thrust, quicker, further and harder, but only what's right in front of the point
+const STAB = { dmg: 46, time: 0.42, hitAt: 0.5, reach: 2.9 };
+const swingOf = kind => kind === 'stab' ? STAB : SWORD;
 // shield: blocks blows from the front; raise it just before a blow lands to knock the attacker off balance
 const SHIELD = { arc: 1.25, chip: 0.2, perfect: 0.3, slow: 0.55 };
 // shotgun: a spread of pellets, each hitting its own zone; full damage up close, fading with distance
@@ -33,7 +36,7 @@ const SHIELD = { arc: 1.25, chip: 0.2, perfect: 0.3, slow: 0.55 };
 const GUN = { pellets: 8, dmg: 11, spread: 0.065, range: 24, full: 6, fade: 14, shells: 2, between: 0.3, reload: 1.5 };
 // the reload, in seconds from its start: break open, throw out the empties, bring two shells in, push them home, snap shut
 const GR = { open: 0.25, eject: 0.3, reach: [0.45, 0.75], seat: [0.75, 1.02], away: [1.02, 1.2], close: [1.2, 1.32] };
-const DMG = { bow: BOLT.dmg, sword: SWORD.dmg, gun: GUN.dmg };
+const DMG = { bow: BOLT.dmg, sword: SWORD.dmg, stab: STAB.dmg, gun: GUN.dmg };
 const WEAPONS = ['bow', 'sword', 'gun'];
 const RELOAD = { bow: BOLT.reload };
 const LEAN = { dist: 1.0, roll: 0.2 };
@@ -188,9 +191,17 @@ const SWING_KEYS = [
   [0.7, 0.05, -0.38, 0.5, 0.95, 1.2],
   [1, 0.3, -0.32, 0.55, 0.35, 0.3],
 ];
-function swingPose(s) {
-  let i = 0; while (i < SWING_KEYS.length - 2 && s > SWING_KEYS[i + 1][0]) i++;
-  const a = SWING_KEYS[i], b = SWING_KEYS[i + 1];
+// the stab: drawn back with the point forward, then driven straight out and recovered
+const STAB_KEYS = [
+  [0, 0.3, -0.32, 0.55, 0.35, 0.3],
+  [0.32, 0.26, -0.34, 0.3, 1.3, 0.08],      // pulled back, point to the front
+  [0.52, 0.16, -0.3, 0.95, 1.3, -0.12],     // thrust (tipped up a little, so the blade shows past the hilt)
+  [0.68, 0.16, -0.3, 0.9, 1.3, -0.12],
+  [1, 0.3, -0.32, 0.55, 0.35, 0.3],
+];
+function swingPose(s, keys = SWING_KEYS) {
+  let i = 0; while (i < keys.length - 2 && s > keys[i + 1][0]) i++;
+  const a = keys[i], b = keys[i + 1];
   let k = Math.max(0, Math.min(1, (s - a[0]) / (b[0] - a[0])));
   k = k * k * (3 - 2 * k);
   return a.map((v, j) => v + (b[j] - v) * k);
@@ -647,7 +658,7 @@ function newGame() {
   for (const it of fireBolts) putOut(it);
   const s = spawnFor(myId);
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
-    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0 };
+    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0 };
   for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 }); if (rp.avatar) rp.avatar.cur = null; }
   skSnaps.clear();
   makeSelf();
@@ -816,9 +827,10 @@ function swingSword() {
   // a blow from behind the shield: it swings aside for the stroke (no blocking meanwhile) and comes back up after,
   // too late for a perfect block
   if (player.blocking) { player.blocking = false; player.noPerfect = true; }
-  player.swing = SWORD.time; player.swung = false; stats.swings++; player.swingT = time;
+  player.swingKind = player.swordMode;
+  player.swing = swingOf(player.swingKind).time; player.swung = false; stats.swings++; player.swingT = time;
   sound.swing();
-  if (net) net.send({ t: 'swing', id: myId });
+  if (net) net.send({ t: 'swing', id: myId, k: player.swingKind === 'stab' ? 1 : 0 });
 }
 // the moment the blade comes across: a fan of short rays finds what it cuts
 function swordBlow() {
@@ -828,18 +840,20 @@ function swordBlow() {
   const fwd = look(0, 0, 1);
   const pred = m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled();
   let wallHit = null;
-  // straight ahead first, then a little either side, then low (for crawlers)
-  for (const [dy, dp] of [[0, 0], [-0.28, 0], [0.28, 0], [0, 0.35], [-0.5, 0.1], [0.5, 0.1]]) {
+  const stab = player.swingKind === 'stab', SW = swingOf(player.swingKind);
+  // a slash: straight ahead first, then a little either side, then low (for crawlers); a stab: only along the point
+  const fan = stab ? [[0, 0], [0, 0.3]] : [[0, 0], [-0.28, 0], [0.28, 0], [0, 0.35], [-0.5, 0.1], [0.5, 0.1]];
+  for (const [dy, dp] of fan) {
     const d = look(Math.sin(dy), -Math.sin(dp), Math.cos(dy) * Math.cos(dp));
-    const pick = scene.pickWithRay(new Ray(origin, d, SWORD.reach), pred);
+    const pick = scene.pickWithRay(new Ray(origin, d, SW.reach), pred);
     if (!pick?.hit) continue;
     const pt = pick.pickedPoint;
     if (pick.pickedMesh.metadata.pick === 'zone') {
       const { zone, sk } = pick.pickedMesh.metadata;
       if (isGuest()) {
         fleshFx(sk, pt, 18); hitSound(sk, pt, zone === 'head'); flinch(sk, zone, fwd);
-        net.send({ t: 'hit', w: 'sword', sk: sk.id, zone, dir: [fwd.x, fwd.y, fwd.z], pt: [pt.x, pt.y, pt.z] });
-      } else authHit(myId, sk, zone, fwd, pt, SWORD.dmg);
+        net.send({ t: 'hit', w: stab ? 'stab' : 'sword', sk: sk.id, zone, dir: [fwd.x, fwd.y, fwd.z], pt: [pt.x, pt.y, pt.z] });
+      } else authHit(myId, sk, zone, fwd, pt, SW.dmg);
       player.shake = Math.max(player.shake, 0.08);
       return;
     }
@@ -878,9 +892,11 @@ function showWeapon() {
   $('tFire').textContent = player.weapon === 'sword' ? 'SWING' : 'FIRE';
   $('tSwap').textContent = { bow: '⇄ 1', sword: '⇄ 2', gun: '⇄ 3' }[player.weapon];
   $('tReload').hidden = player.weapon !== 'gun';
-  $('tBolt').hidden = player.weapon !== 'bow';
-  const fireB = player.boltKind === 'fire';
-  $('tBolt').textContent = fireB ? '🔥 FIRE' : 'BOLT'; $('tBolt').classList.toggle('down', fireB);
+  $('tBolt').hidden = player.weapon !== 'bow' && player.weapon !== 'sword';
+  const fireB = player.boltKind === 'fire', stabS = player.swordMode === 'stab';
+  if (player.weapon === 'sword') { $('tBolt').textContent = stabS ? 'STAB' : 'SLASH'; $('tBolt').classList.toggle('down', stabS); }
+  else { $('tBolt').textContent = fireB ? '🔥 FIRE' : 'BOLT'; $('tBolt').classList.toggle('down', fireB); }
+  $('swordKind').textContent = stabS ? ' · stab' : ' · slash';
   $('boltKind').textContent = fireB ? ' · fire' : '';
   showShells();
 }
@@ -1180,12 +1196,20 @@ input.onKey = code => {
     else if (code === 'KeyT' || code === 'Torch') toggleTorch();
     else if (code === 'KeyR' || code === 'Reload') startReload();
     else if (code === 'KeyV' || code === 'View') setView(!view3);
-    else if (code === 'KeyB' || code === 'Bolt') cycleBolt();
+    else if (code === 'KeyB' || code === 'Bolt') { if (player.weapon === 'sword') cycleSword(); else cycleBolt(); }
   }
 };
 const cycleWeapon = step => setWeapon(WEAPONS[(WEAPONS.indexOf(player.weapon) + step + WEAPONS.length) % WEAPONS.length]);
 // the wheel switches weapon; while aiming the crossbow it picks the bolt instead
-input.onWheel = dir => { if (state !== 'playing') return; if (player.aiming && player.weapon === 'bow') cycleBolt(); else cycleWeapon(dir); };
+// (and with the shield up it picks slash or stab)
+input.onWheel = dir => { if (state !== 'playing') return; if (player.aiming && player.weapon === 'bow') cycleBolt(); else if (player.weapon === 'sword' && (player.blocking || player.shieldAside)) cycleSword(); else cycleWeapon(dir); };
+function cycleSword() {
+  if (player.weapon !== 'sword' || player.dead) return;
+  player.swordMode = player.swordMode === 'stab' ? 'slash' : 'stab';
+  sound.draw?.();
+  showWeapon();
+  logLine(player.swordMode === 'stab' ? 'Stab: a straight thrust' : 'Slash: a wide cut');
+}
 function cycleBolt() {
   if (player.weapon !== 'bow' || player.dead) return;
   player.boltKind = player.boltKind === 'fire' ? 'bolt' : 'fire';
@@ -1307,7 +1331,7 @@ function tick(dt) {
   // sword swing: the blow lands part-way through
   if (player.swing > 0) {
     player.swing = Math.max(0, player.swing - dt);
-    if (!player.swung && 1 - player.swing / SWORD.time >= SWORD.hitAt) { player.swung = true; if (!player.dead) swordBlow(); }
+    if (!player.swung && 1 - player.swing / swingOf(player.swingKind).time >= swingOf(player.swingKind).hitAt) { player.swung = true; if (!player.dead) swordBlow(); }
   }
   player.swap = Math.max(0, player.swap - dt);
   player.shieldKick = Math.max(0, player.shieldKick - dt * 4);
@@ -1417,8 +1441,8 @@ function render(dt, cmd) {
   swordCuff.setEnabled(swordOut); swordArm.setEnabled(swordOut);
   if (torchUp !== handFlameOn) { handFlameOn = torchUp; if (!torchUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
   if (swordOut) {
-    const s = player.swing > 0 ? 1 - player.swing / SWORD.time : 0;
-    const [, x, y, z, rx, rz] = swingPose(s);
+    const s = player.swing > 0 ? 1 - player.swing / swingOf(player.swingKind).time : 0;
+    const [, x, y, z, rx, rz] = swingPose(s, player.swingKind === 'stab' ? STAB_KEYS : SWING_KEYS);
     const low = player.blocking ? 0.12 : 0;
     sword.position.set(x + low * 0.5, y - low, z); sword.rotation.set(rx + low, 0, rz + low);
     poseSwordArm();
@@ -1452,7 +1476,7 @@ function render(dt, cmd) {
     selfAv.root.setEnabled(true);
     selfAv.root.scaling.setAll(BODY);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon),
-      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
+      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
     // too close (backed against a wall): step out of the camera's way rather than fill the screen
     if (view3 && camDist < TP.near && !mirrors.some(m => m.on)) selfAv.root.setEnabled(false);
   } else selfAv.root.setEnabled(false);
@@ -1610,7 +1634,7 @@ function onHostMessage(m, from) {
     if (rp.blk === 1 && wasUp !== 1) rp.blkSince = stats.t;
   }
   else if (m.t === 'look' && rp) { relook(rp, m.look === 'f' ? 'f' : 'm'); net.send({ t: 'roster', roster: roster() }); }
-  else if (m.t === 'swing') { if (rp) { rp.swingT = time; sound.swing(); } net.send(m, from); }
+  else if (m.t === 'swing') { if (rp) { rp.swingT = time; rp.swingKind = m.k ? 'stab' : 'slash'; sound.swing(); } net.send(m, from); }
   else if (m.t === 'fire') { if (rp) rp.firedT = time; if (m.w === 'gun' && rp) rp.litT = stats.t + TORCH.blastShow; wakeNear(m.x, m.z, m.w === 'gun' ? 6 : 4); if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
   else if (m.t === 'blast' && Array.isArray(m.list)) {
     blastHits(from, m.list.slice(0, GUN.pellets).map(h => ({ sk: skeletons.find(k => k.id === h.sk), zone: h.zone, dmg: h.dmg, d: new Vector3(...h.dir), pt: new Vector3(...h.pt) })));
@@ -1711,7 +1735,7 @@ function onGuestMessage(m) {
   }
   else if (m.t === 'blastres') { const sk = skeletons.find(x => x.id === m.sk); if (sk) showBlast(m.by, sk, m); }
   else if (m.t === 'fire' && m.id !== myId) { const fp = remotes.get(m.id); if (fp) fp.firedT = time; if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); }
-  else if (m.t === 'swing' && m.id !== myId) { const rp = remotes.get(m.id); if (rp) { rp.swingT = time; sound.swing(); } }
+  else if (m.t === 'swing' && m.id !== myId) { const rp = remotes.get(m.id); if (rp) { rp.swingT = time; rp.swingKind = m.k ? 'stab' : 'slash'; sound.swing(); } }
   else if (m.t === 'bolt') stickBolt(new Vector3(...m.p), new Vector3(...m.d));
   else if (m.t === 'fbolt') launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end);
   else if (m.t === 'over') { stats.over = true; if (m.win) win(); else die(); }

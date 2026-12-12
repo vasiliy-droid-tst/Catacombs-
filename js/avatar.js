@@ -488,10 +488,21 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           }
         } else {
           // sword up; a chop when they swing; the shield comes up to the face when blocking
-          const st = target.swingT != null ? (time - target.swingT) / 0.5 : 1;
-          const wind = st >= 0 && st < 0.3 ? Math.sin(st / 0.3 * Math.PI / 2) : 0;
-          const chop = st >= 0.3 && st < 1 ? Math.sin((st - 0.3) / 0.7 * Math.PI) : 0;
-          shR.rotation.set(-0.9 - wind * 1.6 + chop * 0.9 + s * 0.08 * w, 0, 0.15 + wind * 0.2); elR.rotation.x = -0.6 + chop * 0.4;
+          const stab = target.swingKind === 'stab';
+          const st = target.swingT != null ? (time - target.swingT) / (stab ? 0.42 : 0.5) : 1;
+          if (stab) {
+            // a thrust: the fist drawn back to the hip with the blade turned in line with the forearm, point forward,
+            // then the arm driven straight out, and back to the guard
+            const on = st >= 0 && st < 1, kk = on ? smooth(0, 0.25, st) * (1 - smooth(0.72, 1, st)) : 0;
+            const thr = on ? smooth(0.32, 0.5, st) * (1 - smooth(0.68, 0.95, st)) : 0;
+            shR.rotation.set(lerp(-0.9 + s * 0.08 * w, lerp(0.25, -1.4, thr), kk), 0, lerp(0.15, 0.05, kk)); elR.rotation.x = lerp(-0.6, lerp(-1.55, -0.12, thr), kk);
+            sword.rotation.x = Math.PI / 2 + kk * Math.PI / 2;
+          } else {
+            const wind = st >= 0 && st < 0.3 ? Math.sin(st / 0.3 * Math.PI / 2) : 0;
+            const chop = st >= 0.3 && st < 1 ? Math.sin((st - 0.3) / 0.7 * Math.PI) : 0;
+            shR.rotation.set(-0.9 - wind * 1.6 + chop * 0.9 + s * 0.08 * w, 0, 0.15 + wind * 0.2); elR.rotation.x = -0.6 + chop * 0.4;
+            sword.rotation.x = Math.PI / 2;
+          }
           const up = target.blk === 1 || target.blk === 3 ? 1 : 0;   // 3: held up, but swung aside for a blow
           a.blk = lerp(a.blk || 0, up, Math.min(1, dt * 14));
           // shield arm carried across the body (forearm level, pointing in), so the shield faces forward; up to the face to block
