@@ -667,6 +667,7 @@ const MY_ZONES = { head: 40, torso: 100, armL: 40, armR: 40, legL: 40, legR: 40 
 let woundHp = 100;
 // deathmatch round (null in co-op and solo): { rule: 'respawn' | 'last', score: Map(id → { k, d }) }. See setMode.
 let dm = null;
+let reveal = true;      // others shown on the map and named through walls (the host's choice, per game)
 // co-op: net is null when playing alone. The host simulates; guests follow the host's snapshots.
 let net = null, myId = 0;
 let myName = localStorage.getItem('cata.name') || '';
@@ -1342,7 +1343,11 @@ function cycleBolt() {
 }
 $('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; readName(); syncBots(); startRound(); };
 $('modeSel').value = localStorage.getItem('cata.mode') || 'coop';
-$('modeSel').onchange = e => localStorage.setItem('cata.mode', e.target.value);
+// showing where everyone is: on by default in co-op, off in a deathmatch (the host can change it)
+const revealDefault = () => { $('revealBox').checked = localStorage.getItem('cata.reveal.' + $('modeSel').value) !== null ? localStorage.getItem('cata.reveal.' + $('modeSel').value) === '1' : $('modeSel').value === 'coop'; };
+$('modeSel').onchange = e => { localStorage.setItem('cata.mode', e.target.value); revealDefault(); };
+revealDefault();
+$('revealBox').onchange = e => localStorage.setItem('cata.reveal.' + $('modeSel').value, e.target.checked ? '1' : '0');
 $('resume').onclick = resume;
 $('restart1').onclick = () => { if (isGuest()) return; startRound(); };
 $('retry').onclick = () => startRound();
@@ -1350,8 +1355,9 @@ $('again').onclick = () => startRound();
 // solo or host: start a fresh round (and bring guests along)
 function startRound() {
   setMode(party() ? $('modeSel').value : 'coop');
+  reveal = !party() || $('revealBox').checked;
   newGame();
-  if (net) net.send({ t: 'start', mode: dm ? dm.rule : 'coop' });
+  if (net) net.send({ t: 'start', mode: dm ? dm.rule : 'coop', reveal });
   begin();
 }
 $('tPause').onclick = () => pause();
@@ -1601,7 +1607,8 @@ function render(dt, cmd) {
     rp.avatar.update(rp, dt, time);
     // name tag above their head
     const pos = Vector3.Project(new Vector3(rp.avatar.cur.x, rp.avatar.cur.h + 2.0, rp.avatar.cur.z), Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
-    const vis = pos.z > 0 && pos.z < 1;
+    // (when the host hides players, a name shows only while you could see them: no names through walls)
+    const vis = pos.z > 0 && pos.z < 1 && (reveal || (Math.hypot(rp.x - player.x, rp.z - player.z) < 30 && Math.abs(rp.h - player.h) < 2.5 && lineOfSight(level, player.x, player.z, rp.x, rp.z)));
     const sc = engine.getHardwareScalingLevel();
     rp.avatar.tag.style.display = vis ? 'block' : 'none';
     if (vis) rp.avatar.tag.style.transform = `translate(${pos.x * sc}px, ${pos.y * sc}px) translate(-50%, -100%)`;
@@ -1630,7 +1637,7 @@ function render(dt, cmd) {
   $('revive').hidden = !rev;
   if (rev) $('revive').textContent = `Reviving ${rev.name}… ${Math.min(100, Math.round((rev.revive || 0) / REVIVE.time * 100))}%`;
   if (player.dead && party() && !dm) $('downMsg').textContent = player.revive > 0 ? `Being revived… ${Math.min(100, Math.round(player.revive / REVIVE.time * 100))}%` : 'You are down. Your partner can revive you by standing next to you.';
-  automap.draw(player, input.yaw, skeletons, built.torches, [...remotes.values()]);
+  automap.draw(player, input.yaw, skeletons, built.torches, [...remotes.values()], reveal);
   sound.setListener(player.x, player.z, input.yaw);
   // the open night beyond the ledge (only drawn when you are near it) and the water's slow ripples
   const outK = nearLedge(player.x, player.z);
@@ -1911,7 +1918,7 @@ function drawBots() {
   updateModeRow();
 }
 // the game choice: the host's lobby, or a solo game with bots
-function updateModeRow() { $('modeRow').hidden = isGuest() || (net ? $('startCoop').hidden : botWant === 0); }
+function updateModeRow() { $('modeRow').hidden = $('revealRow').hidden = isGuest() || (net ? $('startCoop').hidden : botWant === 0); }
 $('botLess').onclick = $('pBotLess').onclick = () => setBotWant(botWant - 1);
 $('botMore').onclick = $('pBotMore').onclick = () => setBotWant(botWant + 1);
 $('botSkill').value = botSkill;
@@ -2183,7 +2190,7 @@ async function hostGame() {
     renderRoster();
     logLine(`${name} joined`, true);
     // joining a game already under way: bring them straight in
-    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: dm ? dm.rule : 'coop', score: dm ? scoreList() : null });
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: dm ? dm.rule : 'coop', reveal, score: dm ? scoreList() : null });
     sound.rattle(null);
     return rp;
   };
@@ -2269,6 +2276,7 @@ function onGuestMessage(m) {
   else if (m.t === 'roster') setRoster(m.roster);
   else if (m.t === 'start') {
     setMode(m.mode);
+    reveal = m.reveal !== false;
     newGame();
     if (m.score) setScore(m.score);
     if (state === 'menu' || state === 'dead' || state === 'won') {

@@ -195,3 +195,4 @@ button.look.on { opacity: 1; border-color: var(--ember); color: var(--ember); }
 #chatForm { position: absolute; left: 50%; top: calc(54px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(520px, 80vw); pointer-events: auto; margin: 0; }
 #chatIn { width: 100%; box-sizing: border-box; font: 15px system-ui, sans-serif; padding: 8px 10px; background: rgba(11, 9, 7, 0.88); color: var(--bone); border: 1px solid var(--ember); border-radius: 8px; outline: none; }
 #tChat { position: absolute; left: 50%; transform: translateX(calc(-50% + 112px)); top: calc(8px + env(safe-area-inset-top)); pointer-events: auto; width: 44px; height: 36px; padding: 0; font-size: 16px; background: var(--panel); }
+.revealRow { display: block; margin: -2px 0 8px; font-size: 13px; color: var(--bone-dim); }

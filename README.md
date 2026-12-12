@@ -136,6 +136,9 @@ Works over the internet or on the same Wi-Fi. Phones and PCs can play together.
   (it comes back when someone leaves).
 - Only the 3 partners nearest you light the tunnels with their torches (the others' torches still burn): a wall can only
   take so many lights, and the wall torches keep theirs.
+- **Show where the others are** (under **Game**, chosen by the host): partners' arrows on the map and their name tags
+  through walls. On by default in co-op, off in a deathmatch; when off, you only see someone on the map or named when
+  they are in sight.
 - **Chat**: press Enter (💬 on a phone), type, Enter again. Everyone sees it in the log.
 
 ## Bots

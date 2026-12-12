@@ -47,7 +47,7 @@ export class Automap {
     }
   }
 
-  draw(player, yaw, skeletons, torches, partners = []) {
+  draw(player, yaw, skeletons, torches, partners = [], reveal = true) {
     if (!this.on) return;
     const g = this.g, W = this.cv.width, H = this.cv.height, dpr = this.dpr;
     if (!this.cv.width || this.cv.width !== Math.round(this.cv.clientWidth * dpr)) this.resize();
@@ -106,8 +106,9 @@ export class Automap {
       g.fillStyle = awake ? 'rgba(255,70,50,0.95)' : 'rgba(200,90,70,0.6)';
       g.beginPath(); g.arc(sk.x / CELL * s, sk.z / CELL * s, (awake ? 3.4 : 2.6) * dpr, 0, 7); g.fill();
     }
-    // partners: arrows in their colour, always shown in co-op
+    // partners: arrows in their colour; when the host hides them, only those you can see right now
     for (const p of partners) {
+      if (!reveal && (Math.hypot(p.x - player.x, p.z - player.z) > 24 || !lineOfSight(L, player.x, player.z, p.x, p.z))) continue;
       g.save(); g.translate(p.x / CELL * s, p.z / CELL * s); g.rotate(-p.yaw);
       g.fillStyle = p.dead ? 'rgba(255,90,70,0.95)' : (p.color || 'rgba(120,190,255,0.95)'); g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1 * dpr;
       g.beginPath(); g.moveTo(0, 6 * dpr); g.lineTo(4.5 * dpr, -4.5 * dpr); g.lineTo(0, -2 * dpr); g.lineTo(-4.5 * dpr, -4.5 * dpr); g.closePath(); g.fill(); g.stroke();
