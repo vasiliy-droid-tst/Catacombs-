@@ -1,7 +1,7 @@
 // Offline cache. Bump VERSION whenever a file changes so phones pick up the new build.
-const VERSION = 'catacombs-v2';
+const VERSION = 'catacombs-v3';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg', 'vendor/babylon.js',
-  'js/main.js', 'js/map.js', 'js/physics.js', 'js/zones.js', 'js/level.js', 'js/textures.js', 'js/skeleton.js', 'js/input.js', 'js/audio.js'];
+  'js/main.js', 'js/map.js', 'js/physics.js', 'js/zones.js', 'js/level.js', 'js/textures.js', 'js/skeleton.js', 'js/input.js', 'js/audio.js', 'js/automap.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))));

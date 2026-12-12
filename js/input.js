@@ -20,7 +20,7 @@ export class Input {
       if (e.repeat) return;
       this.keys.add(e.code);
       this.onKey?.(e.code);
-      if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+      if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.fireHeld = false; });

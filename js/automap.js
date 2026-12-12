@@ -1,0 +1,108 @@
+// Overlay automap: see-through line map drawn over the view, centred on you.
+// Only cells you have seen are drawn. Pure 2D canvas, no Babylon.
+import { CELL, charAt, isWall, isWalkable, edgeHeight, lineOfSight, cellCenter, DIRS } from './map.js';
+
+const SEE = 3;   // cells around you checked each update for line of sight
+
+export class Automap {
+  constructor(canvas, level) {
+    this.cv = canvas; this.g = canvas.getContext('2d'); this.level = level;
+    this.on = false;
+    this.rotate = localStorage.getItem('cata.mapRotate') === '1';
+    this.reset();
+    this.resize();
+    addEventListener('resize', () => this.resize());
+    // wall and ledge segments for every floor cell, built once
+    this.segs = [];
+    for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+      if (isWall(level, c, r)) continue;
+      for (const d of DIRS) {
+        const nc = c + d.dc, nr = r + d.dr;
+        const x0 = c, y0 = r, x1 = c + 1, y1 = r + 1;
+        const e = d.out === 'n' ? [x0, y0, x1, y0] : d.out === 's' ? [x0, y1, x1, y1] : d.out === 'e' ? [x1, y0, x1, y1] : [x0, y0, x0, y1];
+        if (isWall(level, nc, nr)) this.segs.push({ c, r, e, kind: charAt(level, nc, nr) });
+        else if (edgeHeight(level, c, r, d.out) - edgeHeight(level, nc, nr, d.back) > 0.6) this.segs.push({ c, r, e, kind: 'ledge' });
+      }
+    }
+  }
+  reset() { this.seen = Array.from({ length: this.level.H }, () => new Array(this.level.W).fill(false)); }
+  resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    this.cv.width = innerWidth * dpr; this.cv.height = innerHeight * dpr;
+    this.dpr = dpr;
+  }
+  toggle(v = !this.on) { this.on = v; this.cv.hidden = !v; }
+  setRotate(v) { this.rotate = v; localStorage.setItem('cata.mapRotate', v ? '1' : '0'); }
+
+  // mark the cells you can see from where you stand
+  reveal(px, pz) {
+    const L = this.level, pc = Math.floor(px / CELL), pr = Math.floor(pz / CELL);
+    for (let r = pr - SEE; r <= pr + SEE; r++) for (let c = pc - SEE; c <= pc + SEE; c++) {
+      if (r < 0 || c < 0 || r >= L.H || c >= L.W || this.seen[r][c] || isWall(L, c, r)) continue;
+      const cc = cellCenter(c, r);
+      if (Math.abs(c - pc) + Math.abs(r - pr) <= 1 || lineOfSight(L, px, pz, cc.x, cc.z)) this.seen[r][c] = true;
+    }
+  }
+
+  draw(player, yaw, skeletons, torches) {
+    if (!this.on) return;
+    const g = this.g, W = this.cv.width, H = this.cv.height, dpr = this.dpr;
+    const s = Math.max(14, Math.min(28, Math.min(innerWidth, innerHeight) / 16)) * dpr;  // pixels per cell
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.translate(W / 2, H / 2);
+    if (this.rotate) g.rotate(Math.PI + yaw);      // your facing points up
+    g.translate(-player.x / CELL * s, -player.z / CELL * s);
+    const L = this.level;
+    g.lineCap = 'round';
+
+    // faint floor so explored space reads as a shape
+    for (let r = 0; r < L.H; r++) for (let c = 0; c < L.W; c++) {
+      if (!this.seen[r][c]) continue;
+      const ch = charAt(L, c, r);
+      g.fillStyle = ch === 'v' ? 'rgba(232,137,58,0.10)' : 'lcsb'.includes(ch) || 'OX'.includes(ch) ? 'rgba(120,150,200,0.07)' : 'rgba(230,220,198,0.05)';
+      g.fillRect(c * s, r * s, s, s);
+      if (ch === 'v') {        // stairs down: little steps
+        g.strokeStyle = 'rgba(232,137,58,0.5)'; g.lineWidth = 1 * dpr;
+        for (let k = 1; k < 4; k++) { g.beginPath(); g.moveTo(c * s + s * 0.2, r * s + k * s / 4); g.lineTo(c * s + s * 0.8, r * s + k * s / 4); g.stroke(); }
+      }
+      if (ch === 'O') { g.strokeStyle = 'rgba(230,220,198,0.7)'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc((c + 0.5) * s, (r + 0.5) * s, s * 0.17, 0, 7); g.stroke(); }
+      if (ch === 'X') { g.strokeStyle = 'rgba(230,220,198,0.7)'; g.lineWidth = 1.5 * dpr; g.strokeRect((c + 0.3) * s, (r + 0.1) * s, s * 0.4, s * 0.8); }
+    }
+    // walls
+    for (const sg of this.segs) {
+      if (!this.seen[sg.r][sg.c]) continue;
+      const [x0, y0, x1, y1] = sg.e;
+      if (sg.kind === 'ledge') { g.strokeStyle = 'rgba(160,190,230,0.55)'; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 3 * dpr]); }
+      else { g.strokeStyle = sg.kind === 'N' ? 'rgba(200,190,170,0.62)' : 'rgba(225,205,160,0.72)'; g.lineWidth = 2.2 * dpr; g.setLineDash([]); }
+      g.beginPath(); g.moveTo(x0 * s, y0 * s); g.lineTo(x1 * s, y1 * s); g.stroke();
+      if (sg.kind === 'N') {     // niche: small notch into the wall
+        const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, nx = (sg.c + 0.5 - mx), ny = (sg.r + 0.5 - my);
+        g.beginPath(); g.moveTo((mx - ny * 0.4) * s, (my + nx * 0.4) * s); g.lineTo((mx - ny * 0.4 - nx * 0.25) * s, (my + nx * 0.4 - ny * 0.25) * s);
+        g.lineTo((mx + ny * 0.4 - nx * 0.25) * s, (my - nx * 0.4 - ny * 0.25) * s); g.lineTo((mx + ny * 0.4) * s, (my - nx * 0.4) * s); g.stroke();
+      }
+    }
+    g.setLineDash([]);
+    // torches you have seen
+    for (const t of torches) {
+      const c = Math.floor(t.pos.x / CELL), r = Math.floor(t.pos.z / CELL);
+      const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dc, dr]) => this.seen[r + dr]?.[c + dc]);
+      if (!near) continue;
+      g.fillStyle = 'rgba(255,160,70,0.9)'; g.beginPath(); g.arc(t.pos.x / CELL * s, t.pos.z / CELL * s, 2.6 * dpr, 0, 7); g.fill();
+    }
+    // the dead you can see right now
+    for (const sk of skeletons) {
+      if (sk.body.dead) continue;
+      if (Math.hypot(sk.x - player.x, sk.z - player.z) > 16 || !lineOfSight(L, player.x, player.z, sk.x, sk.z)) continue;
+      const awake = sk.state !== 'dormant';
+      g.fillStyle = awake ? 'rgba(255,70,50,0.95)' : 'rgba(200,90,70,0.6)';
+      g.beginPath(); g.arc(sk.x / CELL * s, sk.z / CELL * s, (awake ? 3.4 : 2.6) * dpr, 0, 7); g.fill();
+    }
+    // you: an arrow pointing where you look
+    const px = player.x / CELL * s, py = player.z / CELL * s;
+    g.save(); g.translate(px, py); g.rotate(-yaw + Math.PI);
+    g.fillStyle = 'rgba(120,255,190,0.95)'; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1 * dpr;
+    g.beginPath(); g.moveTo(0, -7 * dpr); g.lineTo(5 * dpr, 5 * dpr); g.lineTo(0, 2.5 * dpr); g.lineTo(-5 * dpr, 5 * dpr); g.closePath(); g.fill(); g.stroke();
+    g.restore();
+  }
+}

@@ -11,6 +11,7 @@ import { ZONES } from './zones.js';
 import { makeSprite } from './textures.js';
 import { Input, isTouchDevice } from './input.js';
 import { Sound } from './audio.js';
+import { Automap } from './automap.js';
 
 const TOUCH = isTouchDevice();
 document.body.classList.toggle('touch', TOUCH);
@@ -135,6 +136,7 @@ dust.start();
 
 // ------------------------------------------------------------------ game state
 const sound = new Sound();
+const automap = new Automap($('automap'), level);
 const input = new Input(canvas);
 let state = 'menu';
 let player, skeletons, debris, flow, flowCell, stats, lastTarget = null, showZones = false;
@@ -153,6 +155,7 @@ function newGame() {
   });
   showHitboxes(skeletons, showZones);
   flowCell = null;
+  automap.reset();
   stats = { t: 0, shots: 0, hits: 0, heads: 0, severed: 0, kills: 0 };
   lastTarget = null;
   $('target').hidden = true; $('log').innerHTML = '';
@@ -315,6 +318,7 @@ input.onLockChange = locked => { if (!locked && state === 'playing' && !TOUCH) p
 input.onKey = code => {
   if (code === 'KeyH') { showZones = !showZones; showHitboxes(skeletons, showZones); $('zonesBox').checked = showZones; }
   if (code === 'Escape' && state === 'paused') resume();
+  if ((code === 'Tab' || code === 'KeyM') && state === 'playing') toggleMap();
 };
 $('go').onclick = begin;
 $('resume').onclick = resume;
@@ -322,6 +326,10 @@ $('restart1').onclick = () => { newGame(); resume(); };
 $('retry').onclick = () => { newGame(); begin(); };
 $('again').onclick = () => { newGame(); begin(); };
 $('tPause').onclick = () => pause();
+function toggleMap(v) { automap.toggle(v); $('tMap').classList.toggle('active', automap.on); }
+$('tMap').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); toggleMap(); });
+$('mapRot').checked = automap.rotate;
+$('mapRot').onchange = e => automap.setRotate(e.target.checked);
 $('sens').oninput = e => { const v = +e.target.value; input.setSens(0.0022 * v); input.setTouchSens(0.006 * v); };
 $('sens').value = (input.sens / 0.0022).toFixed(2);
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
@@ -375,6 +383,7 @@ function tick(dt) {
   }
   flushEvents();
   debris.update(dt);
+  automap.reveal(player.x, player.z);
   if (!player.dead && skeletons.length && skeletons.every(s => s.body.dead) && state === 'playing' && !stats.won) { stats.won = true; win(); }
 }
 
@@ -394,6 +403,7 @@ function render(dt, cmd) {
   const fl = (s) => 0.82 + 0.1 * Math.sin(time * 11 + s) + 0.06 * Math.sin(time * 23.7 + s * 2.1) + 0.04 * Math.sin(time * 41 + s);
   torchLight.intensity = 1.1 * fl(0.3); heldLight.intensity = 1.1 * fl(0.3);
   for (const t of built.torches) t.light.intensity = t.base * fl(t.seed);
+  automap.draw(player, input.yaw, skeletons, built.torches);
   sound.setListener(player.x, player.z, input.yaw);
   sound.update(dt);
   // HUD timers
@@ -432,6 +442,7 @@ window.__cata = {
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
   put(x, z, h = null) { player.x = x; player.z = z; if (h !== null) player.h = h; },
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
+  automap, toggleMap: v => toggleMap(v),
 };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

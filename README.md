@@ -26,8 +26,16 @@ The panel in the top-left shows the last skeleton you hit, part by part. Press *
 | Run | Shift | |
 | Look | Mouse | Drag on the right |
 | Shoot | Left click | FIRE (drag it to aim) |
+| Map on / off | Tab or M | MAP button |
 | Show hit zones | H | Pause menu |
 | Pause | Esc | ❚❚ button |
+
+## Map
+
+A see-through map over the view, centred on you, in the style of classic action-RPG overlay maps.
+It only shows tunnels you have seen. Orange dots are torches, red dots are skeletons you can see right now
+(bright red when awake), and dashed blue lines are ledges you can drop from but not climb.
+In the pause menu, **Map turns with you** keeps your facing pointing up.
 
 ## Run it
 
