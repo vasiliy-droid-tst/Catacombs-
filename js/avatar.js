@@ -381,7 +381,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           const dh = [-1, 1].map((sx, i) => {
             const lx = sx * 0.095 + body.position.x, lz = -Math.sin(i ? hipR : hipL) * 0.85;
             const gx = a.cur.x + lx * cy + lz * sy, gz = a.cur.z - lx * sy + lz * cy;
-            return Math.max(-0.45, Math.min(0.45, ground(gx, gz) - a.cur.h));
+            return Math.max(-0.45, Math.min(0.45, ground(gx, gz) - a.cur.h)) / root.scaling.y;
           });
           const drop = Math.min(0, dh[0], dh[1]);
           a.drop = lerp(a.drop || 0, drop, Math.min(1, dt * 12));

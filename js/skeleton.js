@@ -470,7 +470,7 @@ function animate(sk, dt, moving, ab, level = null) {
   }
   // feet on uneven ground (stairs, slopes, tomb lids): drop the hips to the lower foot, bend the other leg up
   if (level && !crawling && sk.state !== 'dormant' && sk.state !== 'rising' && L && R) {
-    const sc = sk.st.scale || 1, hw = (SHAPE[sk.kind] || SHAPE.skeleton)[1] * sc;
+    const sc = sk.root.scaling.y, hw = (SHAPE[sk.kind] || SHAPE.skeleton)[1] * sc;
     const cy = Math.cos(sk.yaw), sy = Math.sin(sk.yaw);
     const dh = [[-1, hipL], [1, hipR]].map(([sx, hp]) => {
       const lx = sx * hw, lz = -Math.sin(hp) * 0.9 * sc;

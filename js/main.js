@@ -405,6 +405,12 @@ function updateMirrors() {
   }
 }
 let selfAv = null;
+// TEST: every body (the dead, partners, you) drawn smaller, to compare how much room they take up
+const SMALL = 0.88;
+let modelK = localStorage.getItem('cata.small') === '1' ? SMALL : 1;
+function applyModelScale() {
+  for (const sk of skeletons || []) sk.root.scaling.setAll((sk.st.scale || 1) * modelK);
+}
 // first or third person (V, or the VIEW button on the phone); remembered on each device
 let view3 = localStorage.getItem('cata.view') === '3';
 function setView(v) {
@@ -515,6 +521,7 @@ function newGame() {
     const c = cellCenter(p.c, p.r);
     return createSkeleton(scene, M, c.x, c.z, heightAt(level, c.x, c.z), i + 1, glow, p.kind);
   });
+  applyModelScale();
   showHitboxes(skeletons, showZones);
   flowCache.clear();
   $('downMsg').hidden = true;
@@ -1040,6 +1047,8 @@ freeAim = localStorage.getItem('cata.freeAim') !== '0';
 $('freeAim').checked = freeAim;
 $('freeAim').onchange = e => { freeAim = e.target.checked; localStorage.setItem('cata.freeAim', freeAim ? '1' : '0'); };
 $('view3Box').onchange = e => setView(e.target.checked);
+$('smallBox').checked = modelK !== 1;
+$('smallBox').onchange = e => { modelK = e.target.checked ? SMALL : 1; localStorage.setItem('cata.small', e.target.checked ? '1' : '0'); applyModelScale(); };
 setView(view3);
 $('pcFull').checked = pcFull;
 $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('cata.pcFull', pcFull ? '1' : '0'); if (!pcFull && document.fullscreenElement) document.exitFullscreen?.(); };
@@ -1253,6 +1262,7 @@ function render(dt, cmd) {
   torchLight.intensity = (TORCH.glow + (1.1 - TORCH.glow) * tk) * fl(0.3); heldLight.intensity = (0.45 + 0.65 * tk) * fl(0.3);
   for (const t of built.torches) t.light.intensity = t.moon ? t.base : t.base * fl(t.seed);
   for (const rp of remotes.values()) if (rp.avatar) {
+    rp.avatar.root.scaling.setAll(modelK);
     rp.avatar.update(rp, dt, time);
     // name tag above their head
     const pos = Vector3.Project(new Vector3(rp.avatar.cur.x, rp.avatar.cur.h + 2.0, rp.avatar.cur.z), Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
@@ -1266,6 +1276,7 @@ function render(dt, cmd) {
   updateMirrors();
   if (view3 || mirrors.some(m => m.on)) {
     selfAv.root.setEnabled(true);
+    selfAv.root.scaling.setAll(modelK);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon),
       blk: player.blocking ? 1 : player.aiming ? 2 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
     // too close (backed against a wall): step out of the camera's way rather than fill the screen
