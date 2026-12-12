@@ -4,6 +4,8 @@ import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3 } from '.
 import { newBody, applyHit, abilities, KINDS } from './zones.js';
 import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, CELL, waterDepth } from './map.js';
 import { moveBody, settle } from './physics.js';
+import { buildBones, buildZombie, buildGoblin } from './models.js';
+import { bake } from './shapes.js';
 
 const SK = { walk: 1.85, turn: 5, wakeDist: 11, windup: 0.62, strike: 0.14, recover: 0.75, stagger: 0.32, radius: 0.33 };
 // per kind: zombies lurch slower, wind up longer and shrug off hits faster
@@ -19,7 +21,7 @@ const SHAPE = {   // shoulder width, hip width, hitbox bulk (before scaling)
 };
 export { SK, STATS };
 
-let eyeMat = null, hitMat = null, bladeMat = null, zMats = null;
+let eyeMat = null, hitMat = null, bladeMat = null;
 
 function part(name, parent, mesh, pos, mat, rot) {
   mesh.parent = parent;
@@ -38,22 +40,6 @@ function hitbox(scene, name, parent, size, pos, zone, sk) {
   m.material = hitMat;
   m.metadata = { pick: 'zone', zone, sk };
   return m;
-}
-
-function zombieMats(scene) {
-  if (zMats) return zMats;
-  const mk = (n, d, sp = 0.05) => { const m = new StandardMaterial(n, scene); m.diffuseColor = d; m.specularColor = new Color3(sp, sp, sp); m.maxSimultaneousLights = 10; return m; };
-  const eye = new StandardMaterial('zEye', scene);
-  eye.emissiveColor = new Color3(1, 0.78, 0.25); eye.diffuseColor = Color3.Black(); eye.disableLighting = true;
-  zMats = {
-    skin: mk('zSkin', new Color3(0.42, 0.48, 0.36), 0.12),      // grey-green, a little clammy
-    rot: mk('zRot', new Color3(0.3, 0.13, 0.1), 0.15),           // open wounds
-    cloth: mk('zCloth', new Color3(0.26, 0.21, 0.16)),           // rotten tunic
-    rag: mk('zRag', new Color3(0.19, 0.16, 0.13)),
-    hair: mk('zHair', new Color3(0.08, 0.07, 0.06)),
-    eye,
-  };
-  return zMats;
 }
 
 export function createSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton') {
@@ -90,7 +76,7 @@ export function createSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton') {
 
   if (kind === 'zombie') buildZombie(scene, M, sk, glow);
   else if (kind === 'goblin' || kind === 'brute') buildGoblin(scene, M, sk, glow, kind === 'brute');
-  else buildBones(scene, M, sk, glow);
+  else buildBones(scene, M, sk, glow, eyeMat, bladeMat, hipW);
 
   // hit zones (fleshy kinds are a bit bulkier)
   const b = bulk;
@@ -108,193 +94,9 @@ export function createSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton') {
   sk.hitboxes.head = [hitbox(scene, 'hbHead', head, [0.24 * b, 0.27 * b, 0.27 * b], V(0, 0.08, 0.01), 'head', sk)];
 
   sk.limbNode = { head, armL: N.shoulderL, armR: N.shoulderR, legL: N.hipL, legR: N.hipR };
+  bake(root, scene);       // a few meshes per joint instead of dozens of pieces
   place(sk);
   return sk;
-}
-
-function buildBones(scene, M, sk, glow) {
-  const bone = M.bone, dark = M.dark, N = sk.nodes, { hips, spine, neck, head } = N;
-  // pelvis
-  part('pelvis', hips, MeshBuilder.CreateTorus('pelvis', { diameter: 0.24, thickness: 0.06, tessellation: 12 }, scene), V(0, 0, 0), bone).scaling.set(1.1, 1.6, 0.8);
-  // spine and ribs
-  for (let i = 0; i < 6; i++) part('vert', spine, MeshBuilder.CreateBox('vert', { width: 0.06, height: 0.07, depth: 0.06 }, scene), V(0, 0.06 + i * 0.09, -0.06), bone);
-  for (let i = 0; i < 4; i++) {
-    const rib = part('rib', spine, MeshBuilder.CreateTorus('rib', { diameter: 0.3 - i * 0.03 + (i === 0 ? -0.04 : 0), thickness: 0.025, tessellation: 14 }, scene), V(0, 0.27 + i * 0.075, 0), bone);
-    rib.scaling.set(1, 1, 0.75);
-  }
-  part('sternum', spine, MeshBuilder.CreateBox('sternum', { width: 0.04, height: 0.2, depth: 0.03 }, scene), V(0, 0.38, 0.1), bone);
-  part('clav', spine, MeshBuilder.CreateCylinder('clav', { height: 0.44, diameter: 0.04, tessellation: 6 }, scene), V(0, 0.56, 0.01), bone, V(0, 0, Math.PI / 2));
-  part('neckb', neck, MeshBuilder.CreateCylinder('neckb', { height: 0.12, diameter: 0.05, tessellation: 6 }, scene), V(0, 0.03, -0.02), bone);
-  // skull
-  const skull = part('skull', head, MeshBuilder.CreateSphere('skull', { diameter: 0.24, segments: 12 }, scene), V(0, 0.1, 0), bone);
-  skull.scaling.set(0.88, 1, 1.08);
-  part('face', head, MeshBuilder.CreateBox('face', { width: 0.15, height: 0.08, depth: 0.08 }, scene), V(0, 0.02, 0.07), bone);
-  N.jaw = part('jaw', head, MeshBuilder.CreateBox('jaw', { width: 0.13, height: 0.04, depth: 0.11 }, scene), V(0, -0.04, 0.06), bone);
-  for (const sx of [-1, 1]) {
-    part('socket', head, MeshBuilder.CreateSphere('socket', { diameter: 0.065, segments: 6 }, scene), V(sx * 0.045, 0.1, 0.105), dark);
-    const eye = part('eye', head, MeshBuilder.CreateSphere('eye', { diameter: 0.024, segments: 6 }, scene), V(sx * 0.045, 0.1, 0.122), eyeMat);
-    sk.eyes.push(eye);
-    if (glow) glow.addIncludedOnlyMesh(eye);
-  }
-  part('nose', head, MeshBuilder.CreateBox('nose', { width: 0.025, height: 0.035, depth: 0.02 }, scene), V(0, 0.05, 0.13), dark);
-  // arms: shoulder -> elbow; the right hand holds a jagged bone blade
-  for (const side of ['L', 'R']) {
-    const sh = N['shoulder' + side], el = N['elbow' + side];
-    part('upper', sh, MeshBuilder.CreateCylinder('upper', { height: 0.3, diameterTop: 0.045, diameterBottom: 0.035, tessellation: 6 }, scene), V(0, -0.15, 0), bone);
-    part('fore', el, MeshBuilder.CreateCylinder('fore', { height: 0.27, diameter: 0.03, tessellation: 6 }, scene), V(0, -0.135, 0), bone);
-    part('hand', el, MeshBuilder.CreateBox('hand', { width: 0.07, height: 0.09, depth: 0.03 }, scene), V(0, -0.31, 0), bone);
-    if (side === 'R') part('blade', el, MeshBuilder.CreateBox('blade', { width: 0.025, height: 0.07, depth: 0.55 }, scene), V(0, -0.33, 0.24), bladeMat);
-  }
-  // legs: hip -> knee
-  for (const side of ['L', 'R']) {
-    const hp = N['hip' + side], kn = N['knee' + side];
-    part('thigh', hp, MeshBuilder.CreateCylinder('thigh', { height: 0.45, diameterTop: 0.055, diameterBottom: 0.04, tessellation: 6 }, scene), V(0, -0.225, 0), bone);
-    part('kneecap', kn, MeshBuilder.CreateSphere('kneecap', { diameter: 0.06, segments: 5 }, scene), V(0, 0, 0.02), bone);
-    part('shin', kn, MeshBuilder.CreateCylinder('shin', { height: 0.44, diameter: 0.038, tessellation: 6 }, scene), V(0, -0.22, 0), bone);
-    part('foot', kn, MeshBuilder.CreateBox('foot', { width: 0.07, height: 0.04, depth: 0.17 }, scene), V(0, -0.46, 0.05), bone);
-  }
-}
-
-let gMats = null;
-function goblinMats(scene) {
-  if (gMats) return gMats;
-  const mk = (n, d, sp = 0.05) => { const m = new StandardMaterial(n, scene); m.diffuseColor = d; m.specularColor = new Color3(sp, sp, sp); m.maxSimultaneousLights = 10; return m; };
-  const eye = new StandardMaterial('gEye', scene);
-  eye.emissiveColor = new Color3(1, 0.32, 0.08); eye.diffuseColor = Color3.Black(); eye.disableLighting = true;
-  gMats = {
-    skin: mk('gSkin', new Color3(0.33, 0.45, 0.18), 0.18),        // warty green
-    dskin: mk('gSkinD', new Color3(0.24, 0.32, 0.14), 0.1),
-    leather: mk('gLeather', new Color3(0.3, 0.19, 0.1), 0.1),
-    fur: mk('gFur', new Color3(0.22, 0.17, 0.12)),
-    tooth: mk('gTooth', new Color3(0.78, 0.72, 0.55), 0.2),
-    metal: mk('gMetal', new Color3(0.32, 0.3, 0.28), 0.6),
-    club: mk('gClub', new Color3(0.28, 0.18, 0.1)),
-    eye,
-  };
-  return gMats;
-}
-
-// a goblin: big ears, hooked nose, glowing orange eyes, leather scraps. The brute is the same breed,
-// grown huge: thick limbs, tusks, a shoulder plate and a spiked club.
-function buildGoblin(scene, M, sk, glow, brute) {
-  const G = goblinMats(scene), N = sk.nodes, { hips, spine, neck, head } = N;
-  const T = brute ? 1.35 : 1;   // limb thickness
-  // hips: loincloth and belt
-  part('ghips', hips, MeshBuilder.CreateBox('ghips', { width: 0.32, height: 0.16, depth: 0.22 }, scene), V(0, -0.02, 0), G.leather);
-  part('gloin', hips, MeshBuilder.CreateBox('gloin', { width: 0.16, height: 0.26, depth: 0.02 }, scene), V(0, -0.16, 0.115), G.fur);
-  part('gbelt', hips, MeshBuilder.CreateBox('gbelt', { width: 0.34, height: 0.04, depth: 0.24 }, scene), V(0, 0.06, 0), G.club);
-  // torso: pot belly for the small ones, a barrel chest for the brute
-  const chest = part('gchest', spine, MeshBuilder.CreateSphere('gchest', { diameter: brute ? 0.56 : 0.44, segments: 10 }, scene), V(0, 0.3, 0), G.skin);
-  chest.scaling.set(brute ? 1.05 : 0.95, brute ? 1.25 : 1.35, brute ? 0.78 : 0.72);
-  part('gvest', spine, MeshBuilder.CreateCylinder('gvest', { height: 0.3, diameterTop: brute ? 0.5 : 0.4, diameterBottom: brute ? 0.52 : 0.42, tessellation: 10 }, scene), V(0, 0.38, -0.02), G.leather).scaling.z = 0.75;
-  if (brute) {
-    // shoulder plate, chain and a belly scar
-    const plate = part('gplate', spine, MeshBuilder.CreateSphere('gplate', { diameter: 0.3, segments: 8, slice: 0.5 }, scene), V(-0.3, 0.58, 0), G.metal);
-    plate.scaling.set(1, 0.7, 1); plate.rotation.z = 0.35;
-    for (let i = 0; i < 4; i++) part('gspike', spine, MeshBuilder.CreateCylinder('gspike', { height: 0.09, diameterTop: 0, diameterBottom: 0.04, tessellation: 5 }, scene), V(-0.38 + i * 0.05, 0.66 - i * 0.012, -0.02 + (i % 2) * 0.05), G.tooth);
-    part('gstrap', spine, MeshBuilder.CreateBox('gstrap', { width: 0.06, height: 0.66, depth: 0.04 }, scene), V(0, 0.33, 0.19), G.club).rotation.z = 0.6;
-  }
-  part('gneck', neck, MeshBuilder.CreateCylinder('gneck', { height: 0.12, diameter: 0.1 * T, tessellation: 8 }, scene), V(0, 0.02, 0.01), G.dskin);
-  // head: wide and flat, long ears, hooked nose, a mouth full of crooked teeth
-  const skull = part('gskull', head, MeshBuilder.CreateSphere('gskull', { diameter: 0.25, segments: 12 }, scene), V(0, 0.1, 0), G.skin);
-  skull.scaling.set(brute ? 1.15 : 1.05, brute ? 0.9 : 0.95, 1);
-  part('gbrow', head, MeshBuilder.CreateBox('gbrow', { width: 0.2, height: 0.035, depth: 0.06 }, scene), V(0, 0.15, 0.1), G.dskin).rotation.x = 0.2;
-  const nose = part('gnose', head, MeshBuilder.CreateCylinder('gnose', { height: 0.11, diameterTop: 0.01, diameterBottom: 0.05, tessellation: 6 }, scene), V(0, 0.07, 0.15), G.skin);
-  nose.rotation.x = 1.25;
-  for (const sx of [-1, 1]) {
-    const ear = part('gear', head, MeshBuilder.CreateCylinder('gear', { height: brute ? 0.16 : 0.24, diameterTop: 0, diameterBottom: 0.09, tessellation: 4 }, scene), V(sx * 0.15, 0.13, -0.01), G.skin);
-    ear.rotation.set(0, 0, -sx * 1.15); ear.scaling.z = 0.35;
-    part('gsocket', head, MeshBuilder.CreateSphere('gsocket', { diameter: 0.055, segments: 6 }, scene), V(sx * 0.055, 0.11, 0.105), M.dark);
-    const eye = part('geye', head, MeshBuilder.CreateSphere('geye', { diameter: 0.026, segments: 6 }, scene), V(sx * 0.055, 0.11, 0.125), G.eye);
-    sk.eyes.push(eye);
-    if (glow) glow.addIncludedOnlyMesh(eye);
-  }
-  N.jaw = part('gjaw', head, MeshBuilder.CreateBox('gjaw', { width: brute ? 0.2 : 0.16, height: 0.05, depth: 0.12 }, scene), V(0, -0.02, 0.06), G.skin);
-  part('gmouth', head, MeshBuilder.CreateBox('gmouth', { width: 0.12, height: 0.02, depth: 0.02 }, scene), V(0, 0.015, 0.125), M.dark);
-  for (const sx of [-1, 1]) {
-    if (brute) part('gtusk', N.jaw, MeshBuilder.CreateCylinder('gtusk', { height: 0.08, diameterTop: 0, diameterBottom: 0.03, tessellation: 5 }, scene), V(sx * 0.06, 0.05, 0.05), G.tooth);
-    else part('gfang', head, MeshBuilder.CreateCylinder('gfang', { height: 0.035, diameterTop: 0, diameterBottom: 0.015, tessellation: 4 }, scene), V(sx * 0.035, 0.0, 0.128), G.tooth).rotation.x = Math.PI;
-  }
-  // arms: long and wiry (small) or massive (brute)
-  for (const side of ['L', 'R']) {
-    const sh = N['shoulder' + side], el = N['elbow' + side];
-    part('gupper', sh, MeshBuilder.CreateCylinder('gupper', { height: 0.31, diameterTop: 0.08 * T, diameterBottom: 0.06 * T, tessellation: 8 }, scene), V(0, -0.15, 0), G.skin);
-    part('gfore', el, MeshBuilder.CreateCylinder('gfore', { height: 0.28, diameterTop: 0.065 * T, diameterBottom: 0.055 * T, tessellation: 8 }, scene), V(0, -0.14, 0), G.skin);
-    part('gwrap', el, MeshBuilder.CreateCylinder('gwrap', { height: 0.07, diameter: 0.075 * T, tessellation: 8 }, scene), V(0, -0.22, 0), G.leather);
-    part('ghand', el, MeshBuilder.CreateBox('ghand', { width: 0.08 * T, height: 0.1, depth: 0.05 * T }, scene), V(0, -0.32, 0.01), G.dskin);
-    if (side === 'R') {
-      if (brute) {
-        // spiked club, held out in front
-        const club = part('gclub', el, MeshBuilder.CreateCylinder('gclub', { height: 0.8, diameterTop: 0.15, diameterBottom: 0.05, tessellation: 8 }, scene), V(0, -0.35, 0.36), G.club);
-        club.rotation.x = Math.PI / 2;
-        for (let i = 0; i < 6; i++) {
-          const a = i * Math.PI / 3, spike = part('gcspike', club, MeshBuilder.CreateCylinder('gcspike', { height: 0.07, diameterTop: 0, diameterBottom: 0.03, tessellation: 4 }, scene), V(Math.cos(a) * 0.07, 0.3 - (i % 2) * 0.1, Math.sin(a) * 0.07), G.metal);
-          spike.rotation.set(Math.sin(a) * 1.57, 0, -Math.cos(a) * 1.57);
-        }
-      } else {
-        part('gdagger', el, MeshBuilder.CreateBox('gdagger', { width: 0.03, height: 0.012, depth: 0.3 }, scene), V(0, -0.34, 0.17), G.metal);
-        part('ghilt', el, MeshBuilder.CreateBox('ghilt', { width: 0.07, height: 0.02, depth: 0.02 }, scene), V(0, -0.34, 0.03), G.club);
-      }
-    }
-  }
-  // legs: short and bandy, bare feet
-  for (const side of ['L', 'R']) {
-    const hp = N['hip' + side], kn = N['knee' + side];
-    part('gthigh', hp, MeshBuilder.CreateCylinder('gthigh', { height: 0.45, diameterTop: 0.11 * T, diameterBottom: 0.075 * T, tessellation: 8 }, scene), V(0, -0.225, 0), brute ? G.leather : G.skin);
-    part('gshin', kn, MeshBuilder.CreateCylinder('gshin', { height: 0.44, diameterTop: 0.075 * T, diameterBottom: 0.06 * T, tessellation: 8 }, scene), V(0, -0.22, 0), G.skin);
-    part('gfoot', kn, MeshBuilder.CreateBox('gfoot', { width: 0.1 * T, height: 0.05, depth: 0.22 }, scene), V(0, -0.46, 0.06), G.dskin);
-  }
-}
-
-// a shambling corpse: grey-green flesh, a rotten tunic, sunken yellow eyes
-function buildZombie(scene, M, sk, glow) {
-  const Z = zombieMats(scene), N = sk.nodes, { hips, spine, neck, head } = N;
-  const r = (a, b) => a + Math.random() * (b - a);
-  // hips and belt of rags
-  part('zhips', hips, MeshBuilder.CreateBox('zhips', { width: 0.34, height: 0.18, depth: 0.22 }, scene), V(0, -0.02, 0), Z.cloth);
-  for (let i = 0; i < 5; i++) {
-    const rag = part('zrag', hips, MeshBuilder.CreateBox('zrag', { width: r(0.06, 0.1), height: r(0.16, 0.28), depth: 0.02 }, scene), V(-0.13 + i * 0.065, -0.17, 0.115), Z.rag);
-    rag.rotation.z = r(-0.15, 0.15);
-  }
-  // torso: a tunic over a sagging, slightly lopsided chest
-  const chest = part('zchest', spine, MeshBuilder.CreateCylinder('zchest', { height: 0.56, diameterTop: 0.42, diameterBottom: 0.34, tessellation: 10 }, scene), V(0, 0.3, 0), Z.cloth);
-  chest.scaling.set(1, 1, 0.66);
-  part('zwound', spine, MeshBuilder.CreateSphere('zwound', { diameter: 0.11, segments: 6 }, scene), V(0.08, 0.36, 0.12), Z.rot).scaling.set(1, 1.4, 0.4);
-  // a tear in the tunic shows the ribs beneath
-  part('ztear', spine, MeshBuilder.CreateBox('ztear', { width: 0.13, height: 0.13, depth: 0.02 }, scene), V(-0.07, 0.22, 0.112), M.dark);
-  for (let i = 0; i < 3; i++) part('zrib', spine, MeshBuilder.CreateBox('zrib', { width: 0.12, height: 0.014, depth: 0.02 }, scene), V(-0.07, 0.18 + i * 0.04, 0.122), M.bone);
-  part('zneck', neck, MeshBuilder.CreateCylinder('zneck', { height: 0.14, diameter: 0.1, tessellation: 8 }, scene), V(0, 0.02, 0), Z.skin);
-  // head: bald and bloated, with a slack jaw and a few strands of hair
-  const skull = part('zskull', head, MeshBuilder.CreateSphere('zskull', { diameter: 0.26, segments: 12 }, scene), V(0, 0.1, 0), Z.skin);
-  skull.scaling.set(0.92, 1.05, 1.02);
-  part('zbrow', head, MeshBuilder.CreateBox('zbrow', { width: 0.19, height: 0.04, depth: 0.05 }, scene), V(0, 0.14, 0.1), Z.skin);
-  part('zhair', head, MeshBuilder.CreateSphere('zhair', { diameter: 0.25, segments: 8, slice: 0.45 }, scene), V(0.01, 0.13, -0.02), Z.hair).rotation.z = 0.3;
-  part('zcheek', head, MeshBuilder.CreateSphere('zcheek', { diameter: 0.07, segments: 5 }, scene), V(-0.08, 0.04, 0.08), Z.rot);
-  N.jaw = part('zjaw', head, MeshBuilder.CreateBox('zjaw', { width: 0.15, height: 0.05, depth: 0.12 }, scene), V(0, -0.03, 0.05), Z.skin);
-  part('zmouth', head, MeshBuilder.CreateBox('zmouth', { width: 0.1, height: 0.03, depth: 0.02 }, scene), V(0, 0.0, 0.12), M.dark);
-  for (const sx of [-1, 1]) {
-    part('zsocket', head, MeshBuilder.CreateSphere('zsocket', { diameter: 0.06, segments: 6 }, scene), V(sx * 0.05, 0.09, 0.105), M.dark);
-    const eye = part('zeye', head, MeshBuilder.CreateSphere('zeye', { diameter: 0.022, segments: 6 }, scene), V(sx * 0.05, 0.09, 0.125), Z.eye);
-    sk.eyes.push(eye);
-    if (glow) glow.addIncludedOnlyMesh(eye);
-  }
-  // arms: torn sleeves, bare grasping hands
-  for (const side of ['L', 'R']) {
-    const sh = N['shoulder' + side], el = N['elbow' + side];
-    part('zsleeve', sh, MeshBuilder.CreateCylinder('zsleeve', { height: 0.22, diameterTop: 0.13, diameterBottom: 0.11, tessellation: 8 }, scene), V(0, -0.09, 0), Z.cloth);
-    part('zupper', sh, MeshBuilder.CreateCylinder('zupper', { height: 0.3, diameterTop: 0.09, diameterBottom: 0.075, tessellation: 8 }, scene), V(0, -0.15, 0), Z.skin);
-    part('zfore', el, MeshBuilder.CreateCylinder('zfore', { height: 0.28, diameterTop: 0.075, diameterBottom: 0.06, tessellation: 8 }, scene), V(0, -0.14, 0), Z.skin);
-    part('zhand', el, MeshBuilder.CreateBox('zhand', { width: 0.09, height: 0.12, depth: 0.04 }, scene), V(0, -0.33, 0.01), Z.skin);
-    for (let i = 0; i < 3; i++) part('zfinger', el, MeshBuilder.CreateBox('zfinger', { width: 0.018, height: 0.08, depth: 0.018 }, scene), V(-0.03 + i * 0.03, -0.42, 0.03), Z.skin).rotation.x = 0.4;
-    if (side === 'L') part('zgash', el, MeshBuilder.CreateBox('zgash', { width: 0.03, height: 0.12, depth: 0.065 }, scene), V(0.03, -0.12, 0), Z.rot);
-  }
-  // legs: ragged trousers, one bare shin
-  for (const side of ['L', 'R']) {
-    const hp = N['hip' + side], kn = N['knee' + side];
-    part('zthigh', hp, MeshBuilder.CreateCylinder('zthigh', { height: 0.46, diameterTop: 0.15, diameterBottom: 0.11, tessellation: 8 }, scene), V(0, -0.225, 0), Z.cloth);
-    part('zshin', kn, MeshBuilder.CreateCylinder('zshin', { height: 0.44, diameterTop: 0.09, diameterBottom: 0.07, tessellation: 8 }, scene), V(0, -0.22, 0), side === 'L' ? Z.skin : Z.rag);
-    part('zfoot', kn, MeshBuilder.CreateBox('zfoot', { width: 0.1, height: 0.06, depth: 0.2 }, scene), V(0, -0.46, 0.05), Z.skin);
-  }
 }
 
 function place(sk) {
@@ -331,7 +133,7 @@ function chooseTarget(sk, world) {
 }
 
 export function updateSkeleton(sk, dt, world) {
-  if (sk.body.dead) return;
+  if (sk.body.dead) { if (sk.dying) dieTick(sk, dt); return; }
   const { level } = world;
   const player = chooseTarget(sk, world) || world.players[0];
   const flow = world.flowFor(player);
@@ -411,7 +213,7 @@ export function updateSkeleton(sk, dt, world) {
   if (sk.knock) { moveBody(level, sk, sk.knock.x * dt * 4, sk.knock.z * dt * 4, world.others); sk.knock.x *= 0.8; sk.knock.z *= 0.8; if (Math.abs(sk.knock.x) + Math.abs(sk.knock.z) < 0.01) sk.knock = null; }
   settle(level, sk, dt);
   place(sk);
-  animate(sk, dt, moving, ab);
+  animate(sk, dt, moving, ab, level);
 }
 
 export function wake(sk, world) {
@@ -427,6 +229,7 @@ export function hitSkeleton(sk, zone, base, dir, world) {
   const res = applyHit(sk.body, zone, base);
   if (!res) return null;
   sk.hitFlash = 0.15;
+  flinch(sk, zone, dir);
   if (sk.state === 'dormant') { sk.state = 'chase'; world.events.push({ type: 'wake', sk }); }
   if (res.killed) return res;
   if (res.severed) sever(sk, zone, dir, world);
@@ -462,19 +265,17 @@ export function killSkeleton(sk, res, dir, world) {
   const N = sk.nodes;
   if (sk.kind !== 'skeleton') {
     // flesh doesn't fall apart: it topples over in one piece (losing its head to a killing head blow)
+    // their knees go, then they topple (forwards if struck from behind, else backwards) and land in a heap
     for (const e of sk.eyes) e.material = sk.root.getScene().getMaterialByName('darkMat');
     if (res.cause === 'head' && !N.head.metadata?.loose) world.debris.add(N.head, dir, 3.2);
-    N.hips.position.y = 0.2; N.spine.rotation.set(0.2, 0, 0);
-    world.debris.add(sk.root, dir, 0.5);
+    const fx = Math.sin(sk.yaw), fz = Math.cos(sk.yaw);
+    sk.dying = { t: 0, fwd: dir.x * fx + dir.z * fz > 0.05 ? 1 : -1, side: Math.random() < 0.5 ? -1 : 1, slow: sk.kind === 'brute' ? 1.35 : 1, y0: sk.yaw };
     return;
   }
-  if (res.cause === 'head') world.debris.add(N.head, dir, 4.2);
+  // bones: the skeleton sags, then drops apart into a heap where it stood (a killing head blow still sends the skull flying)
   for (const e of sk.eyes) e.material = sk.root.getScene().getMaterialByName('darkMat');
-  for (const k of ['armL', 'armR', 'legL', 'legR']) if (!sk.limbNode[k].metadata?.loose) world.debris.add(sk.limbNode[k], dir, 0.9);
-  if (res.cause !== 'head' && !N.head.metadata?.loose) world.debris.add(N.head, dir, 1.4);
-  world.debris.add(N.spine, dir, 0.7);
-  world.debris.add(N.hips, dir, 0.3);
-  sk.root.setEnabled(false);
+  if (res.cause === 'head') world.debris.add(N.head, dir, 4.2);
+  sk.dying = { t: 0, bones: true, dir, world };
 }
 
 // ------------------------------------------------------------------ guests: follow the host's snapshots
@@ -485,8 +286,8 @@ export function snapSkeleton(sk) {
   return [sk.id, +sk.x.toFixed(2), +sk.z.toFixed(2), +sk.h.toFixed(2), +sk.yaw.toFixed(2), STATES.indexOf(sk.state), +(sk.t2 || 0).toFixed(2), sk.body.dead ? 1 : 0];
 }
 
-export function puppetSkeleton(sk, dt, snap) {
-  if (sk.body.dead) return;
+export function puppetSkeleton(sk, dt, snap, level = null) {
+  if (sk.body.dead) { if (sk.dying) dieTick(sk, dt); return; }
   sk.t += dt;
   sk.hitFlash = Math.max(0, sk.hitFlash - dt);
   let moving = 0;
@@ -504,12 +305,76 @@ export function puppetSkeleton(sk, dt, snap) {
     moving = sp > 0.2 ? Math.min(1, sp / 1.2) : 0;
   }
   place(sk);
-  animate(sk, dt, moving, abilities(sk.body));
+  animate(sk, dt, moving, abilities(sk.body), level);
+}
+
+// ------------------------------------------------------------------ hits and deaths
+
+// a hit jerks the part that was struck: head snaps back, an arm is flung, a leg buckles, the body doubles over
+export function flinch(sk, zone, dir) {
+  if (sk.body.dead) return;
+  const rx = dir ? dir.x * Math.cos(sk.yaw) - dir.z * Math.sin(sk.yaw) : 0;   // which way across the body the blow went
+  sk.flinch = { zone, t: 0.42, side: rx > 0 ? 1 : -1 };
+}
+
+const ease = t => t * t * (3 - 2 * t);
+function dieTick(sk, dt) {
+  const D = sk.dying, N = sk.nodes;
+  if (D.done) return;
+  D.t += dt;
+  if (D.bones) {
+    // sag for a moment, then let every piece drop
+    const k = Math.min(1, D.t / 0.22);
+    N.hips.position.y = 0.95 - 0.3 * k; N.spine.rotation.x = 0.12 + 0.5 * k; N.head.rotation.x = 0.4 * k;
+    for (const s of ['L', 'R']) { if (!N['knee' + s].metadata?.loose) N['knee' + s].rotation.x = 1.2 * k; if (!N['hip' + s].metadata?.loose) N['hip' + s].rotation.x = -0.7 * k; }
+    if (D.t >= 0.22) {
+      const { dir, world } = D, soft = { x: dir.x * 0.3, y: 0, z: dir.z * 0.3 };
+      for (const z of ['armL', 'armR', 'legL', 'legR']) if (!sk.limbNode[z].metadata?.loose) world.debris.add(sk.limbNode[z], soft, 0.35, 0.3);
+      if (!N.head.metadata?.loose) world.debris.add(N.head, soft, 0.5, 0.4);
+      world.debris.add(N.spine, soft, 0.25, 0.2);
+      world.debris.add(N.hips, soft, 0.1, 0.1);
+      sk.root.setEnabled(false);
+      D.done = true;
+    }
+    return;
+  }
+  const t = D.t / D.slow, f = D.fwd;
+  // 0 - 0.3: knees give way; 0.3 - 0.95: topples, faster as it goes; then a small bounce and stillness
+  const buckle = ease(Math.min(1, t / 0.3));
+  const fall = t < 0.3 ? 0 : Math.min(1, ((t - 0.3) / 0.65) ** 2);
+  const bounce = t > 0.95 ? Math.sin(Math.min(1, (t - 0.95) / 0.25) * Math.PI) * 0.07 : 0;
+  sk.root.rotation.x = f * (1.42 * fall - bounce);
+  sk.root.rotation.y = D.y0 + D.side * 0.35 * fall;
+  sk.root.rotation.z = D.side * 0.12 * fall;
+  sk.root.position.y = sk.h + 0.13 * fall;
+  N.hips.position.y = 0.95 - 0.28 * buckle + 0.2 * fall;
+  N.spine.rotation.set((f > 0 ? 0.45 : -0.25) * buckle * (1 - fall * 0.6), 0, D.side * 0.15 * buckle);
+  if (!N.head.metadata?.loose) N.head.rotation.set((f > 0 ? 0.3 : -0.5) * buckle - f * 0.3 * fall, 0, D.side * 0.6 * fall);
+  for (const s of ['L', 'R']) {
+    const sx = s === 'L' ? -1 : 1;
+    if (!N['hip' + s].metadata?.loose) { N['hip' + s].rotation.x = -0.75 * buckle * (1 - fall * 0.7) - (s === 'L' ? 0.25 : 0) * fall; N['knee' + s].rotation.x = 1.1 * buckle * (1 - fall * 0.5); }
+    if (!N['shoulder' + s].metadata?.loose) {
+      // arms go limp, then fling out as the body hits the ground
+      N['shoulder' + s].rotation.set(-0.15 + f * 0.6 * fall + (s === 'R' ? 0.4 : -0.2) * fall, 0, sx * (0.25 * buckle + 0.9 * fall));
+      N['elbow' + s].rotation.x = -0.3 - 0.4 * fall;
+    }
+  }
+  if (N.jaw) N.jaw.rotation.x = 0.4;
+  if (t > 1.3) D.done = true;
+}
+
+// how to bend hip and knee so a foot rises by s (thigh a, shin b, knee bend k); all in the body's own units
+function legIK(k, s, a = 0.45, b = 0.48) {
+  if (Math.abs(s) < 0.002) return [0, 0];
+  const L = Math.sqrt(a * a + b * b + 2 * a * b * Math.cos(k));
+  const L2 = Math.max(0.42, Math.min(a + b - 0.001, L - s));
+  const k2 = Math.acos(Math.max(-1, Math.min(1, (L2 * L2 - a * a - b * b) / (2 * a * b))));
+  return [-(Math.atan2(b * Math.sin(k2), a + b * Math.cos(k2)) - Math.atan2(b * Math.sin(k), a + b * Math.cos(k))), k2 - k];
 }
 
 // ------------------------------------------------------------------ procedural animation
 
-function animate(sk, dt, moving, ab) {
+function animate(sk, dt, moving, ab, level = null) {
   const N = sk.nodes, t = sk.t;
   const crawling = ab.crawling;
   const L = !sk.body.parts.legL.gone, R = !sk.body.parts.legR.gone;
@@ -584,7 +449,41 @@ function animate(sk, dt, moving, ab) {
     if (sk.state === 'strike') { headX = -0.6; spineX = 1.15; }
     if (!sk.body.parts.armL.gone && !sk.body.parts.armR.gone) { /* both arms pull */ }
   }
-  if (sk.hitFlash > 0) spineX -= sk.hitFlash * 1.2;
+  // breathing (the living-dead kind): the chest rises and falls; skeletons just rattle their jaws
+  const breath = sk.kind === 'skeleton' ? 0 : Math.sin(t * (sk.kind === 'goblin' ? 3.2 : 1.6) + sk.id);
+  N.spine.scaling.set(1 + breath * 0.012, 1 + breath * 0.01, 1 + breath * 0.03);
+  if (sk.kind !== 'skeleton') { shL[2] -= breath * 0.03; shR[2] += breath * 0.03; }
+  // flinch from the last hit
+  if (sk.flinch) {
+    const F = sk.flinch;
+    F.t -= dt;
+    if (F.t <= 0) sk.flinch = null;
+    else {
+      const x = F.t / 0.42, a = Math.sin(Math.min(1, (1 - x) * 4) * Math.PI / 2) * ease(x);   // snaps in, eases out
+      if (F.zone === 'head') { headX -= 0.75 * a; spineX -= 0.25 * a; headZ += F.side * 0.3 * a; }
+      else if (F.zone === 'torso') { spineX += 0.5 * a; hipsY -= 0.05 * a; headX += 0.3 * a; spineZ += F.side * 0.15 * a; }
+      else if (F.zone === 'armL') { shL[0] -= 0.9 * a; shL[2] -= 0.6 * a; elL -= 0.4 * a; spineZ -= 0.12 * a; }
+      else if (F.zone === 'armR') { shR[0] -= 0.9 * a; shR[2] += 0.6 * a; elR -= 0.4 * a; spineZ += 0.12 * a; }
+      else if (F.zone === 'legL') { knL += 0.9 * a; hipL -= 0.3 * a; hipsY -= 0.09 * a; spineZ -= 0.15 * a; }
+      else if (F.zone === 'legR') { knR += 0.9 * a; hipR -= 0.3 * a; hipsY -= 0.09 * a; spineZ += 0.15 * a; }
+    }
+  }
+  // feet on uneven ground (stairs, slopes, tomb lids): drop the hips to the lower foot, bend the other leg up
+  if (level && !crawling && sk.state !== 'dormant' && sk.state !== 'rising' && L && R) {
+    const sc = sk.st.scale || 1, hw = (SHAPE[sk.kind] || SHAPE.skeleton)[1] * sc;
+    const cy = Math.cos(sk.yaw), sy = Math.sin(sk.yaw);
+    const dh = [[-1, hipL], [1, hipR]].map(([sx, hp]) => {
+      const lx = sx * hw, lz = -Math.sin(hp) * 0.9 * sc;
+      return Math.max(-0.45, Math.min(0.45, heightAt(level, sk.x + lx * cy + lz * sy, sk.z - lx * sy + lz * cy) - sk.h)) / sc;
+    });
+    const drop = Math.min(0, dh[0], dh[1]);
+    sk.ik = sk.ik || [0, 0, 0];
+    const k = Math.min(1, dt * 12);
+    sk.ik[0] += (drop - sk.ik[0]) * k; sk.ik[1] += (dh[0] - drop - sk.ik[1]) * k; sk.ik[2] += (dh[1] - drop - sk.ik[2]) * k;
+    hipsY += sk.ik[0];
+    const [hl, kl] = legIK(knL, sk.ik[1]), [hr, kr] = legIK(knR, sk.ik[2]);
+    hipL += hl; knL += kl; hipR += hr; knR += kr;
+  }
 
   N.hips.position.y = hipsY;
   N.spine.rotation.set(spineX, 0, spineZ);
@@ -601,7 +500,7 @@ function animate(sk, dt, moving, ab) {
 
 export class Debris {
   constructor(level) { this.level = level; this.items = []; }
-  add(node, dir, force) {
+  add(node, dir, force, up = null) {
     const scene = node.getScene();
     node.metadata = { ...(node.metadata || {}), loose: true };
     node.computeWorldMatrix(true);
@@ -610,7 +509,8 @@ export class Debris {
     const r = () => Math.random() - 0.5;
     this.items.push({
       node, bounces: 0, rest: false,
-      v: new Vector3(dir.x * force + r() * 0.8, 1.2 + Math.random() * 1.6 * force * 0.5, dir.z * force + r() * 0.8),
+      v: up == null ? new Vector3(dir.x * force + r() * 0.8, 1.2 + Math.random() * 1.6 * force * 0.5, dir.z * force + r() * 0.8)
+        : new Vector3(dir.x * force + r() * 0.35, up * (0.4 + Math.random()), dir.z * force + r() * 0.35),   // a gentle drop, for a heap
       w: new Vector3(r() * 10, r() * 6, r() * 10),
     });
     if (this.items.length > 220) { const old = this.items.shift(); old.node.dispose(); }

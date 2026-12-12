@@ -27,7 +27,11 @@ The panel in the top-left shows the last one you hit, part by part. Press **H** 
 | Size and speed | man-sized, quick | man-sized, slow | small, very quick | huge, slow |
 | Head | one bolt or one sword blow | survives a bolt; one sword blow | anything kills it | two sword blows (or a bolt and a blow) |
 
-Zombies groan when they wake, growl before they grab, and topple over in one piece.
+Zombies groan when they wake, growl before they grab, and topple over in one piece: they buckle at the knees,
+then fall forward or back depending on where the killing blow came from.
+Skeletons sag, then come apart into a heap of bones. Every hit makes the dead flinch where it landed:
+a head snaps back, a torso twists, a struck leg buckles. The flesh ones breathe while they stand,
+and all of them keep their feet on stairs and ramps.
 Goblins cackle, dart in and stab with daggers; they wake from further away.
 Brutes roar, stomp, and swing a spiked club with long reach. They don't flinch once a swing has started,
 and a club blow pushes almost half its damage through a raised shield, so time your blocks.
@@ -136,6 +140,11 @@ change it in the lobby). Each player is a hooded adventurer in their colour, wit
 and crossbow or a sword and shield. The weapon not in hand is carried: the sword sheathed at the hip,
 the crossbow slung on the back. Partners see each other aim, swing and raise their shields.
 
+The models are sculpted in code: faces with noses, eyes, brows and ears, a beard or a braid, boots, bracers, a laced
+jerkin and a cloak in three hinged pieces that swings when you turn, streams when you run and lifts when you jump.
+Weapons are carried low and relaxed, and come up to the shoulder when a partner aims or has just fired.
+Players shift their weight when idle, breathe, tuck their legs in a jump, and keep their feet on the steps.
+
 ## Map
 
 A see-through map in the top-right corner, centred on you. Left and right on the map match left and right
@@ -164,7 +173,10 @@ js/main.js       scene, player, crossbow, HUD, game loop
 js/map.js        the level grid (one character per 3 m cell), heights, pathfinding, line of sight
 js/physics.js    grid collision for the player and skeletons (no Babylon: can run on a co-op host)
 js/zones.js      hit-zone damage rules (no Babylon)
-js/skeleton.js   skeleton and zombie models, hitboxes, AI, animation, falling bones
+js/skeleton.js   the dead: hitboxes, AI, animation, flinching, deaths, falling bones
+js/models.js     sculpted skeleton, zombie, goblin and brute models
+js/shapes.js     modelling helpers: lathes, tapered limbs, tubes, sculpting, merging meshes per joint
+js/avatar.js     the players' adventurer models and their animation
 js/level.js      builds walls, niches, ribs, water, cliffs, decor and torches from the grid
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
 js/textures.js   procedural stone, rock, ripple, bone, flame and cobweb textures

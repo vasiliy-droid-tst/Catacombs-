@@ -7,7 +7,7 @@ import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, S
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame } from './level.js';
-import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton } from './skeleton.js';
+import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch } from './skeleton.js';
 import { ZONES } from './zones.js';
 import { makeSprite } from './textures.js';
 import { Input, isTouchDevice } from './input.js';
@@ -403,10 +403,11 @@ function updateMirrors() {
   }
 }
 let selfAv = null;
+const groundAt = (x, z) => heightAt(level, x, z);    // avatars plant their feet on steps and slopes
 function makeSelf() {
   if (selfAv && selfAv.id === myId && selfAv.look === myLook) return;
   selfAv?.dispose();
-  selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true, look: myLook });
+  selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true, look: myLook, ground: groundAt });
   selfAv.setLayer(SELF_LAYER);
   sleeveMat.diffuseColor = Color3.FromHexString(COLORS[myId % COLORS.length]).scale(0.3).add(new Color3(0.12, 0.1, 0.08));
 }
@@ -511,7 +512,7 @@ function aimDir(x = 0, y = 0, z = 1) {
 function fire() {
   if (player.weapon === 'gun') { fireGun(); return; }
   if (player.reload > 0 || player.dead) return;
-  player.reload = BOLT.reload; player.recoil = 1; stats.shots++;
+  player.reload = BOLT.reload; player.recoil = 1; stats.shots++; player.firedT = time;
   sound.twang();
   const origin = camera.globalPosition.clone();
   const dir = aimDir();
@@ -526,7 +527,7 @@ function fire() {
     const { zone, sk } = pick.pickedMesh.metadata;
     if (isGuest()) {
       // the host decides the damage; show the impact straight away so it feels instant
-      fleshFx(sk, pt, 18); hitSound(sk, pt, zone === 'head');
+      fleshFx(sk, pt, 18); hitSound(sk, pt, zone === 'head'); flinch(sk, zone, dir);
       net.send({ t: 'hit', w: 'bow', sk: sk.id, zone, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
     } else authHit(myId, sk, zone, dir, pt, BOLT.dmg);
   } else {
@@ -539,6 +540,7 @@ function fireGun() {
   if (player.reload > 0 || player.dead || player.gunReload > 0 || player.swap > 0) return;
   if (player.shells <= 0) { startReload(); return; }
   player.shells--; showShells();
+  player.firedT = time;
   player.reload = GUN.between; player.recoil = 1.6; player.shake = Math.max(player.shake, 0.22); stats.shots++;
   player.litT = stats.t + TORCH.blastShow;
   sound.boom();
@@ -565,7 +567,7 @@ function fireGun() {
   if (net) net.send({ t: 'fire', w: 'gun', id: myId, x: player.x, z: player.z });
   if (!hits.length) return;
   if (isGuest()) {
-    for (const h of hits) fleshFx(h.sk, h.pt, 8);
+    for (const h of hits) { fleshFx(h.sk, h.pt, 8); flinch(h.sk, h.zone, h.d); }
     hitSound(hits[0].sk, hits[0].pt, hits.some(h => h.zone === 'head'));
     net.send({ t: 'blast', list: hits.map(h => ({ sk: h.sk.id, zone: h.zone, dmg: h.dmg, dir: [h.d.x, h.d.y, h.d.z], pt: [h.pt.x, h.pt.y, h.pt.z] })) });
   } else blastHits(myId, hits);
@@ -628,7 +630,7 @@ function swordBlow() {
     if (pick.pickedMesh.metadata.pick === 'zone') {
       const { zone, sk } = pick.pickedMesh.metadata;
       if (isGuest()) {
-        fleshFx(sk, pt, 18); hitSound(sk, pt, zone === 'head');
+        fleshFx(sk, pt, 18); hitSound(sk, pt, zone === 'head'); flinch(sk, zone, fwd);
         net.send({ t: 'hit', w: 'sword', sk: sk.id, zone, dir: [fwd.x, fwd.y, fwd.z], pt: [pt.x, pt.y, pt.z] });
       } else authHit(myId, sk, zone, fwd, pt, SWORD.dmg);
       player.shake = Math.max(player.shake, 0.08);
@@ -677,7 +679,7 @@ function showShells() {
 }
 // is this player holding the shield up towards the attacker?
 function shieldBlocks(p, sk) {
-  const up = p === player ? player.blocking : !!p.blk;
+  const up = p === player ? player.blocking : p.blk === 1;   // (2 means aiming)
   if (!up || p.dead) return null;
   let d = Math.atan2(sk.x - p.x, sk.z - p.z) - (p === player ? input.yaw : p.yaw);
   while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
@@ -757,7 +759,7 @@ function authHit(by, sk, zone, dir, pt, dmg = BOLT.dmg, opts = {}) {
 function showImpact(by, sk, res, dir, pt, w, opts = {}) {
   const mine = by === myId;
   const zombie = sk.kind !== 'skeleton';
-  if (!(isGuest() && mine)) { fleshFx(sk, pt, res.killed ? 40 : 18); hitSound(sk, pt, res.zone === 'head'); }
+  if (!(isGuest() && mine)) { fleshFx(sk, pt, res.killed ? 40 : 18); hitSound(sk, pt, res.zone === 'head'); if (isGuest() && !res.killed) flinch(sk, res.zone, dir); }
   else if (res.killed) fleshFx(sk, pt, 30);
   if (res.severed) { if (zombie) sound.squelch(pt); else sound.crack(pt); if (isGuest()) sever(sk, res.zone, dir, w); }
   if (res.killed) { killSkeleton(sk, res, dir, w); if (zombie) { sound.squelch(pt); setTimeout(() => sound.thud(sk), 450); } else sound.clatter(pt); }
@@ -1083,7 +1085,7 @@ function tick(dt) {
   if (!isGuest()) for (const p of w.players) p.lit = isLit(p);
   for (const sk of skeletons) {
     const before = Math.floor(sk.phase / Math.PI);
-    if (isGuest()) puppetSkeleton(sk, dt, skSnaps.get(sk.id));
+    if (isGuest()) puppetSkeleton(sk, dt, skSnaps.get(sk.id), level);
     else updateSkeleton(sk, dt, w);
     if (Math.floor(sk.phase / Math.PI) !== before && !sk.body.dead) { if (sk.kind === 'brute') sound.stomp(sk); else sound.shuffle(sk); }
   }
@@ -1115,7 +1117,7 @@ function revivedMe() { player.dead = false; $('downMsg').hidden = true; sound.ra
 let netT = 0;
 function netTick() {
   if (!net || ++netT % 3) return;
-  const w = WEAPONS.indexOf(player.weapon), blk = player.blocking ? 1 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2);
+  const w = WEAPONS.indexOf(player.weapon), blk = player.blocking ? 1 : player.aiming ? 2 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2);
   const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +(input.yaw + input.free.x).toFixed(3), +(input.pitch + input.free.y).toFixed(3), w, blk, cr, tc, ln];   // partners see where the weapon points
   if (isHost()) {
     const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc, ln]
@@ -1201,7 +1203,7 @@ function render(dt, cmd) {
   if (mirrors.some(m => m.on)) {
     selfAv.root.setEnabled(true);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: input.yaw, pitch: input.pitch, w: WEAPONS.indexOf(player.weapon),
-      blk: player.blocking ? 1 : 0, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
+      blk: player.blocking ? 1 : player.aiming ? 2 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
   } else selfAv.root.setEnabled(false);
   // revive prompt: you are next to a downed partner
   let rev = null;
@@ -1254,7 +1256,7 @@ scene.executeWhenReady(() => {
 function makeRemote(id, name, look = 'm') {
   const sp = spawnFor(id);
   const rp = { id, name, look, color: COLORS[id % COLORS.length], x: sp.x, z: sp.z, h: 0, yaw: 0, pitch: 0, hp: P.hp, dead: false, revive: 0, r: P.radius, solid: true };
-  rp.avatar = createAvatar(scene, M, id, name, $('hud'), { look });
+  rp.avatar = createAvatar(scene, M, id, name, $('hud'), { look, ground: groundAt });
   rp.avatar.light.excludedMeshes = heldMeshes;
   rp.avatar.makeSword(steel);
   resyncLights();
@@ -1267,7 +1269,7 @@ function roster() { return [[myId, myName || (isHost() ? 'Host' : 'Guest'), myLo
 function relook(rp, look) {
   if (rp.look === look) return;
   rp.look = look; rp.avatar?.dispose();
-  rp.avatar = createAvatar(scene, M, rp.id, rp.name, $('hud'), { look });
+  rp.avatar = createAvatar(scene, M, rp.id, rp.name, $('hud'), { look, ground: groundAt });
   rp.avatar.light.excludedMeshes = heldMeshes;
   resyncLights();
 }
@@ -1329,11 +1331,11 @@ function onHostMessage(m, from) {
   if (m.t === 'p' && rp) {
     const wasUp = rp.blk;
     let tc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1, rp.lean = 0] = m.p; rp.torch = tc !== 0;
-    if (rp.blk && !wasUp) rp.blkSince = stats.t;
+    if (rp.blk === 1 && wasUp !== 1) rp.blkSince = stats.t;
   }
   else if (m.t === 'look' && rp) { relook(rp, m.look === 'f' ? 'f' : 'm'); net.send({ t: 'roster', roster: roster() }); }
   else if (m.t === 'swing') { if (rp) { rp.swingT = time; sound.swing(); } net.send(m, from); }
-  else if (m.t === 'fire') { if (m.w === 'gun' && rp) rp.litT = stats.t + TORCH.blastShow; wakeNear(m.x, m.z, m.w === 'gun' ? 6 : 4); if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
+  else if (m.t === 'fire') { if (rp) rp.firedT = time; if (m.w === 'gun' && rp) rp.litT = stats.t + TORCH.blastShow; wakeNear(m.x, m.z, m.w === 'gun' ? 6 : 4); if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
   else if (m.t === 'blast' && Array.isArray(m.list)) {
     blastHits(from, m.list.slice(0, GUN.pellets).map(h => ({ sk: skeletons.find(k => k.id === h.sk), zone: h.zone, dmg: h.dmg, d: new Vector3(...h.dir), pt: new Vector3(...h.pt) })));
   }
@@ -1431,7 +1433,7 @@ function onGuestMessage(m) {
     showImpact(m.by, sk, m.res, new Vector3(...m.dir), new Vector3(...m.pt), world(), { quiet: !!m.q });
   }
   else if (m.t === 'blastres') { const sk = skeletons.find(x => x.id === m.sk); if (sk) showBlast(m.by, sk, m); }
-  else if (m.t === 'fire' && m.id !== myId) { if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); }
+  else if (m.t === 'fire' && m.id !== myId) { const fp = remotes.get(m.id); if (fp) fp.firedT = time; if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); }
   else if (m.t === 'swing' && m.id !== myId) { const rp = remotes.get(m.id); if (rp) { rp.swingT = time; sound.swing(); } }
   else if (m.t === 'bolt') stickBolt(new Vector3(...m.p), new Vector3(...m.d));
   else if (m.t === 'over') { stats.over = true; if (m.win) win(); else die(); }
@@ -1461,6 +1463,8 @@ $('leaveBtn').onclick = () => { if (net) net.close(); net = null; myId = 0; clea
 window.__cata = {
   scene, engine, get player() { return player; }, get skeletons() { return skeletons; }, get state() { return state; }, level, input,
   begin, fire, tick: (n = 1) => { for (let i = 0; i < n; i++) tick(DT); }, setState, newGame, wake: sk => wake(sk, world()),
+  hit: (sk, zone, dmg, dir = new Vector3(0, 0, 1)) => authHit(myId, sk, zone, dir, new Vector3(sk.x, sk.h + 1.2, sk.z), dmg),
+  makeAvatar: (id, look) => createAvatar(scene, M, id, 'test', $('hud'), { look, ground: groundAt }),
   aimDir: (x, y, z) => aimDir(x, y, z), get aimPivot() { return aimPivot; },
   look(yaw, pitch) { input.yaw = yaw; input.pitch = pitch; render(0); camera.computeWorldMatrix(true); },
   // point the camera at a world position (for tests)
