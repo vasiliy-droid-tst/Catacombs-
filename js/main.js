@@ -557,7 +557,9 @@ function aimDir(x = 0, y = 0, z = 1) {
 }
 // in third person the camera sits behind you: find what the crosshair is on (ignoring anything between the camera
 // and you), then shoot from your own eye towards it. First person: straight from the camera.
-function eyePos() { return new Vector3(player.x, player.h + P.eye - (P.eye - CROUCH.eye) * (player.crouchK || 0), player.z); }
+// eye height follows the model size test (a smaller body sees from lower down)
+const eyeAt = ck => (P.eye - (P.eye - CROUCH.eye) * ck) * modelK;
+function eyePos() { return new Vector3(player.x, player.h + eyeAt(player.crouchK || 0), player.z); }
 function shotFrom(dir, range) {
   const cam = camera.globalPosition;
   if (!view3) return { origin: cam.clone(), dir };
@@ -1211,7 +1213,7 @@ function render(dt, cmd) {
   const bob = Math.sin(player.bob) * 0.035, sway = Math.cos(player.bob * 0.5) * 0.02;
   const shake = player.shake > 0 ? (Math.random() - 0.5) * player.shake * 0.12 : 0;
   player.crouchK = (player.crouchK || 0) + ((player.crouch ? 1 : 0) - (player.crouchK || 0)) * Math.min(1, dt * 10);
-  const eyeH = player.dead ? player.h + 0.35 : player.h + P.eye - (P.eye - CROUCH.eye) * player.crouchK + bob;
+  const eyeH = player.dead ? player.h + 0.35 * modelK : player.h + eyeAt(player.crouchK) + bob * modelK;
   const lo = player.leanOff || 0;
   const ak = player.aimK = (player.aimK || 0) + ((player.aiming ? 1 : 0) - (player.aimK || 0)) * Math.min(1, dt * 14);
   if (view3) placeCamera3(dt, ak, shake);
@@ -1326,7 +1328,7 @@ function render(dt, cmd) {
 // ceilings pull the camera in (fast) and it eases back out (slowly)
 function placeCamera3(dt, ak, shake) {
   const ck = player.crouchK || 0;
-  const piv = new Vector3(player.x, player.h + (player.dead ? 0.7 : TP.height + (TP.aimHeight - TP.height) * ak - 0.42 * ck), player.z);
+  const piv = new Vector3(player.x, player.h + (player.dead ? 0.7 : TP.height + (TP.aimHeight - TP.height) * ak - 0.42 * ck) * modelK, player.z);
   const yaw = input.yaw, pitch = input.pitch;
   const f = new Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
   const r = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
