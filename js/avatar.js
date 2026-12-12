@@ -249,9 +249,12 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const prod = mk(tube(scene, 'aprod', curve(V(-0.23, -0.34, 0.04), V(0, -0.38, -0.02), V(0.23, -0.34, 0.04), 8), 0.012, 6), M.iron, bow);
   prod.position.z = -0.02;
   // the string drawn back in a V from the prod's tips to the catch, and a bolt lying in the groove ahead of it
-  for (const sx of [-1, 1]) mk(tube(scene, 'astring', [V(sx * 0.23, -0.34, 0.02), V(0, -0.2, 0.035)], 0.004, 4), S.linen, bow);
-  const abolt = mk(cyl('abolt', 0.3, 0.012, 0.012, 6), M.wood, bow, V(0, -0.35, 0.04));
-  mk(cyl('abtip', 0.045, 0, 0.022, 6), M.iron, abolt, V(0, -0.17, 0), V(Math.PI, 0, 0));
+  // (kept apart from the merged model: they come and go as the crossbow is reloaded)
+  const keepM = m => { m.metadata = { ...(m.metadata || {}), keep: true }; return m; };
+  const xbV = [-1, 1].map(sx => keepM(mk(tube(scene, 'astring', [V(sx * 0.23, -0.34, 0.02), V(0, -0.2, 0.035)], 0.004, 4), S.linen, bow)));
+  const xbLoose = keepM(mk(tube(scene, 'astring2', [V(-0.23, -0.34, 0.02), V(0.23, -0.34, 0.02)], 0.004, 4), S.linen, bow)); xbLoose.setEnabled(false);
+  const abolt = keepM(mk(cyl('abolt', 0.3, 0.012, 0.012, 6), M.wood, bow, V(0, -0.35, 0.04)));
+  keepM(mk(cyl('abtip', 0.045, 0, 0.022, 6), M.iron, abolt, V(0, -0.17, 0), V(Math.PI, 0, 0)));
   const sword = node('asword', elR, V(0, -0.28, 0.02)); sword.rotation.x = Math.PI / 2;
   const blade = (parent) => {
     mk(lathe(scene, 'agrip', 0.14, () => 0.018, { tess: 8, round: 0.1 }), S.leather, parent);
@@ -355,7 +358,12 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       a.crouchK = lerp(a.crouchK || 0, target.crouch && !down ? 1 : 0, Math.min(1, dt * 10));
       a.air = lerp(a.air || 0, !down && Math.abs(a.vh) > 1.3 ? 1 : 0, Math.min(1, dt * 9));
       // weapon raised while aiming or just after a shot; otherwise carried low
-      const aimed = target.blk === 2 || time - (target.firedT ?? -9) < 1.4;
+      // crossbow reload: from the shot until it is loaded again (seconds), and its string and bolt
+      const xbReload = target.w === 0 && !down ? time - (target.firedT ?? -99) : 99;
+      const reloading = xbReload >= 0 && xbReload < XB_RELOAD;
+      xbLoose.setEnabled(reloading && xbReload < XB_DRAWN); for (const m of xbV) m.setEnabled(!(reloading && xbReload < XB_DRAWN));
+      abolt.setEnabled(!reloading || xbReload >= XB_LAID);
+      const aimed = target.blk === 2 || time - (target.firedT ?? -9) < (target.w === 0 ? 0.3 : 1.4);
       a.aimK = lerp(a.aimK || 0, aimed ? 1 : 0, Math.min(1, dt * 10));
       const ck = a.crouchK, air = a.air, ak = a.aimK;
       const breath = Math.sin(time * 1.7 + id * 1.3);
@@ -420,6 +428,16 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           else if (target.w === 2) {   // both hands on the shotgun
             shL.rotation.set(lerp(-0.62, -1.25 - pitch * 0.9, ak), 0, lerp(0.55, 0.45, ak)); elL.rotation.x = lerp(-1.1, -0.35, ak);
           } else { shL.rotation.set(-0.1 + s * (0.3 + 0.35 * rk) * w, 0, -0.08 - air * 0.3); elL.rotation.x = -0.2 - rk * 0.9 * w; }   // torch put away
+          // reloading the crossbow (seconds since the shot): it comes down across the chest, the left hand draws the
+          // string back, reaches over the shoulder to the quiver and lays a new bolt in
+          const re = xbReload;
+          if (re < XB_RELOAD) {
+            const down2 = smooth(0.25, 0.55, re) * (1 - smooth(2.1, 2.5, re));
+            shR.rotation.x = lerp(shR.rotation.x, -0.45, down2); shR.rotation.z = lerp(shR.rotation.z, -0.3, down2); elR.rotation.x = lerp(elR.rotation.x, -1.05, down2);
+            const b = smooth(0.15, 0.45, re) * (1 - smooth(2.05, 2.4, re));
+            const [lx, lz, le] = xbKey(re);
+            shL.rotation.x = lerp(shL.rotation.x, lx, b); shL.rotation.y = lerp(shL.rotation.y, lz, b); elL.rotation.x = lerp(elL.rotation.x, le, b);
+          }
         } else {
           // sword up; a chop when they swing; the shield comes up to the face when blocking
           const st = target.swingT != null ? (time - target.swingT) / 0.5 : 1;
@@ -438,5 +456,18 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     dispose() { tag.remove(); flame.ps.dispose(); flame.sp.dispose(); light.dispose(); root.dispose(); cloth.dispose(); tunic.dispose(); },
   };
   return a;
+}
+// the crossbow reload (matches BOLT.reload and the first-person timing in main.js)
+const XB_RELOAD = 2.5, XB_DRAWN = 1.0, XB_LAID = 2.0;
+// the left arm's pose through it: [time, shoulder forward, shoulder turned in across the body, elbow]
+const XB_KEYS = [[0.45, -1.0, 0.65, -0.75], [0.6, -1.0, 0.65, -0.75], [1.25, -0.75, 0.95, -1.75], [1.42, -2.2, 0.6, -1.9], [1.6, -2.8, 0.45, -2.05], [1.85, -1.1, 0.65, -0.95], [2.05, -1.0, 0.65, -0.8]];
+function xbKey(t) {
+  const K = XB_KEYS, lerp = (a, b, k) => a + (b - a) * k;
+  if (t <= K[0][0]) return K[0].slice(1);
+  for (let i = 1; i < K.length; i++) if (t < K[i][0]) {
+    const a = K[i - 1], b = K[i], u = smooth(a[0], b[0], t);
+    return [lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
+  }
+  return K[K.length - 1].slice(1);
 }
 const angle = d => { while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
