@@ -1,17 +1,19 @@
 // Catacombs: first-person crypt crawler test room. Babylon.js renderer, game rules in plain modules.
 import {
-  Engine, Scene, Color3, Color4, Vector3, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
+  Engine, Scene, Color3, Color4, Vector3, Matrix, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
   TransformNode, GlowLayer, Ray, ParticleSystem,
 } from '../vendor/babylon.js';
 import { parseMap, cellCenter, cellOf, flowField, CELL } from './map.js';
 import { moveBody, settle } from './physics.js';
 import { buildLevel, makeFlame } from './level.js';
-import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris } from './skeleton.js';
+import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton } from './skeleton.js';
 import { ZONES } from './zones.js';
 import { makeSprite } from './textures.js';
 import { Input, isTouchDevice } from './input.js';
 import { Sound } from './audio.js';
 import { Automap } from './automap.js';
+import { Net } from './net.js';
+import { createAvatar, COLORS } from './avatar.js';
 
 const TOUCH = isTouchDevice();
 document.body.classList.toggle('touch', TOUCH);
@@ -139,14 +141,30 @@ const sound = new Sound();
 const automap = new Automap($('automap'), level);
 const input = new Input(canvas);
 let state = 'menu';
-let player, skeletons, debris, flow, flowCell, stats, lastTarget = null, showZones = false;
+let player, skeletons, debris, stats, lastTarget = null, showZones = false;
+// co-op: net is null when playing alone. The host simulates; guests follow the host's snapshots.
+let net = null, myId = 0;
+let myName = localStorage.getItem('cata.name') || '';
+const remotes = new Map();     // id -> remote player { id, name, x, z, h, yaw, pitch, hp, dead, r, solid, avatar }
+const skSnaps = new Map();     // guest: skeleton id -> latest snapshot from the host
+const isHost = () => !net || net.role === 'host';
+const isGuest = () => !!net && net.role === 'guest';
+const flowCache = new Map();
+function flowFor(p) {
+  const { c, r } = cellOf(p.x, p.z), k = c + ',' + r;
+  if (!flowCache.has(k)) { if (flowCache.size > 12) flowCache.clear(); flowCache.set(k, flowField(level, c, r)); }
+  return flowCache.get(k);
+}
+const spawnFor = id => cellCenter(level.start.c + (id % 3), level.start.r);
 
 function newGame() {
   for (const s of skeletons || []) s.root.dispose();
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
-  const s = cellCenter(level.start.c, level.start.r);
-  player = { x: s.x, z: s.z, h: 0, r: P.radius, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0 };
+  const s = spawnFor(myId);
+  player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0 };
+  for (const rp of remotes.values()) { const sp = spawnFor(rp.id); Object.assign(rp, { x: sp.x, z: sp.z, h: 0, hp: P.hp, dead: false, revive: 0 }); if (rp.avatar) rp.avatar.cur = null; }
+  skSnaps.clear();
   input.yaw = Math.PI / 2; input.pitch = 0.05;
   debris = new Debris(level);
   skeletons = level.skeletons.map((p, i) => {
@@ -154,7 +172,8 @@ function newGame() {
     return createSkeleton(scene, M, c.x, c.z, level.grid[p.r][p.c] === 's' ? -1.6 : 0, i + 1, glow);
   });
   showHitboxes(skeletons, showZones);
-  flowCell = null;
+  flowCache.clear();
+  $('downMsg').hidden = true;
   automap.reset();
   stats = { t: 0, shots: 0, hits: 0, heads: 0, severed: 0, kills: 0 };
   lastTarget = null;
@@ -162,7 +181,8 @@ function newGame() {
   updateHUD();
 }
 
-const world = () => ({ level, player, flow, others: [player, ...skeletons], events, debris, t: stats.t });
+const allPlayers = () => [player, ...remotes.values()];
+const world = () => { const players = allPlayers(); return { level, player, players, flowFor, others: [...players, ...skeletons], events, debris, t: stats.t }; };
 let events = [];
 
 // ------------------------------------------------------------------ shooting
@@ -175,39 +195,69 @@ function fire() {
   const ray = new Ray(origin, dir, BOLT.range);
   const pick = scene.pickWithRay(ray, m => !!m.metadata && (m.metadata.pick === 'world' || m.metadata.pick === 'zone') && m.isEnabled());
   // the noise wakes anything nearby
-  const pc = cellOf(player.x, player.z);
-  for (const sk of skeletons) {
-    const sc = cellOf(sk.x, sk.z);
-    if (Math.abs(sc.c - pc.c) + Math.abs(sc.r - pc.r) <= 4) wake(sk, wctx());
-  }
+  if (isHost()) wakeNear(player.x, player.z);
+  if (net) net.send({ t: 'fire', id: myId, x: player.x, z: player.z });
   if (!pick?.hit) return;
   const pt = pick.pickedPoint;
   if (pick.pickedMesh.metadata.pick === 'zone') {
     const { zone, sk } = pick.pickedMesh.metadata;
-    const w = wctx();
-    const res = hitSkeleton(sk, zone, BOLT.dmg, dir, w);
-    if (!res) return;
-    stats.hits++;
-    if (zone === 'head') stats.heads++;
-    if (res.severed) stats.severed++;
-    boneChips(pt, res.killed ? 40 : 18);
-    sound.boneHit(pt, zone === 'head');
-    if (res.severed) sound.crack(pt);
-    if (res.killed) { killSkeleton(sk, res, dir, w); stats.kills++; sound.clatter(pt); }
-    showHit(sk, res);
-    flushEvents(w);
+    if (isGuest()) {
+      // the host decides the damage; show the impact straight away so it feels instant
+      boneChips(pt, 18); sound.boneHit(pt, zone === 'head');
+      net.send({ t: 'hit', sk: sk.id, zone, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
+    } else authHit(myId, sk, zone, dir, pt);
   } else {
-    stoneChips(pt);
-    sound.stoneHit(pt);
-    const b = boltTpl.clone('stuck'); b.setEnabled(true);
-    b.position = pt.subtract(dir.scale(0.12));
-    b.lookAt(pt.add(dir));
-    b.freezeWorldMatrix();
-    stuck.push(b);
-    if (stuck.length > 40) stuck.shift().dispose();
+    stickBolt(pt, dir, true);
+    if (net) net.send({ t: 'bolt', p: [pt.x, pt.y, pt.z], d: [dir.x, dir.y, dir.z] });
   }
 }
-const wctx = () => { const w = world(); return w; };
+function stickBolt(pt, dir, loud) {
+  stoneChips(pt);
+  sound.stoneHit(pt);
+  const b = boltTpl.clone('stuck'); b.setEnabled(true);
+  b.position = pt.subtract(dir.scale(0.12));
+  b.lookAt(pt.add(dir));
+  b.freezeWorldMatrix();
+  stuck.push(b);
+  if (stuck.length > 40) stuck.shift().dispose();
+}
+// gunfire wakes skeletons within a few cells
+function wakeNear(x, z) {
+  const pc = cellOf(x, z), w = world();
+  for (const sk of skeletons) {
+    const sc = cellOf(sk.x, sk.z);
+    if (Math.abs(sc.c - pc.c) + Math.abs(sc.r - pc.r) <= 4) wake(sk, w);
+  }
+}
+// host (or solo): apply a hit, show it, and tell the guests
+function authHit(by, sk, zone, dir, pt) {
+  if (!sk || sk.body.dead) return;
+  const w = world();
+  const res = hitSkeleton(sk, zone, BOLT.dmg, dir, w);
+  if (!res) return;
+  showImpact(by, sk, res, dir, pt, w);
+  if (net) net.send({ t: 'hitres', by, sk: sk.id, res, part: sk.body.parts[zone], hp: sk.body.hp, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
+  flushEvents();
+}
+function showImpact(by, sk, res, dir, pt, w) {
+  const mine = by === myId;
+  if (!(isGuest() && mine)) { boneChips(pt, res.killed ? 40 : 18); sound.boneHit(pt, res.zone === 'head'); }
+  else if (res.killed) boneChips(pt, 30);
+  if (res.severed) { sound.crack(pt); if (isGuest()) sever(sk, res.zone, dir, w); }
+  if (res.killed) { killSkeleton(sk, res, dir, w); sound.clatter(pt); }
+  if (mine) {
+    stats.hits++;
+    if (res.zone === 'head') stats.heads++;
+    if (res.severed) stats.severed++;
+    if (res.killed) stats.kills++;
+    showHit(sk, res);
+  } else {
+    if (lastTarget === sk) drawTarget(res.zone);
+    logLine(`${nameOf(by)} · Skeleton ${sk.id} · ${res.label}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`, true);
+    updateHUD();
+  }
+}
+const nameOf = id => id === myId ? (myName || 'You') : (remotes.get(id)?.name || 'Partner');
 
 // ------------------------------------------------------------------ HUD
 const hpBar = $('hp').querySelector('span');
@@ -223,14 +273,16 @@ function showHit(sk, res) {
   $('popup').innerHTML = `<span class="${cls}">${res.label} ×${mult} · −${res.dmg}${what ? ' · ' + what : ''}</span>`;
   $('popup').classList.add('on'); popupT = 0.05;
   const hm = $('hitmark'); hm.classList.add('on'); hm.classList.toggle('kill', res.killed); hitT = 0.08;
-  // log
-  const li = document.createElement('li');
-  li.textContent = `Skeleton ${sk.id} · ${res.label} −${res.dmg}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`;
-  const log = $('log'); log.prepend(li);
-  [...log.children].forEach((x, i) => { x.classList.toggle('old', i > 0); if (i > 4) x.remove(); });
+  logLine(`Skeleton ${sk.id} · ${res.label} −${res.dmg}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`);
   lastTarget = sk;
   drawTarget(res.zone);
   updateHUD();
+}
+function logLine(text, other = false) {
+  const li = document.createElement('li');
+  li.textContent = text; if (other) li.className = 'other';
+  const log = $('log'); log.prepend(li);
+  [...log.children].forEach((x, i) => { x.classList.toggle('old', i > 0); if (i > 4) x.remove(); });
 }
 function drawTarget(flashZone) {
   const sk = lastTarget; if (!sk) return;
@@ -248,20 +300,50 @@ function drawTarget(flashZone) {
   $('zlist').innerHTML = list.join('');
 }
 
-function flushEvents(w = null) {
+// skeleton events (host or solo). Guests get the same effects through 'ev' messages.
+function flushEvents() {
+  const out = [];
   for (const e of events) {
     if (e.type === 'hurtPlayer') {
-      if (player.dead) continue;
-      player.hp -= e.dmg; player.shake = 0.35;
-      sound.hurt(); sound.boneHit(e.from, false);
-      const v = $('vignette'); v.classList.remove('hurt'); void v.offsetWidth; v.classList.add('hurt');
-      if (player.hp <= 0) die();
-      updateHUD();
-    } else if (e.type === 'wake') sound.rattle(e.sk);
-    else if (e.type === 'windup') sound.windup(e.sk);
-    else if (e.type === 'whiff') sound.whoosh(e.sk);
+      const p = e.target || player;
+      if (p.dead) continue;
+      p.hp -= e.dmg;
+      if (p.hp <= 0) { p.hp = 0; p.dead = true; p.revive = 0; }
+      if (p === player) hurtMe(e.from, p.dead);
+      else sound.boneHit(e.from, false);
+      out.push({ k: 'hurt', id: p.id, dmg: e.dmg, sk: e.from.id, down: p.dead });
+    } else {
+      playSkEvent(e.type, e.sk);
+      out.push({ k: e.type, sk: e.sk.id });
+    }
   }
   events = [];
+  if (net && out.length) net.send({ t: 'ev', list: out });
+  checkOutcome();
+}
+function playSkEvent(type, sk) {
+  if (type === 'wake') sound.rattle(sk);
+  else if (type === 'windup') sound.windup(sk);
+  else if (type === 'whiff') sound.whoosh(sk);
+}
+function hurtMe(from, down) {
+  player.shake = 0.35;
+  sound.hurt(); if (from) sound.boneHit(from, false);
+  const v = $('vignette'); v.classList.remove('hurt'); void v.offsetWidth; v.classList.add('hurt');
+  if (down) goDown();
+  updateHUD();
+}
+function goDown() {
+  if (!net) { die(); return; }
+  sound.death();
+  $('downMsg').hidden = false;
+}
+// host / solo: everyone down = lost; every skeleton gone = won
+function checkOutcome() {
+  if (!isHost() || state === 'menu' || stats.over) return;
+  const ps = allPlayers();
+  if (ps.every(p => p.dead)) { stats.over = true; if (net) { net.send({ t: 'over', win: false }); die(); } }
+  else if (skeletons.length && skeletons.every(s => s.body.dead)) { stats.over = true; if (net) net.send({ t: 'over', win: true }); win(); }
 }
 
 // ------------------------------------------------------------------ states
@@ -273,6 +355,7 @@ function setState(s) {
   $('start').hidden = s !== 'menu';
   $('hud').hidden = s === 'menu';
   document.body.classList.toggle('playing', s === 'playing');
+  document.body.classList.toggle('coop', !!net);
   if (s !== 'playing') input.resetTouch();
 }
 function begin() {
@@ -293,10 +376,12 @@ function begin() {
 function pause() { if (state === 'playing') setState('paused'); }
 function resume() { if (!TOUCH) input.lock(); setState('playing'); }
 function die() {
-  player.dead = true; sound.death();
+  player.dead = true; if (!net) sound.death();
+  $('downMsg').hidden = true;
   setTimeout(() => {
     document.exitPointerLock?.();
     $('dead').querySelector('.stats').innerHTML = summary();
+    endButtons();
     setState('dead');
   }, 1400);
 }
@@ -305,8 +390,13 @@ function win() {
   setTimeout(() => {
     document.exitPointerLock?.();
     $('won').querySelector('.stats').innerHTML = summary();
+    endButtons();
     setState('won');
   }, 1200);
+}
+function endButtons() {
+  for (const id of ['retry', 'again']) $(id).hidden = isGuest();
+  for (const el of document.querySelectorAll('.waitHost')) el.hidden = !isGuest();
 }
 function summary() {
   const acc = stats.shots ? Math.round(stats.hits / stats.shots * 100) : 0;
@@ -320,11 +410,17 @@ input.onKey = code => {
   if (code === 'Escape' && state === 'paused') resume();
   if ((code === 'Tab' || code === 'KeyM') && state === 'playing') toggleMap();
 };
-$('go').onclick = begin;
+$('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; newGame(); begin(); };
 $('resume').onclick = resume;
-$('restart1').onclick = () => { newGame(); resume(); };
-$('retry').onclick = () => { newGame(); begin(); };
-$('again').onclick = () => { newGame(); begin(); };
+$('restart1').onclick = () => { if (isGuest()) return; startRound(); };
+$('retry').onclick = () => startRound();
+$('again').onclick = () => startRound();
+// solo or host: start a fresh round (and bring guests along)
+function startRound() {
+  newGame();
+  if (net) net.send({ t: 'start' });
+  begin();
+}
 $('tPause').onclick = () => pause();
 function toggleMap(v) { automap.toggle(v); $('tMap').classList.toggle('active', automap.on); }
 $('tMap').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); toggleMap(); });
@@ -341,6 +437,8 @@ if (TOUCH) {
 }
 addEventListener('resize', () => engine.resize());
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+// in co-op the host keeps the world running while its tab is in the background (browsers slow this to about 1 tick a second)
+setInterval(() => { if (document.hidden && net && isHost() && state !== 'menu') { tick(DT * 10 > 0.2 ? 0.2 : DT * 10); } }, 1000);
 
 // ------------------------------------------------------------------ main loop
 const DT = 1 / 60;
@@ -348,6 +446,7 @@ let acc = 0, time = 0;
 function tick(dt) {
   stats.t += dt;
   const cmd = input.command();
+  if (state !== 'playing') { cmd.forward = cmd.strafe = 0; cmd.firePressed = cmd.fire = false; }
   // movement
   if (!player.dead) {
     const yaw = cmd.yaw;
@@ -357,7 +456,7 @@ function tick(dt) {
     const speed = cmd.sprint && cmd.forward > 0 ? P.run : P.walk;
     const k = Math.min(1, P.accel * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
-    moveBody(level, player, player.vx * dt, player.vz * dt, skeletons);
+    moveBody(level, player, player.vx * dt, player.vz * dt, [...skeletons, ...remotes.values()]);
     const impact = settle(level, player, dt);
     if (impact > 4) { sound.land(); player.shake = 0.2; }
     const sp = Math.hypot(player.vx, player.vz);
@@ -372,19 +471,47 @@ function tick(dt) {
   player.recoil = Math.max(0, player.recoil - dt * 5);
   player.shake = Math.max(0, player.shake - dt);
 
-  // skeletons follow a distance field towards the player, rebuilt whenever the player changes cell
-  const pc = cellOf(player.x, player.z);
-  if (!flowCell || flowCell.c !== pc.c || flowCell.r !== pc.r) { flow = flowField(level, pc.c, pc.r); flowCell = pc; }
   const w = world();
   for (const sk of skeletons) {
     const before = Math.floor(sk.phase / Math.PI);
-    updateSkeleton(sk, dt, w);
+    if (isGuest()) puppetSkeleton(sk, dt, skSnaps.get(sk.id));
+    else updateSkeleton(sk, dt, w);
     if (Math.floor(sk.phase / Math.PI) !== before && !sk.body.dead) sound.shuffle(sk);
   }
-  flushEvents();
+  if (isHost()) { reviveTick(dt); flushEvents(); }
   debris.update(dt);
   automap.reveal(player.x, player.z);
-  if (!player.dead && skeletons.length && skeletons.every(s => s.body.dead) && state === 'playing' && !stats.won) { stats.won = true; win(); }
+  netTick();
+}
+
+// co-op revive: stand next to a downed partner for a moment
+const REVIVE = { dist: 1.7, time: 2.5, hp: 50 };
+function reviveTick(dt) {
+  if (!net) return;
+  const ps = allPlayers();
+  for (const p of ps) {
+    if (!p.dead) continue;
+    const helper = ps.some(q => q !== p && !q.dead && Math.hypot(q.x - p.x, q.z - p.z) < REVIVE.dist);
+    p.revive = helper ? (p.revive || 0) + dt : Math.max(0, (p.revive || 0) - dt);
+    if (p.revive >= REVIVE.time) {
+      p.dead = false; p.hp = REVIVE.hp; p.revive = 0;
+      net.send({ t: 'ev', list: [{ k: 'revived', id: p.id }] });
+      if (p === player) revivedMe(); else logLine(`${p.name} is back on their feet`, true);
+    }
+  }
+}
+function revivedMe() { player.dead = false; $('downMsg').hidden = true; sound.rattle(null); logLine('Back on your feet!'); updateHUD(); }
+
+// network: host sends a snapshot every 3 ticks, guests send their position
+let netT = 0;
+function netTick() {
+  if (!net || ++netT % 3) return;
+  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +input.yaw.toFixed(3), +input.pitch.toFixed(3)];
+  if (isHost()) {
+    const pl = allPlayers().map(p => p === player ? [...me, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2)]
+      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2)]);
+    net.send({ t: 's', sk: skeletons.map(snapSkeleton), pl });
+  } else net.send({ t: 'p', p: me });
 }
 
 function render(dt, cmd) {
@@ -397,13 +524,30 @@ function render(dt, cmd) {
   // held items: sway with steps, kick back when firing, hide the bolt while reloading
   held.position.set(sway * 0.6, bob * 0.5 - player.recoil * 0.02, -player.recoil * 0.08);
   bow.rotation.x = -player.recoil * 0.25;
+  held.setEnabled(!player.dead);
   loadedBolt.isVisible = player.reload <= 0.15;
   string.position.z = player.reload > 0.15 ? 0.15 : -0.05;
   // flicker
   const fl = (s) => 0.82 + 0.1 * Math.sin(time * 11 + s) + 0.06 * Math.sin(time * 23.7 + s * 2.1) + 0.04 * Math.sin(time * 41 + s);
   torchLight.intensity = 1.1 * fl(0.3); heldLight.intensity = 1.1 * fl(0.3);
   for (const t of built.torches) t.light.intensity = t.base * fl(t.seed);
-  automap.draw(player, input.yaw, skeletons, built.torches);
+  for (const rp of remotes.values()) if (rp.avatar) {
+    rp.avatar.update(rp, dt, time);
+    // name tag above their head
+    const pos = Vector3.Project(new Vector3(rp.avatar.cur.x, rp.avatar.cur.h + 2.0, rp.avatar.cur.z), Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
+    const vis = pos.z > 0 && pos.z < 1;
+    const sc = engine.getHardwareScalingLevel();
+    rp.avatar.tag.style.display = vis ? 'block' : 'none';
+    if (vis) rp.avatar.tag.style.transform = `translate(${pos.x * sc}px, ${pos.y * sc}px) translate(-50%, -100%)`;
+    rp.avatar.tag.textContent = rp.dead ? `${rp.name} — down` : rp.name;
+  }
+  // revive prompt: you are next to a downed partner
+  let rev = null;
+  for (const rp of remotes.values()) if (rp.dead && !player.dead && Math.hypot(rp.x - player.x, rp.z - player.z) < REVIVE.dist) rev = rp;
+  $('revive').hidden = !rev;
+  if (rev) $('revive').textContent = `Reviving ${rev.name}… ${Math.min(100, Math.round((rev.revive || 0) / REVIVE.time * 100))}%`;
+  if (player.dead && net) $('downMsg').textContent = player.revive > 0 ? `Being revived… ${Math.min(100, Math.round(player.revive / REVIVE.time * 100))}%` : 'You are down. Your partner can revive you by standing next to you.';
+  automap.draw(player, input.yaw, skeletons, built.torches, [...remotes.values()]);
   sound.setListener(player.x, player.z, input.yaw);
   sound.update(dt);
   // HUD timers
@@ -417,9 +561,10 @@ let last = performance.now();
 engine.runRenderLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  if (state === 'playing' || (state !== 'menu' && player.dead)) {
+  const running = net ? (state !== 'menu' && !stats.over) || (state === 'playing') : state === 'playing';
+  if (running || (state !== 'menu' && player.dead)) {
     acc += dt;
-    while (acc >= DT) { if (state === 'playing') tick(DT); acc -= DT; }
+    while (acc >= DT) { if (running) tick(DT); acc -= DT; }
   }
   render(dt);
   scene.render();
@@ -430,8 +575,180 @@ setState('menu');
 // ready: wait until every shader has compiled once, then enable the start button
 scene.executeWhenReady(() => {
   $('loading').hidden = true;
-  $('go').disabled = false; $('go').textContent = 'Descend';
+  $('go').disabled = false; $('go').textContent = 'Play alone';
+  for (const id of ['hostBtn', 'joinBtn']) $(id).disabled = false;
 });
+
+// ------------------------------------------------------------------ co-op lobby and messages
+function makeRemote(id, name) {
+  const sp = spawnFor(id);
+  const rp = { id, name, color: COLORS[id % COLORS.length], x: sp.x, z: sp.z, h: 0, yaw: 0, pitch: 0, hp: P.hp, dead: false, revive: 0, r: P.radius, solid: true };
+  rp.avatar = createAvatar(scene, M, id, name, $('hud'));
+  rp.avatar.light.excludedMeshes = heldMeshes;
+  remotes.set(id, rp);
+  return rp;
+}
+function clearRemotes() { for (const rp of remotes.values()) rp.avatar?.dispose(); remotes.clear(); renderRoster(); }
+function roster() { return [[myId, myName || (isHost() ? 'Host' : 'Guest')], ...[...remotes.values()].map(r => [r.id, r.name])].sort((a, b) => a[0] - b[0]); }
+function renderRoster() {
+  $('roster').innerHTML = roster().map(([id, n]) => `<li style="color:${COLORS[id % COLORS.length]}">${escapeHtml(n)}${id === myId ? ' (you)' : ''}${id === 0 ? ' · host' : ''}</li>`).join('');
+}
+const escapeHtml = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function lobbyStatus(t) { $('netStatus').textContent = t; }
+// while in a lobby, hide the controls list so the room code fits on small screens
+function showLobby(on) {
+  $('lobby').hidden = !on;
+  $('start').classList.toggle('lobbyOn', on);
+  if (on) $('lobby').scrollIntoView({ block: 'nearest' });
+}
+function readName() {
+  myName = ($('nameIn').value || '').trim().slice(0, 16) || (myName || 'Player');
+  localStorage.setItem('cata.name', myName);
+  return myName;
+}
+
+async function hostGame() {
+  readName();
+  sound.start();
+  if (net) net.close();
+  clearRemotes();
+  net = new Net(); myId = 0;
+  net.onStatus = lobbyStatus;
+  showLobby(true); $('roomCode').textContent = '····'; $('startCoop').hidden = true; $('enterBtn').hidden = true;
+  try {
+    const code = await net.host(myName);
+    $('roomCode').textContent = code;
+    lobbyStatus('Tell your partner this code. Start when everyone is in.');
+    $('startCoop').hidden = false;
+    renderRoster();
+  } catch (e) { lobbyStatus('Could not open a room: ' + (e.type || e.message) + '. Check the internet connection and try again.'); }
+  net.onJoin = (id, name) => {
+    const rp = makeRemote(id, name);
+    net.sendTo(id, { t: 'welcome', id, roster: roster() });
+    net.send({ t: 'roster', roster: roster() });
+    renderRoster();
+    logLine(`${name} joined`, true);
+    // joining a game already under way: bring them straight in
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true });
+    sound.rattle(null);
+    return rp;
+  };
+  net.onLeave = id => {
+    const rp = remotes.get(id); if (!rp) return;
+    rp.avatar?.dispose(); remotes.delete(id);
+    net.send({ t: 'roster', roster: roster() });
+    renderRoster(); logLine(`${rp.name} left`, true);
+    checkOutcome();
+  };
+  net.onMessage = onHostMessage;
+}
+
+function onHostMessage(m, from) {
+  const rp = remotes.get(from);
+  if (m.t === 'p' && rp) { [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch] = m.p; }
+  else if (m.t === 'fire') { wakeNear(m.x, m.z); sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
+  else if (m.t === 'hit') {
+    const sk = skeletons.find(k => k.id === m.sk);
+    authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt));
+  } else if (m.t === 'bolt') { stickBolt(new Vector3(...m.p), new Vector3(...m.d)); net.send(m, from); }
+}
+
+async function joinGame() {
+  readName();
+  const code = ($('codeIn').value || '').trim().toUpperCase();
+  if (code.length !== 4) { showLobby(true); lobbyStatus('Type the 4-letter code from the host.'); return; }
+  sound.start();
+  if (net) net.close();
+  clearRemotes();
+  net = new Net();
+  net.onStatus = lobbyStatus;
+  net.onMessage = onGuestMessage;
+  net.onLeave = () => {
+    lobbyStatus('The host left the game.');
+    net.close(); net = null; clearRemotes(); myId = 0;
+    document.exitPointerLock?.();
+    showLobby(true); $('startCoop').hidden = true; $('enterBtn').hidden = true; $('roomCode').textContent = '';
+    setState('menu');
+    __showErr?.('Lost the connection to the host.');
+  };
+  showLobby(true); $('roomCode').textContent = code; $('startCoop').hidden = true; $('enterBtn').hidden = true;
+  try {
+    await net.join(code, myName);
+    lobbyStatus('Connected. Waiting for the host to start…');
+  } catch (e) { lobbyStatus(e.message); net = null; }
+}
+
+function setRoster(list) {
+  const ids = new Set();
+  for (const [id, name] of list) {
+    if (id === myId) continue;
+    ids.add(id);
+    const rp = remotes.get(id) || makeRemote(id, name);
+    if (rp.name !== name) { rp.name = name; rp.avatar.setName(name); }
+  }
+  for (const [id, rp] of remotes) if (!ids.has(id)) { rp.avatar?.dispose(); remotes.delete(id); }
+  renderRoster();
+}
+
+function onGuestMessage(m) {
+  if (m.t === 'welcome') { myId = m.id; setRoster(m.roster); }
+  else if (m.t === 'roster') setRoster(m.roster);
+  else if (m.t === 'start') {
+    newGame();
+    if (state === 'menu' || state === 'dead' || state === 'won') {
+      setState('menu');
+      showLobby(true); $('enterBtn').hidden = false;
+      lobbyStatus(m.late ? 'The game is already on. Jump in!' : 'The host started. Jump in!');
+    } else begin();
+  }
+  else if (m.t === 's') {
+    for (const k of m.sk) {
+      skSnaps.set(k[0], k);
+      const sk = skeletons.find(x => x.id === k[0]);
+      if (sk && k[7] && !sk.body.dead) { sk.body.dead = true; killSkeleton(sk, { cause: 'body' }, new Vector3(0, 0, 0), world()); updateHUD(); }
+    }
+    for (const [id, x, z, h, yaw, pitch, hp, dead, rev] of m.pl) {
+      if (id === myId) {
+        player.hp = hp; player.revive = rev;
+        if (dead && !player.dead) { player.dead = true; goDown(); }
+        else if (!dead && player.dead && !stats.over) revivedMe();
+        updateHUD();
+        continue;
+      }
+      const rp = remotes.get(id); if (!rp) continue;
+      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev });
+    }
+  }
+  else if (m.t === 'ev') {
+    for (const e of m.list) {
+      const sk = skeletons.find(x => x.id === e.sk);
+      if (e.k === 'hurt') {
+        if (e.id === myId) { player.hp = Math.max(0, player.hp - e.dmg); if (e.down) player.dead = true; hurtMe(sk, e.down); }
+        else if (sk) sound.boneHit(sk, false);
+      } else if (e.k === 'revived') { if (e.id === myId) revivedMe(); else logLine(`${nameOf(e.id)} is back on their feet`, true); }
+      else if (sk) playSkEvent(e.k, sk);
+    }
+  }
+  else if (m.t === 'hitres') {
+    const sk = skeletons.find(x => x.id === m.sk);
+    if (!sk || sk.body.dead) return;
+    sk.body.parts[m.res.zone] = m.part; sk.body.hp = m.hp;
+    if (m.res.killed) sk.body.dead = true;
+    showImpact(m.by, sk, m.res, new Vector3(...m.dir), new Vector3(...m.pt), world());
+  }
+  else if (m.t === 'fire' && m.id !== myId) sound.twang({ x: m.x, z: m.z });
+  else if (m.t === 'bolt') stickBolt(new Vector3(...m.p), new Vector3(...m.d));
+  else if (m.t === 'over') { stats.over = true; if (m.win) win(); else die(); }
+}
+
+$('nameIn').value = myName;
+$('hostBtn').onclick = hostGame;
+$('joinBtn').onclick = joinGame;
+$('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') joinGame(); });
+$('codeIn').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
+$('startCoop').onclick = () => { readName(); net.send({ t: 'roster', roster: roster() }); startRound(); };
+$('enterBtn').onclick = () => { $('enterBtn').hidden = true; begin(); };
+$('leaveBtn').onclick = () => { if (net) net.close(); net = null; myId = 0; clearRemotes(); showLobby(false); newGame(); };
 
 // test / debug hook
 window.__cata = {
@@ -442,7 +759,7 @@ window.__cata = {
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
   put(x, z, h = null) { player.x = x; player.z = z; if (h !== null) player.h = h; },
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
-  automap, toggleMap: v => toggleMap(v),
+  automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
 };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

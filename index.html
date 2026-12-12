@@ -36,6 +36,8 @@
   </div>
   <ol id="log"></ol>
 
+  <div id="downMsg" hidden>You are down. Your partner can revive you by standing next to you.</div>
+  <div id="revive" hidden></div>
   <div id="hp"><label>Vitality</label><div class="bar"><span></span></div></div>
   <div id="count"><span id="left">6</span> restless dead</div>
   <button id="tPause" class="tbtn" aria-label="Pause">❚❚</button>
@@ -70,6 +72,24 @@
     </table>
     <p class="tip">Aim matters: the head kills in one bolt, legs make them crawl, arms make them drop their attacks.</p>
     <button id="go" class="big" disabled>Loading…</button>
+    <div id="coop">
+      <div class="coopTitle">Co-op with family or friends</div>
+      <label class="row">Your name <input id="nameIn" maxlength="16" placeholder="e.g. Dad" autocomplete="nickname"></label>
+      <div class="row">
+        <button id="hostBtn" disabled>Host a game</button>
+        <span class="or">or</span>
+        <input id="codeIn" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Room code">
+        <button id="joinBtn" disabled>Join</button>
+      </div>
+      <div id="lobby" hidden>
+        <div id="roomCode" aria-label="Room code"></div>
+        <ul id="roster"></ul>
+        <p id="netStatus"></p>
+        <button id="startCoop" class="big" hidden>Start together</button>
+        <button id="enterBtn" class="big" hidden>Enter the catacombs</button>
+        <button id="leaveBtn">Leave</button>
+      </div>
+    </div>
     <p id="loading">Carving the tunnels… (about 2 MB the first time)</p>
     <pre id="err" hidden></pre>
   </div>
@@ -83,6 +103,7 @@
     <label class="row"><input id="mapRot" type="checkbox"> Map turns with you</label>
     <button id="resume" class="big">Resume</button>
     <button id="restart1">Restart</button>
+    <p class="coopNote">In co-op the game keeps going while you are paused.</p>
   </div>
 </div>
 
@@ -91,6 +112,7 @@
     <h2>You joined the dead</h2>
     <p class="stats"></p>
     <button id="retry" class="big">Rise again</button>
+    <p class="waitHost" hidden>Waiting for the host to start again…</p>
   </div>
 </div>
 
@@ -99,6 +121,7 @@
     <h2>The catacombs are quiet</h2>
     <p class="stats"></p>
     <button id="again" class="big">Play again</button>
+    <p class="waitHost" hidden>Waiting for the host to start again…</p>
   </div>
 </div>
 

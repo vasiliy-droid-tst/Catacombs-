@@ -44,7 +44,7 @@ export class Automap {
     }
   }
 
-  draw(player, yaw, skeletons, torches) {
+  draw(player, yaw, skeletons, torches, partners = []) {
     if (!this.on) return;
     const g = this.g, W = this.cv.width, H = this.cv.height, dpr = this.dpr;
     const s = Math.max(14, Math.min(28, Math.min(innerWidth, innerHeight) / 16)) * dpr;  // pixels per cell
@@ -97,6 +97,13 @@ export class Automap {
       const awake = sk.state !== 'dormant';
       g.fillStyle = awake ? 'rgba(255,70,50,0.95)' : 'rgba(200,90,70,0.6)';
       g.beginPath(); g.arc(sk.x / CELL * s, sk.z / CELL * s, (awake ? 3.4 : 2.6) * dpr, 0, 7); g.fill();
+    }
+    // partners: arrows in their colour, always shown in co-op
+    for (const p of partners) {
+      g.save(); g.translate(p.x / CELL * s, p.z / CELL * s); g.rotate(-p.yaw + Math.PI);
+      g.fillStyle = p.dead ? 'rgba(255,90,70,0.95)' : (p.color || 'rgba(120,190,255,0.95)'); g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1 * dpr;
+      g.beginPath(); g.moveTo(0, -6 * dpr); g.lineTo(4.5 * dpr, 4.5 * dpr); g.lineTo(0, 2 * dpr); g.lineTo(-4.5 * dpr, 4.5 * dpr); g.closePath(); g.fill(); g.stroke();
+      g.restore();
     }
     // you: an arrow pointing where you look
     const px = player.x / CELL * s, py = player.z / CELL * s;

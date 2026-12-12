@@ -130,9 +130,25 @@ export function showHitboxes(sks, on) {
 const angleDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 
 // world: { level, player, flow, others, events, t }
+// pick who to go after: the nearest standing player it can see, else the nearest standing player
+function chooseTarget(sk, world) {
+  let best = null, bestScore = Infinity;
+  for (const p of world.players) {
+    if (p.dead) continue;
+    const d = Math.hypot(p.x - sk.x, p.z - sk.z);
+    const sees = d < 22 && lineOfSight(world.level, sk.x, sk.z, p.x, p.z);
+    const score = d + (sees ? 0 : 30) + (p === sk.target ? -2 : 0);
+    if (score < bestScore) { bestScore = score; best = p; }
+  }
+  sk.target = best;
+  return best;
+}
+
 export function updateSkeleton(sk, dt, world) {
   if (sk.body.dead) return;
-  const { level, player } = world;
+  const { level } = world;
+  const player = chooseTarget(sk, world) || world.players[0];
+  const flow = world.flowFor(player);
   sk.t += dt;
   sk.hitFlash = Math.max(0, sk.hitFlash - dt);
   const ab = abilities(sk.body);
@@ -166,7 +182,7 @@ export function updateSkeleton(sk, dt, world) {
       sk.struck = true;
       const facing = Math.abs(angleDiff(faceTo, sk.yaw)) < 0.9;
       if (!player.dead && dist < ab.reach + 0.45 && facing && Math.abs(player.h - sk.h) < 1.2) {
-        world.events.push({ type: 'hurtPlayer', dmg: ab.damage, from: sk, bite: ab.bites });
+        world.events.push({ type: 'hurtPlayer', dmg: ab.damage, from: sk, bite: ab.bites, target: player });
       } else world.events.push({ type: 'whiff', sk });
     }
     if (sk.t2 <= 0) { sk.state = 'recover'; sk.t2 = SK.recover; }
@@ -179,10 +195,10 @@ export function updateSkeleton(sk, dt, world) {
     let tx = player.x, tz = player.z;
     if (!(sees && dist < 7)) {
       const { c, r } = cellOf(sk.x, sk.z);
-      const here = world.flow[r]?.[c] ?? Infinity;
+      const here = flow[r]?.[c] ?? Infinity;
       let best = null, bestD = here;
       for (const d of DIRS) {
-        const v = world.flow[r + d.dr]?.[c + d.dc];
+        const v = flow[r + d.dr]?.[c + d.dc];
         if (v !== undefined && v < bestD) { bestD = v; best = d; }
       }
       if (best) { const cc = cellCenter(c + best.dc, r + best.dr); tx = cc.x; tz = cc.z; }
@@ -201,6 +217,7 @@ export function updateSkeleton(sk, dt, world) {
   } else if (sk.state === 'idle') {
     if (!player.dead) sk.state = 'chase';
   }
+  if (sk.knock) { moveBody(level, sk, sk.knock.x * dt * 4, sk.knock.z * dt * 4, world.others); sk.knock.x *= 0.8; sk.knock.z *= 0.8; if (Math.abs(sk.knock.x) + Math.abs(sk.knock.z) < 0.01) sk.knock = null; }
   settle(level, sk, dt);
   place(sk);
   animate(sk, dt, moving, ab);
@@ -249,6 +266,36 @@ export function killSkeleton(sk, res, dir, world) {
   world.debris.add(N.spine, dir, 0.7);
   world.debris.add(N.hips, dir, 0.3);
   sk.root.setEnabled(false);
+}
+
+// ------------------------------------------------------------------ guests: follow the host's snapshots
+
+export const STATES = ['dormant', 'rising', 'chase', 'windup', 'strike', 'recover', 'stagger', 'idle'];
+
+export function snapSkeleton(sk) {
+  return [sk.id, +sk.x.toFixed(2), +sk.z.toFixed(2), +sk.h.toFixed(2), +sk.yaw.toFixed(2), STATES.indexOf(sk.state), +(sk.t2 || 0).toFixed(2), sk.body.dead ? 1 : 0];
+}
+
+export function puppetSkeleton(sk, dt, snap) {
+  if (sk.body.dead) return;
+  sk.t += dt;
+  sk.hitFlash = Math.max(0, sk.hitFlash - dt);
+  let moving = 0;
+  if (snap) {
+    const [, x, z, h, yaw, st, t2] = snap;
+    const k = Math.min(1, dt * 12);
+    const ox = sk.x, oz = sk.z;
+    sk.x += (x - sk.x) * k; sk.z += (z - sk.z) * k; sk.h += (h - sk.h) * k;
+    let dy = yaw - sk.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    sk.yaw += dy * k;
+    const ns = STATES[st] || 'chase';
+    if (ns !== sk.state) sk.state = ns;
+    sk.t2 = t2;
+    const sp = Math.hypot(sk.x - ox, sk.z - oz) / Math.max(dt, 1e-3);
+    moving = sp > 0.2 ? Math.min(1, sp / 1.2) : 0;
+  }
+  place(sk);
+  animate(sk, dt, moving, abilities(sk.body));
 }
 
 // ------------------------------------------------------------------ procedural animation

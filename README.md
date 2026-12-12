@@ -30,6 +30,26 @@ The panel in the top-left shows the last skeleton you hit, part by part. Press *
 | Show hit zones | H | Pause menu |
 | Pause | Esc | ❚❚ button |
 
+## Co-op (2 to 4 players)
+
+1. Everyone opens the game and types a name.
+2. One player taps **Host a game** and reads out the 4-letter room code.
+3. The others type the code and tap **Join**.
+4. The host taps **Start together**; guests tap **Enter the catacombs**.
+
+Works over the internet or on the same Wi-Fi. Phones and PCs can play together.
+
+- Skeletons are shared; each player has their own health. No friendly fire.
+- If you go down, a partner standing next to you for 2.5 seconds revives you at half health.
+  You lose only when everyone is down.
+- Partners appear as hooded figures carrying a torch (it really lights the tunnels), with a name tag and an arrow on the map.
+- The host's game runs the skeletons and damage, so the host should keep the game open in front.
+  In co-op, pausing does not stop the game.
+
+Connections use WebRTC through [PeerJS](https://peerjs.com/) (MIT): its free public server only
+introduces the players, then the game data goes directly between devices (or through PeerJS's relay
+when a home router blocks direct connections).
+
 ## Map
 
 A see-through map over the view, centred on you, in the style of classic action-RPG overlay maps.
@@ -63,6 +83,9 @@ js/audio.js      synthesised sound with a stone-hall reverb
 vendor/babylon.js  the parts of Babylon.js the game uses, bundled into one file
 tests/zones-test.js  `npm test`: damage rules, map connectivity, collision
 ```
+
+To rebuild `vendor/peerjs.js`: `npx esbuild tools/peerjs-entry.js --bundle --format=esm --minify --outfile=vendor/peerjs.js`.
+To test co-op without the internet, run a local PeerJS server and add `?peer=127.0.0.1:9000` to the address.
 
 To rebuild `vendor/babylon.js` (only needed when using more of Babylon): `npm install`, then `npm run vendor`.
 When you change any file, bump `VERSION` in `sw.js` so installed copies update.

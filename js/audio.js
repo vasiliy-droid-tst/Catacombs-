@@ -82,10 +82,10 @@ export class Sound {
   drip(pos) { const f = 1400 + Math.random() * 1600; this.tone(f, f * 2.2, 0.07, 0.25, { pos }); this.tone(f * 0.8, f * 1.4, 0.05, 0.08, { pos, delay: 0.09 }); }
   step(run, wet) { this.noise(run ? 0.07 : 0.09, wet ? 500 : 260, run ? 0.32 : 0.22, { type: 'lowpass', decay: 3 }); this.noise(0.03, 2400, 0.05, { decay: 4 }); }
   land() { this.noise(0.18, 180, 0.8, { type: 'lowpass' }); }
-  twang() {
-    this.tone(220, 150, 0.22, 0.25, { type: 'sawtooth' });
-    this.tone(440, 300, 0.12, 0.12, { type: 'triangle' });
-    this.noise(0.12, 1800, 0.35, { sweep: 0.3 });
+  twang(pos = null) {
+    this.tone(220, 150, 0.22, 0.25, { type: 'sawtooth', pos });
+    this.tone(440, 300, 0.12, 0.12, { type: 'triangle', pos });
+    this.noise(0.12, 1800, 0.35, { sweep: 0.3, pos });
   }
   reload() { this.noise(0.05, 1200, 0.15, { decay: 4 }); this.tone(900, 700, 0.04, 0.06, { type: 'square', delay: 0.06 }); }
   stoneHit(pos) { this.noise(0.08, 2600, 0.55, { pos, decay: 4 }); this.noise(0.15, 500, 0.3, { pos, type: 'lowpass' }); }
@@ -95,7 +95,7 @@ export class Sound {
   }
   crack(pos) { for (let i = 0; i < 4; i++) setTimeout(() => this.noise(0.03, 1800 + Math.random() * 2500, 0.5, { pos, q: 4, decay: 6 }), i * 28); }
   clatter(pos) { for (let i = 0; i < 9; i++) setTimeout(() => this.noise(0.03, 1500 + Math.random() * 2800, 0.35 * (1 - i / 10), { pos, q: 5, decay: 6 }), i * 45 + Math.random() * 40); }
-  rattle(pos) { for (let i = 0; i < 12; i++) setTimeout(() => this.noise(0.02, 2400 + Math.random() * 1500, 0.22, { pos, q: 6, decay: 6 }), i * 30); this.tone(110, 70, 0.6, 0.12, { type: 'sawtooth', pos }); }
+  rattle(pos = null) { for (let i = 0; i < 12; i++) setTimeout(() => this.noise(0.02, 2400 + Math.random() * 1500, 0.22, { pos, q: 6, decay: 6 }), i * 30); this.tone(110, 70, 0.6, 0.12, { type: 'sawtooth', pos }); }
   shuffle(pos) { this.noise(0.12, 380, 0.12, { pos, type: 'lowpass', decay: 1.5 }); this.noise(0.02, 2600, 0.08, { pos, q: 6, decay: 6 }); }
   windup(pos) { this.tone(160, 90, 0.5, 0.12, { type: 'sawtooth', pos }); this.noise(0.4, 900, 0.1, { pos, sweep: 2 }); }
   whoosh(pos) { this.noise(0.18, 600, 0.35, { pos, sweep: 3 }); }

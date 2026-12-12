@@ -106,3 +106,21 @@ body.touch #log { bottom: calc(124px + env(safe-area-inset-bottom)); }
 #automap { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #tMap { position: absolute; left: 50%; transform: translateX(calc(-50% + 56px)); top: calc(8px + env(safe-area-inset-top)); pointer-events: auto; width: 52px; height: 36px; padding: 0; font-size: 12px; letter-spacing: 0.06em; background: var(--panel); }
 #tMap.active { border-color: var(--ember); color: var(--ember); }
+#coop { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.coopTitle { font-family: var(--display); font-size: 17px; margin-bottom: 4px; }
+#coop input { font: 15px var(--ui); color: var(--bone); background: rgba(0,0,0,0.35); border: 1px solid var(--rule); border-radius: 6px; padding: 8px 10px; }
+#nameIn { width: 150px; }
+#codeIn { width: 84px; text-transform: uppercase; letter-spacing: 0.25em; text-align: center; font-family: ui-monospace, Menlo, monospace !important; }
+.or { color: var(--bone-dim); font-size: 13px; }
+#coop .row { flex-wrap: wrap; }
+#roomCode { font: 700 40px/1.1 ui-monospace, Menlo, monospace; letter-spacing: 0.3em; color: var(--ember); margin: 6px 0 2px; }
+#roster { list-style: none; padding: 0; margin: 4px 0; font-weight: 600; }
+#netStatus { color: var(--bone-dim); font-size: 13px; margin: 6px 0; min-height: 1.2em; }
+.coopNote { font-size: 12px; color: var(--bone-dim); }
+body:not(.coop) .coopNote { display: none; }
+.nametag { position: absolute; left: 0; top: 0; font: 700 13px var(--ui); text-shadow: 0 1px 3px #000, 0 0 6px #000; white-space: nowrap; pointer-events: none; will-change: transform; }
+#downMsg, #revive { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 16px; font-family: var(--display); font-size: 18px; text-align: center; max-width: 90vw; }
+#downMsg { border-color: rgba(179,38,30,0.7); }
+#revive { top: 62%; font-size: 16px; color: #9fe8b0; }
+#log li.other { color: #9fc4e8; }
+#start.lobbyOn .keys, #start.lobbyOn .lore, #start.lobbyOn .tip, #start.lobbyOn #go { display: none; }
