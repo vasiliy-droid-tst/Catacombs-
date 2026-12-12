@@ -204,6 +204,13 @@ Water shows blue (darker where it is deep) and the open ledge pale.
 Your arrow stays in the middle pointing up and the map turns around you as you look about.
 To keep the map still instead, untick **Map turns with you** in the pause menu.
 
+## Graphics quality
+
+Pause menu → **Graphics**: **Low** draws at three quarters of the screen's resolution, without edge smoothing and
+with thinner flames and dust (for slower PCs and older phones); **Medium** (the default) is balanced; **High** draws
+at up to twice the screen points on sharp (high-density) screens. The choice is remembered on the device. Edge
+smoothing switches on or off the next time the game is opened.
+
 ## Run it
 
 Any static web server works. From this folder:

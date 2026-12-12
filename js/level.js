@@ -375,6 +375,13 @@ function makeTorch(scene, t, M, i) {
 }
 
 let flameTex = null, sparkTex = null;
+// every flame made, so the graphics setting can thin them all out (fewer particles to move each frame)
+const flames = [];
+let flameK = 1;
+export function setFlameQuality(k) {
+  flameK = k;
+  for (const f of flames) { f.ps.emitRate = f.rate * k; f.sp.emitRate = f.srate * k; }
+}
 export function makeFlame(scene, emitter, size = 1) {
   flameTex ??= makeSprite(scene, 'flameSprite', [255, 190, 110], 1.6);
   const ps = new ParticleSystem('flame', 60, scene);
@@ -405,5 +412,6 @@ export function makeFlame(scene, emitter, size = 1) {
   sp.direction1 = new Vector3(-0.3, 0.8, -0.3); sp.direction2 = new Vector3(0.3, 1.4, 0.3);
   sp.minEmitPower = 0.3; sp.maxEmitPower = 0.8;
   sp.start();
+  flames.push({ ps, sp, rate: ps.emitRate, srate: sp.emitRate, size }); ps.emitRate *= flameK; sp.emitRate *= flameK;
   return { ps, sp };
 }

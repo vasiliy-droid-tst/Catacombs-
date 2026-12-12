@@ -6,7 +6,7 @@ import {
 import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt } from './map.js';
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
-import { buildLevel, makeFlame } from './level.js';
+import { buildLevel, makeFlame, setFlameQuality } from './level.js';
 import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch } from './skeleton.js';
 import { ZONES } from './zones.js';
 import { makeSprite } from './textures.js';
@@ -54,8 +54,18 @@ const TORCH = { wallNear: 3.2, blastShow: 1.2, glow: 0.1 };
 
 // ------------------------------------------------------------------ engine and scene
 const canvas = $('c');
-const engine = new Engine(canvas, true, { stencil: false, antialias: true, powerPreference: 'high-performance' }, false);
-engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, TOUCH ? 1.5 : 1.25));
+// graphics quality (pause menu): how many device pixels to draw per screen point, smoothed edges, how thick the flames
+// and dust are. Medium is how the game has always looked; edge smoothing is fixed when the page loads.
+const QUALITY = {
+  low: { px: 0.75, aa: false, fx: 0.5 },
+  medium: { px: TOUCH ? 1.5 : 1.25, aa: true, fx: 1 },
+  high: { px: 2, aa: true, fx: 1 },
+};
+let quality = QUALITY[localStorage.getItem('cata.quality')] ? localStorage.getItem('cata.quality') : 'medium';
+const AA_AT_LOAD = QUALITY[quality].aa;
+const engine = new Engine(canvas, QUALITY[quality].aa, { stencil: false, antialias: QUALITY[quality].aa, powerPreference: 'high-performance' }, false);
+const applyResolution = () => engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, QUALITY[quality].px));   // low: under one pixel per point
+applyResolution();
 const scene = new Scene(engine);
 scene.clearColor = new Color4(0.018, 0.015, 0.012, 1);
 scene.fogMode = Scene.FOGMODE_EXP2;
@@ -633,6 +643,14 @@ dust.emitter = camera.position; dust.isLocal = false;
 dust.minEmitBox = new Vector3(-4, -1.5, -4); dust.maxEmitBox = new Vector3(4, 1.5, 4);
 dust.color1 = new Color4(1, 0.85, 0.6, 0.18); dust.color2 = new Color4(1, 0.75, 0.5, 0.1); dust.colorDead = new Color4(0, 0, 0, 0);
 dust.minSize = 0.008; dust.maxSize = 0.02; dust.minLifeTime = 4; dust.maxLifeTime = 8; dust.emitRate = 22;
+function setQuality(q) {
+  if (!QUALITY[q]) return;
+  quality = q; localStorage.setItem('cata.quality', q);
+  applyResolution(); engine.resize();
+  setFlameQuality(QUALITY[q].fx); dust.emitRate = 22 * QUALITY[q].fx;
+  $('qualityNote').hidden = QUALITY[q].aa === AA_AT_LOAD;
+}
+setFlameQuality(QUALITY[quality].fx); dust.emitRate = 22 * QUALITY[quality].fx;
 dust.gravity = new Vector3(0, -0.01, 0); dust.direction1 = new Vector3(-0.05, -0.02, -0.05); dust.direction2 = new Vector3(0.05, 0.03, 0.05);
 dust.minEmitPower = 0.1; dust.maxEmitPower = 0.3;
 dust.start();
@@ -1329,6 +1347,8 @@ freeAim = localStorage.getItem('cata.freeAim') !== '0';
 $('freeAim').checked = freeAim;
 $('freeAim').onchange = e => { freeAim = e.target.checked; localStorage.setItem('cata.freeAim', freeAim ? '1' : '0'); };
 $('view3Box').onchange = e => setView(e.target.checked);
+$('qualitySel').value = quality;
+$('qualitySel').onchange = e => setQuality(e.target.value);
 setView(view3);
 $('pcFull').checked = pcFull;
 $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('cata.pcFull', pcFull ? '1' : '0'); if (!pcFull && document.fullscreenElement) document.exitFullscreen?.(); };
@@ -2050,6 +2070,7 @@ window.__cata = {
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
   setWeapon, attack, camera, get stats() { return stats; },
+  setQuality, get quality() { return quality; },
   // a blow on you from this one, as if it struck (tests)
   hurt: (dmg, sk = skeletons[0]) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target: player }); flushEvents(); },
 };
