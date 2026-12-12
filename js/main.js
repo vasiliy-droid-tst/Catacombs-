@@ -1,7 +1,7 @@
 // Catacombs: first-person crypt crawler test room. Babylon.js renderer, game rules in plain modules.
 import {
   Engine, Scene, Color3, Color4, Vector3, Matrix, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
-  TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane,
+  TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion,
 } from '../vendor/babylon.js';
 import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt } from './map.js';
 import { moveBody, settle, blocked } from './physics.js';
@@ -86,7 +86,7 @@ function heldMat(src) {
 const heldMeshes = [];
 function heldMesh(m, mat, parent = held) { m.parent = parent; m.material = heldMat(mat); m.renderingGroupId = 1; m.isPickable = false; heldMeshes.push(m); return m; }
 // torch in the left hand
-const torchHand = new TransformNode('torchHand', scene); torchHand.parent = held; torchHand.position.set(-0.36, -0.36, 0.62); torchHand.rotation.set(-0.2, 0, 0.22);
+const torchHand = new TransformNode('torchHand', scene); torchHand.parent = held; torchHand.position.set(-0.36, -0.27, 0.62); torchHand.rotation.set(-0.2, 0, 0.22);
 heldMesh(MeshBuilder.CreateCylinder('hstick', { height: 0.5, diameterTop: 0.045, diameterBottom: 0.035, tessellation: 8 }, scene), M.wood, torchHand);
 const wrap = heldMesh(MeshBuilder.CreateCylinder('hwrap', { height: 0.09, diameter: 0.06, tessellation: 8 }, scene), M.iron, torchHand); wrap.position.y = 0.25;
 const flameEmitter = MeshBuilder.CreateBox('flameEm', { size: 0.01 }, scene); flameEmitter.parent = torchHand; flameEmitter.position.y = 0.33; flameEmitter.isVisible = false; flameEmitter.isPickable = false;
@@ -124,8 +124,8 @@ for (const a of [0, Math.PI / 2]) { const band = heldMesh(MeshBuilder.CreateBox(
 const SWING_KEYS = [
   [0, 0.3, -0.32, 0.55, 0.35, 0.3],
   [0.22, 0.42, -0.12, 0.5, -0.35, -0.7],    // wind back, up and to the right
-  [0.5, -0.12, -0.42, 0.62, 1.25, 1.75],    // slash down and across
-  [0.7, -0.08, -0.45, 0.58, 1.15, 1.6],
+  [0.5, 0.02, -0.36, 0.5, 1.0, 1.3],        // slash down and across, ending in front of the shield
+  [0.7, 0.05, -0.38, 0.5, 0.95, 1.2],
   [1, 0.3, -0.32, 0.55, 0.35, 0.3],
 ];
 function swingPose(s) {
@@ -135,6 +135,44 @@ function swingPose(s) {
   k = k * k * (3 - 2 * k);
   return a.map((v, j) => v + (b[j] - v) * k);
 }
+
+// your own hands: a gloved fist on each thing you hold, and a sleeved forearm reaching back out of view
+const gloveMat = new StandardMaterial('fpGlove', scene);
+gloveMat.diffuseColor = new Color3(0.3, 0.19, 0.1); gloveMat.specularColor = new Color3(0.12, 0.1, 0.08); gloveMat.fogEnabled = false; gloveMat.maxSimultaneousLights = 2;
+const sleeveMat = new StandardMaterial('fpSleeve', scene);
+sleeveMat.diffuseColor = Color3.FromHexString(COLORS[0]).scale(0.3).add(new Color3(0.12, 0.1, 0.08)); sleeveMat.specularColor = Color3.Black(); sleeveMat.fogEnabled = false; sleeveMat.maxSimultaneousLights = 2;
+function fpMesh(m, mat, parent) { m.parent = parent; m.material = mat; m.renderingGroupId = 1; m.isPickable = false; heldMeshes.push(m); return m; }
+// grip: where the fist closes (parent's local space); dir: the way the forearm runs from the fist, towards the camera
+function fpArm(parent, grip, dir, { len = 0.5, fist = [0.08, 0.1, 0.085] } = {}) {
+  const d = dir.normalizeToNew();
+  const q = new Quaternion(); Quaternion.FromUnitVectorsToRef(Vector3.Up(), d, q);
+  fpMesh(MeshBuilder.CreateBox('fpFist', { width: fist[0], height: fist[1], depth: fist[2] }, scene), gloveMat, parent).position.copyFrom(grip);
+  const cuff = fpMesh(MeshBuilder.CreateCylinder('fpCuff', { height: 0.11, diameterTop: 0.085, diameterBottom: 0.1, tessellation: 10 }, scene), gloveMat, parent);
+  cuff.rotationQuaternion = q.clone(); cuff.position.copyFrom(grip.add(d.scale(0.09)));
+  const arm = fpMesh(MeshBuilder.CreateCylinder('fpForearm', { height: len, diameterTop: 0.08, diameterBottom: 0.1, tessellation: 10 }, scene), sleeveMat, parent);
+  arm.rotationQuaternion = q.clone(); arm.position.copyFrom(grip.add(d.scale(0.12 + len / 2)));
+}
+// sword hand: the fist rides on the grip; the forearm runs from it back to a fixed elbow, so it follows every swing
+fpMesh(MeshBuilder.CreateBox('fpFist', { width: 0.075, height: 0.11, depth: 0.08 }, scene), gloveMat, sword);
+const swordCuff = fpMesh(MeshBuilder.CreateCylinder('fpCuff', { height: 0.11, diameterTop: 0.085, diameterBottom: 0.1, tessellation: 10 }, scene), gloveMat, held);
+const swordArm = fpMesh(MeshBuilder.CreateCylinder('fpForearm', { height: 1, diameterTop: 0.08, diameterBottom: 0.1, tessellation: 10 }, scene), sleeveMat, held);
+swordCuff.rotationQuaternion = new Quaternion(); swordArm.rotationQuaternion = new Quaternion();
+const SWORD_ELBOW = new Vector3(0.36, -0.78, 0.12);
+const tmpV = new Vector3();
+function poseSwordArm() {
+  const grip = sword.position;                         // the grip is the sword's origin
+  SWORD_ELBOW.subtractToRef(grip, tmpV);
+  const len = tmpV.length(); tmpV.scaleInPlace(1 / len);
+  Quaternion.FromUnitVectorsToRef(Vector3.Up(), tmpV, swordArm.rotationQuaternion);
+  swordCuff.rotationQuaternion.copyFrom(swordArm.rotationQuaternion);
+  swordCuff.position.set(grip.x + tmpV.x * 0.08, grip.y + tmpV.y * 0.08, grip.z + tmpV.z * 0.08);
+  const a = 0.12, b = len + 0.15;                      // forearm from just past the cuff to beyond the elbow
+  swordArm.scaling.y = b - a;
+  swordArm.position.set(grip.x + tmpV.x * (a + b) / 2, grip.y + tmpV.y * (a + b) / 2, grip.z + tmpV.z * (a + b) / 2);
+}
+fpArm(shield, new Vector3(0.02, -0.02, -0.07), new Vector3(-0.25, -0.35, -0.9), { fist: [0.1, 0.08, 0.06] }); // behind the shield
+fpArm(bow, new Vector3(0, -0.1, -0.14), new Vector3(0.2, -0.45, -0.85));                                // crossbow grip
+fpArm(torchHand, new Vector3(0, -0.02, 0), new Vector3(-0.2, -0.55, -0.8), { fist: [0.09, 0.11, 0.09] }); // torch hand
 
 torchLight.excludedMeshes = heldMeshes;
 for (const t of built.torches) t.light.excludedMeshes.push(...heldMeshes);
@@ -213,6 +251,7 @@ function makeSelf() {
   selfAv?.dispose();
   selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true, look: myLook });
   selfAv.setLayer(SELF_LAYER);
+  sleeveMat.diffuseColor = Color3.FromHexString(COLORS[myId % COLORS.length]).scale(0.3).add(new Color3(0.12, 0.1, 0.08));
 }
 
 // template for bolts that stick in walls
@@ -751,12 +790,14 @@ function render(dt, cmd) {
   held.setEnabled(!player.dead);
   const swordOut = player.weapon === 'sword';
   bow.setEnabled(!swordOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(!swordOut);
+  swordCuff.setEnabled(swordOut); swordArm.setEnabled(swordOut);
   if (swordOut === handFlame.ps.isStarted()) { if (swordOut) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
   if (swordOut) {
     const s = player.swing > 0 ? 1 - player.swing / SWORD.time : 0;
     const [, x, y, z, rx, rz] = swingPose(s);
     const low = player.blocking ? 0.12 : 0;
     sword.position.set(x + low * 0.5, y - low, z); sword.rotation.set(rx + low, 0, rz + low);
+    poseSwordArm();
     const b = player.blockK = (player.blockK || 0) + ((player.blocking ? 1 : 0) - (player.blockK || 0)) * Math.min(1, dt * 16);
     const kick = player.shieldKick * 0.06;
     shield.position.set(-0.42 + 0.27 * b, -0.42 + 0.16 * b - kick * 0.5, 0.62 - 0.1 * b - kick);
