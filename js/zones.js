@@ -24,32 +24,66 @@ export const KINDS = {
   // goblins: small, quick and frail (any blow to the head kills), and the big brutes that lead them
   goblin:   { label: 'Goblin',       body: 60,  hp: { head: 30, torso: 60, armL: 15, armR: 15, legL: 18, legR: 18 }, damage: 9, bite: 5, reach: 0.85 },
   brute:    { label: 'Goblin brute', body: 280, hp: { head: 110, torso: 230, armL: 65, armR: 65, legL: 75, legR: 75 }, damage: 32, bite: 12, reach: 1.4 },
+  // deeper down: spiders that run on the walls and ceiling (front legs count as arms, back legs as legs: they never crawl),
+  // gaunt ghouls that pounce, skeleton archers, swollen bloaters that burst, and necromancers that raise the dead
+  spider:   { label: 'Cave spider',     body: 70,  hp: { head: 30, torso: 70, armL: 16, armR: 16, legL: 16, legR: 16 }, damage: 11, bite: 11, reach: 0.95, legs8: true },
+  ghoul:    { label: 'Ghoul',           body: 120, hp: { head: 45, torso: 110, armL: 30, armR: 30, legL: 32, legR: 32 }, damage: 16, bite: 10, reach: 1.05 },
+  archer:   { label: 'Skeleton archer', body: 85,  hp: { head: 40, torso: 85, armL: 20, armR: 20, legL: 22, legR: 22 }, damage: 8, bite: 5, shot: 16 },
+  bloater:  { label: 'Bloater',         body: 150, hp: { head: 60, torso: 200, armL: 35, armR: 35, legL: 45, legR: 45 }, damage: 12, bite: 8, burst: 34 },
+  necro:    { label: 'Necromancer',     body: 90,  hp: { head: 40, torso: 90, armL: 22, armR: 22, legL: 25, legR: 25 }, damage: 10, bite: 6, orb: 14 },
+  // the first great foe: gilded plate that no blow can sever, a blade as long as a man is tall
+  knight:   { label: 'The Golden Knight', body: 2400, hp: { head: 1e6, torso: 1e6, armL: 1e6, armR: 1e6, legL: 1e6, legR: 1e6 }, damage: 28, bite: 28, reach: 2.6, boss: true,
+              plate: { bow: 0.55, fire: 0.5, sword: 0.8, stab: 1, gun: 0.6 } },
 };
+// armoured versions: a helmet and a breastplate that take most of a blow until they are battered off (arms and legs are bare)
+export const ARMOR = { skeleton: [45, 90], zombie: [60, 120], goblin: [30, 60], brute: [90, 180], archer: [40, 80], ghoul: [45, 90] };
+// how much of a blow gets through plate, by weapon: a stab finds the gaps, a bolt glances off
+export const PIERCE = { bow: 0.3, fire: 0.25, sword: 0.4, stab: 0.75, gun: 0.45, blast: 0.6 };
 
-export function newBody(kind = 'skeleton') {
+export function newBody(kind = 'skeleton', armored = false) {
   const K = KINDS[kind] || KINDS.skeleton;
   const parts = {};
   for (const k of Object.keys(ZONES)) parts[k] = { hp: K.hp[k], gone: false };
-  return { kind, hp: K.body, max: { ...K.hp, body: K.body }, parts, dead: false, log: [] };
+  const body = { kind, hp: K.body, max: { ...K.hp, body: K.body }, parts, dead: false, log: [], vuln: 1 };
+  if (armored && ARMOR[kind]) {
+    body.armor = { head: ARMOR[kind][0], torso: ARMOR[kind][1] };
+    body.max.armor = { ...body.armor };
+    body.hp = body.max.body = Math.round(K.body * 1.15);
+  }
+  return body;
 }
 
-// returns { zone, dmg, severed, killed, cause }
-export function applyHit(body, zone, base) {
+// returns { zone, dmg, severed, killed, cause, armor, armorBroke }. w: the weapon ('bow', 'fire', 'sword', 'stab', 'gun', 'blast')
+export function applyHit(body, zone, base, w = 'sword') {
   const z = ZONES[zone];
   if (!z || body.dead || body.parts[zone].gone) return null;
-  const dmg = Math.round(base * z.mult * 10) / 10;
+  const K = KINDS[body.kind] || KINDS.skeleton;
+  let dmg = base * z.mult * (body.vuln || 1);
+  let armor = false, armorBroke = false;
+  const a = body.armor?.[zone];
+  if (a > 0) {
+    const pass = PIERCE[w] ?? 0.4;
+    body.armor[zone] = Math.max(0, a - dmg * (1 - pass));
+    dmg *= pass; armor = true;
+    if (body.armor[zone] <= 0) armorBroke = true;
+  }
+  if (K.plate) dmg *= K.plate[w] ?? 0.7;
+  dmg = Math.round(dmg * 10) / 10;
   const part = body.parts[zone];
-  part.hp -= dmg;
   body.hp -= dmg;
   let severed = false, killed = false, cause = null;
-  if (part.hp <= 0) {
-    part.gone = true;
-    if (z.fatal) { killed = true; cause = zone; } else severed = true;
+  if (!K.boss) {
+    part.hp -= dmg;
+    if (part.hp <= 0) {
+      part.gone = true;
+      if (z.fatal) { killed = true; cause = zone; } else severed = true;
+    }
   }
   if (!killed && body.hp <= 0) { killed = true; cause = 'body'; }
   if (killed) body.dead = true;
-  const result = { zone, label: z.label, dmg, severed, killed, cause };
+  const result = { zone, label: z.label, dmg, severed, killed, cause, armor, armorBroke };
   body.log.push(result);
+  if (body.log.length > 40) body.log.shift();
   return result;
 }
 
@@ -59,6 +93,11 @@ export const legsLeft = b => (b.parts.legL.gone ? 0 : 1) + (b.parts.legR.gone ? 
 // how the injuries change the way it moves and fights
 export function abilities(b) {
   const arms = armsLeft(b), legs = legsLeft(b), K = KINDS[b.kind] || KINDS.skeleton;
+  if (K.legs8) {
+    // eight legs: losing a few slows it, never floors it
+    const lost = 4 - arms - legs;
+    return { crawling: false, speed: 1 - lost * 0.17, attackTime: 1, damage: K.damage, reach: 1.6 * K.reach, bites: true };
+  }
   const crawling = legs < 2;
   return {
     crawling,

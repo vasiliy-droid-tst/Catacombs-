@@ -40,7 +40,7 @@ function fingers(scene, parent, mat, { n = 4, y = -0.3, width = 0.06, len = 0.08
 }
 
 // ------------------------------------------------------------------ skeleton
-export function buildBones(scene, M, sk, glow, eyeMat, bladeMat, hipW) {
+export function buildBones(scene, M, sk, glow, eyeMat, bladeMat, hipW, sword = true) {
   const bone = M.bone, dark = M.dark, N = sk.nodes, { hips, spine, neck, head } = N;
   // pelvis: flared wings, the sacrum behind, the pubic arch in front, sockets for the thighs
   for (const sx of [-1, 1]) {
@@ -122,7 +122,7 @@ export function buildBones(scene, M, sk, glow, eyeMat, bladeMat, hipW) {
     part(el, limb(scene, 'radius', 0.24, 0.011, 0.015, { knob: 0.6, tess: 6 }), V(sx * 0.012, -0.135, 0.006), bone);
     part(el, box(scene, 0.05, 0.035, 0.025), V(0, -0.285, 0.004), bone);
     fingers(scene, el, bone, { y: -0.3, width: 0.045, len: 0.075, r: 0.0065, curl: side === 'R' ? 1.2 : 0.5 });
-    if (side === 'R') {
+    if (side === 'R' && sword) {
       const sword = part(el, limb(scene, 'blade', 0.56, 0.028, 0.004, { flat: 0.18, tess: 8 }), V(0, -0.34, 0.33), bladeMat, V(-Math.PI / 2, 0, 0));
       deform(sword, (x, y, z) => [x * (1 - 0.25 * (Math.sin(y * 60) > 0.85 ? 1 : 0)), y, z]);   // notches
       part(el, box(scene, 0.12, 0.018, 0.022), V(0, -0.34, 0.04), bladeMat);

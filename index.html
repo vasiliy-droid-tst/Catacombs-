@@ -20,6 +20,8 @@
   <div id="hitmark" aria-hidden="true">✕</div>
   <div id="reload"><span></span></div>
   <div id="popup" aria-live="polite"></div>
+  <div id="bossBar" hidden><div class="bname"></div><div class="bhp"><span class="lag"></span><span class="hp"></span><i class="mark"></i></div><div class="bpoise" title="Poise: parries and hits fill it; when full its guard breaks"><span></span></div></div>
+  <div id="banner" aria-live="polite"></div>
 
   <div id="target" hidden>
     <div class="tname">Skeleton</div>
@@ -155,10 +157,12 @@
         <option value="coop">Co-op: together against the dead</option>
         <option value="respawn">Deathmatch: respawn, first to 10 kills</option>
         <option value="last">Deathmatch: last one standing</option>
+        <option value="rush">Boss rush: the great foes, one after another</option>
       </select>
     </label>
     <label id="revealRow" class="revealRow" hidden><input id="revealBox" type="checkbox"> Show where the others are (on the map, and their names through walls)</label>
     <button id="go" class="big" disabled>Loading…</button>
+    <button id="rushBtn" class="big alt" disabled title="Fight the great foes one after another, each round harder">Boss rush</button>
     <div id="coop">
       <div class="coopTitle">Play online with family or friends (up to 8)</div>
       <label class="row">Your name <input id="nameIn" maxlength="16" placeholder="e.g. Dad" autocomplete="nickname"></label>

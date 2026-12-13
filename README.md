@@ -44,6 +44,68 @@ Goblins cackle, dart in and stab with daggers; they wake from further away.
 Brutes roar, stomp, and swing a spiked club with long reach. They don't flinch once a swing has started,
 and a club blow pushes almost half its damage through a raised shield, so time your blocks.
 
+### Newer horrors
+
+| | Cave spider | Ghoul | Skeleton archer | Bloater | Necromancer |
+| --- | --- | --- | --- | --- | --- |
+| Health (body) | 70 | 120 | 85 | 150 | 90 |
+| Hits for | 11 (and a 14 pounce) | 16, often twice | 16 an arrow | 34 when it bursts | 14 a ball of witch-fire |
+| How it fights | runs along walls and ceilings, drops on you | sprints, leaps, claws twice | keeps its distance and shoots | waddles close and bursts | keeps away, throws fire, raises the dead |
+
+**Cave spiders** are fast and climb: on the way to you they run up the walls and across the ceiling, then leap
+down from above. Knock one off with any hit; dead ones flip onto their backs and curl their legs.
+**Ghouls** sprint, pounce from a few metres away and follow one claw with the other.
+**Skeleton archers** keep 9 m or so away, back off if you close in, and loose arrows you can block with the shield.
+**Bloaters** are slow, swollen with bile, and burst when they reach you or when they die: kill them from a distance.
+**Necromancers** throw homing balls of witch-fire (block them, or step aside late), and call up to three skeletons out of the floor
+around them. Kill the necromancer first: the raised dead stay, but no more come.
+
+**Armoured** skeletons, zombies, goblins, brutes, archers and ghouls appear from floor 3 on (more often the deeper you go).
+A helmet and breastplate soak up most of a blow and wear down as you hit them; sparks fly and the plate clangs.
+A stab (sword lunge) finds the gaps best, a shotgun blast next; bolts mostly glance off. Once a plate breaks it falls away.
+
+### Blood
+
+Everything that isn't bone bleeds: a sword cut flings blood sideways along the stroke, a bolt or a stab sprays it out behind
+the wound, drops land as splats on the floor, and dark wounds stay on the body where it was hit. When it dies a pool slowly
+spreads out from under the body. Spiders bleed green ichor, bloaters yellow bile. Skeletons only chip.
+
+## The great foes
+
+Every fifth floor (5, 10, 15…) is a **Gilded Hall**: an antechamber with supplies, then a pillared arena where something waits.
+The way down stays sealed until it falls. The first of them is **the Golden Knight**: a towering knight in gilt plate with a
+greatsword longer than you are tall. A boss bar at the top of the screen shows its health (the mark at 55% is where it
+changes) and, under it, its **poise**.
+
+It is meant to be hard. Its blows (each telegraphed by its windup):
+
+| Attack | What to do |
+| --- | --- |
+| **Sweep** — a wide horizontal cut | block, parry, or step back out of reach |
+| **Combo** — sweep, backhand, then an overhead | parry the first blow to stop the rest |
+| **Overhead** — a slow, crushing chop; the shield only takes part of it | step to the side, or parry it perfectly |
+| **Thrust** — it lunges across the room with the point | block, or step aside |
+| **Quake** *(second phase)* — it leaps onto you and a shockwave rolls out from the landing | the wave can't be blocked: **jump over it** |
+| **Whirlwind** *(second phase)* — spins towards you, a blow every half second | back away; blocking takes chip damage |
+
+The long blade has a big reach and a big hitbox, which makes it easier to parry: raise the shield just before a blow
+lands (a perfect block). Each parry and every hit fills its poise; when the bar is full **its guard breaks**: it drops to
+one knee for a few seconds and takes 75% more damage. Poise drains away if you stop hitting it. A parried blow staggers it
+and ends a combo. Plate turns bolts (half damage), fire and sword cuts more than stabs.
+
+At 55% health it roars, its blade catches fire, and it fights faster, with the quake and the whirlwind added.
+It doesn't flinch and can't lose limbs. With more people it has more health (+70% for each extra player, +35% for each bot).
+It leaves a hoard of gold when it falls.
+
+### Boss rush
+
+**Boss rush** on the start screen (or the *Boss rush* mode in a co-op lobby, for everyone together) drops you in the
+Proving Ground with a fixed kit (crossbow, sword, shotgun, plenty of ammunition, bandages and tonics) and sends the great foes
+at you one after another. Each round it is quicker, hits harder and has 30% more health. Between rounds anyone who fell gets
+back up and, from the second round on, a sack of supplies lands in the arena. No hunger or torch fuel to worry about.
+It ends when everyone is down; the end screen shows how many rounds you won and your best on this device.
+For now the Golden Knight is the only great foe, so every round is him, a little stronger.
+
 ## Weapons
 
 - **Crossbow** (1): 25 damage, long range, one bolt every 2.5 s: after each shot your free hand draws the string back to the catch and lays in a new bolt. The twang wakes the dead nearby.
@@ -349,7 +411,7 @@ js/map.js        the level grid (one character per 3 m cell), heights, pathfindi
 js/physics.js    grid collision for the player and skeletons (no Babylon: can run on a co-op host)
 js/zones.js      hit-zone damage rules (no Babylon)
 js/skeleton.js   the dead: hitboxes, AI, animation, flinching, deaths, falling bones
-js/models.js     sculpted skeleton, zombie, goblin and brute models
+js/models.js     sculpted skeleton, zombie, goblin and brute models (and the shared rig)
 js/shapes.js     modelling helpers: lathes, tapered limbs, tubes, sculpting, merging meshes per joint
 js/avatar.js     the players' adventurer models and their animation
 js/gear.js       the weapons, torch and gloved hands, shared by first person and the adventurer models
@@ -359,6 +421,9 @@ js/items.js      everything you can carry: weights, values, the Pack, hunger and
 js/floors.js     builds each floor below the first from the expedition's seed: rooms, tunnels, stairs, the dead, loot
 js/loot.js       chest, urn, remains and dropped-sack models
 js/perf.js       the performance overlay (F3)
+js/bestiary.js   models for the spider, ghoul, archer, bloater, necromancer, armour and the Golden Knight
+js/boss.js       the great foes' fighting: the Golden Knight's attacks, poise, guard break and second phase
+js/blood.js      sprays, splats, wounds and pools
 js/level.js      builds walls, niches, ribs, water, cliffs, decor and torches from the grid
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
 js/textures.js   procedural stone, rock, ripple, bone, flame, cobweb, wood, leather, metal and cloth textures

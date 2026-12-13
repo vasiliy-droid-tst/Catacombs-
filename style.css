@@ -255,3 +255,27 @@ body.exped #tUse, body.exped #tBag { display: block; }
 #perfText .meh { color: #ffd24a; }
 #perfText .bad { color: #ff5a4a; }
 #bag { background: radial-gradient(ellipse at center, rgba(12,9,6,0.88), rgba(5,4,3,0.96)); }
+
+/* the boss bar: the great foe's name and health across the top, its poise beneath */
+#bossBar { position: absolute; left: 50%; top: calc(18px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(620px, 64vw); text-align: center; pointer-events: none; transition: opacity 1.2s; }
+#bossBar[hidden] { display: none; }
+#bossBar.gone { opacity: 0; }
+#bossBar .bname { font: 600 17px/1.2 var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #f0d48a; text-shadow: 0 1px 4px #000, 0 0 14px rgba(0,0,0,0.9); margin-bottom: 5px; }
+#bossBar .bname small { color: #ff8c4a; font-size: 12px; letter-spacing: 0.1em; margin-left: 8px; }
+#bossBar .bhp { position: relative; height: 13px; background: rgba(10,6,4,0.8); border: 1px solid rgba(240,212,138,0.55); border-radius: 2px; box-shadow: 0 0 10px rgba(0,0,0,0.8); overflow: hidden; }
+#bossBar .bhp span { position: absolute; inset: 0 auto 0 0; background: linear-gradient(#d23a22, #8c1a10); transition: width 0.15s; }
+#bossBar .bhp span.lag { background: #e8c070; }
+#bossBar .bhp .mark { position: absolute; top: 0; bottom: 0; left: 55%; width: 2px; background: rgba(240,212,138,0.8); }
+#bossBar .bpoise { height: 4px; margin: 3px auto 0; width: 70%; background: rgba(10,6,4,0.7); border-radius: 2px; overflow: hidden; }
+#bossBar .bpoise span { display: block; height: 100%; background: linear-gradient(90deg, #e8c070, #fff2c4); transition: width 0.12s; }
+#bossBar.broken .bpoise span { background: #fff; animation: pulse 0.3s infinite alternate; }
+@keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }
+body.mapOn #bossBar { width: min(520px, 50vw); left: calc(50% - 80px); }
+/* big announcements: a foe awakes, it is vanquished, the next round */
+#banner { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%); font: 700 38px/1.1 var(--display); letter-spacing: 0.18em; text-transform: uppercase; color: #f0d48a; text-shadow: 0 2px 8px #000, 0 0 24px rgba(0,0,0,0.9); opacity: 0; transition: opacity 0.9s; pointer-events: none; white-space: nowrap; text-align: center; }
+#banner.on { opacity: 1; transition: opacity 0.25s; }
+#banner small { display: block; font-size: 15px; letter-spacing: 0.12em; color: var(--bone); margin-top: 6px; }
+#banner.broken { color: #fff2c4; font-size: 28px; }
+#banner.dead { color: #e8c070; }
+#banner.round { color: #ff8c4a; }
+button.alt { background: rgba(60,30,12,0.75); border-color: #c08a3a; }

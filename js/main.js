@@ -4,14 +4,16 @@ import {
   TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion,
 } from '../vendor/babylon.js';
 import { lathe, loft, tube, deform } from './shapes.js';
-import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt } from './map.js';
+import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt, isWall } from './map.js';
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame, setFlameQuality, forgetFlames } from './level.js';
-import { makeFloor, themeOf } from './floors.js';
+import { makeFloor, themeOf, isBossFloor } from './floors.js';
 import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, WEAPON_ITEM, loadSpeed, rollLoot, weightOf, valueOf } from './items.js';
 import { buildContainer } from './loot.js';
-import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch } from './skeleton.js';
+import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch, BONES, BLEEDS, breakPlate } from './skeleton.js';
+import { bossParried, BOSS } from './boss.js';
+import { Blood } from './blood.js';
 import { ZONES } from './zones.js';
 import { makeSprite, makeSurface } from './textures.js';
 import { gearMats, sq, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildShield, buildTorch, buildFist, buildGunStock, XBOW, SHIELD_GRIP } from './gear.js';
@@ -689,10 +691,19 @@ function chips(color, count) {
   return (pos, n = count) => { ps.emitter = pos.clone(); ps.manualEmitCount = n; };
 }
 const boneChips = chips(new Color4(0.9, 0.85, 0.72, 1), 18);
-const bloodChips = chips(new Color4(0.32, 0.03, 0.02, 1), 22);
-const fleshFx = (sk, pt, n) => (sk.kind === 'skeleton' ? boneChips : bloodChips)(pt, sk.kind === 'brute' ? n * 1.5 : n);
-const hitSound = (sk, pt, crit) => sk.kind === 'skeleton' ? sound.boneHit(pt, crit) : sound.fleshHit(pt, crit);
 const stoneChips = chips(new Color4(0.5, 0.45, 0.4, 1), 10);
+const sparks = chips(new Color4(1, 0.82, 0.4, 1), 14);                  // a blow glancing off plate
+// blood: sprays, splats on the floor, wounds on the body, pools under the dead (not for skeletons: they chip)
+const blood = new Blood(scene, () => level);
+const bigOnes = { brute: 1.5, bloater: 1.6, knight: 1.4 };
+function fleshFx(sk, pt, n, dir = null, w = null) {
+  if (BONES.has(sk.kind)) { boneChips(pt, n); return; }
+  const kind = BLEEDS[sk.kind] || 'blood', k = bigOnes[sk.kind] || 1;
+  // a cut throws blood sideways along the stroke; a stab or a bolt sprays it out behind the wound
+  const side = w === 'sword' && dir ? new Vector3(dir.z, 0, -dir.x).scaleInPlace(Math.random() < 0.5 ? 1 : -1) : null;
+  blood.spray(pt, dir, kind, n * k * (w === 'sword' ? 1.7 : 1), side);
+}
+const hitSound = (sk, pt, crit) => BONES.has(sk.kind) ? sound.boneHit(pt, crit) : sound.fleshHit(pt, crit);
 
 // floating dust in the torchlight
 const dust = new ParticleSystem('dust', 160, scene);
@@ -723,6 +734,9 @@ const MY_ZONES = { head: 40, torso: 100, armL: 40, armR: 40, legL: 40, legR: 40 
 let woundHp = 100;
 // deathmatch round (null in co-op and solo): { rule: 'respawn' | 'last', score: Map(id → { k, d }) }. See setMode.
 let dm = null;
+let rushMode = false;      // the boss rush: the great foes one after another in the Proving Ground
+const modeName = () => dm ? dm.rule : rushMode ? 'rush' : 'coop';
+let rush = null;           // its rounds: { round, wait, cleared }
 let reveal = true;      // others shown on the map and named through walls (the host's choice, per game)
 // co-op: net is null when playing alone. The host simulates; guests follow the host's snapshots.
 let net = null, myId = 0;
@@ -766,7 +780,7 @@ function newGame(seed = null) {
   const s = { x: 0, z: 0 };
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
     weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])),
-    pack: new Pack(dm ? {} : savedOutfit()), food: 100, torchFuel: TORCH_BURN, regen: 0, hungerSaid: 0 };
+    pack: new Pack(dm ? {} : rushMode ? { ...RUSH_KIT } : savedOutfit()), food: 100, torchFuel: TORCH_BURN, regen: 0, hungerSaid: 0 };
   woundHp = P.hp; drawMe();
   for (const rp of remotes.values()) {
     Object.assign(rp, { hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 });
@@ -774,7 +788,8 @@ function newGame(seed = null) {
   }
   bots().forEach((b, i) => { b.bot.slot = i; });
   makeSelf();
-  enterFloor(1, run.seed);
+  rush = rushMode ? { round: 0, wait: 3.5, cleared: 0 } : null;
+  enterFloor(rushMode ? 0 : 1, run.seed);
   readyWeapon();
   stats = { t: 0, shots: 0, swings: 0, hits: 0, heads: 0, severed: 0, kills: 0, blocks: 0 };
   lastTarget = null;
@@ -797,7 +812,7 @@ function enterFloor(depth, seed, lootList = null) {
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
   for (const it of fireBolts) putOut(it);
-  const f = makeFloor(seed, depth), key = depth <= 1 ? 'first' : seed + ':' + depth;
+  const f = makeFloor(seed, depth), key = depth === 1 ? 'first' : seed + ':' + depth;
   if (floor.key !== key) {
     const fresh = parseMap(f.rows);
     for (const k of Object.keys(level)) delete level[k];
@@ -806,15 +821,22 @@ function enterFloor(depth, seed, lootList = null) {
     for (const rp of remotes.values()) rp.avatar?.relight?.();
   }
   level.start = f.start;
-  floor = { key, depth, seed, theme: f.theme, name: f.name };
+  floor = { key, depth, seed, theme: f.theme, name: f.name, arena: f.arena };
   mirrorsOn = depth <= 1;
   spawnCells = null; dmSpawnList = null;
   setLoot(lootList || f.loot.map((l, i) => { const cc = cellCenter(l.c, l.r), x = cc.x + l.dx, z = cc.z + l.dz; return [i, l.kind, x, z, heightAt(level, x, z), l.yaw, l.items, 0]; }));
   debris = new Debris(level);
-  skeletons = level.skeletons.map((p, i) => {
+  blood.clear(); clearShots();
+  // the dead the map spells out, then the ones it can't (newer kinds, armoured ones, the knight)
+  const list = [...level.skeletons, ...(f.spawns || [])];
+  skeletons = list.map((p, i) => {
     const c = cellCenter(p.c, p.r);
-    return createSkeleton(scene, M, c.x, c.z, heightAt(level, c.x, c.z), i + 1, glow, p.kind);
+    const opts = { armored: p.armored, yaw: p.yaw };
+    if (p.kind === 'knight') opts.hpScale = bossScale();
+    return createSkeleton(scene, M, c.x, c.z, heightAt(level, c.x, c.z), i + 1, glow, p.kind, opts);
   });
+  nextSkId = skeletons.length + 1;
+  bossSeen = null;
   applyModelScale();
   showHitboxes(skeletons, showZones);
   flowCache.clear(); skSnaps.clear();
@@ -874,10 +896,117 @@ function lootDrop(x, z, h, items, kind = 'pack') {
   if (net) net.send({ t: 'pile', e: lootWire().find(e => e[0] === l.id) });
   return l;
 }
+// ------------------------------------------------------------------ the dead that join later
+// (raised by a necromancer, or the next foe of the boss rush). The host makes them and tells everyone; ids keep
+// counting up so every screen agrees.
+let nextSkId = 1;
+// a great foe is tougher with more of you: each extra person adds 70% (a bot 35%)
+function bossScale() {
+  const ps = allPlayers(), humans = ps.filter(p => !p.bot).length, bts = ps.length - humans;
+  return 1 + 0.7 * Math.max(0, humans - 1) + 0.35 * bts;
+}
+function spawnMonster(kind, x, z, opts = {}, id = null) {
+  const sk = createSkeleton(scene, M, x, z, heightAt(level, x, z), id ?? nextSkId, glow, kind, opts);
+  nextSkId = Math.max(nextSkId, sk.id + 1);
+  sk.spawn = { kind, x, z, ...opts };
+  if (opts.raisedBy) sk.raisedBy = opts.raisedBy;
+  applyModelScale?.();
+  showHitboxes([sk], showZones);
+  skeletons.push(sk);
+  if (opts.rise) { sk.state = 'rising'; sk.wake = 1.1; }
+  if (isHost() && net) net.send({ t: 'spawn', id: sk.id, kind, x, z, opts });
+  return sk;
+}
+const spawnedWire = () => skeletons.filter(s => s.spawn).map(s => ({ id: s.id, kind: s.spawn.kind, x: s.spawn.x, z: s.spawn.z, opts: s.spawn, dead: s.body.dead ? 1 : 0 }));
+function spawnedFromWire(list) {
+  for (const w of list || []) {
+    if (skeletons.some(s => s.id === w.id)) continue;
+    const { kind, x, z, ...o } = w.opts; delete o.rise;
+    const sk = spawnMonster(w.kind, w.x, w.z, o, w.id);
+    if (w.dead) { sk.body.dead = true; killSkeleton(sk, { cause: 'body' }, new Vector3(0, 0, 0), world()); sk.looted = true; }
+  }
+}
+
+// ------------------------------------------------------------------ the great foes: banner and boss bar
+let bossSeen = null, bannerT = 0, bossLag = 1, bossGone = 0;
+function showBanner(text, cls = '', t = 2.6) {
+  const b = $('banner');
+  b.innerHTML = text; b.className = 'on ' + cls; bannerT = t;
+}
+function bossAnnounce(sk) {
+  if (bossSeen === sk) return;
+  bossSeen = sk; bossLag = 1; bossGone = 0;
+  showBanner(`${escapeHtml(sk.label)}<small>${rush ? `round ${rush.round}` : 'awakens'}</small>`, rush && rush.round > 1 ? 'round' : '', 3);
+  logLine(`${sk.label} awakens!`);
+}
+function bossDown(sk) {
+  showBanner(`Vanquished<small>${escapeHtml(sk.label)}</small>`, 'dead', 3.5);
+  logLine(`${sk.label} has fallen!`);
+  setTimeout(() => sound.win(), 900);
+  bossGone = 4;
+  if (rush) { rush.cleared = Math.max(rush.cleared, rush.round); if (isHost()) rush.wait = 7; }
+  else if (!sk.raisedBy) logLine('The way down is open');
+}
+function bossBarTick(dt) {
+  if (bannerT > 0 && (bannerT -= dt) <= 0) $('banner').className = '';
+  const bar = $('bossBar');
+  // the foe to show: the one that woke (or is fighting), else the one that just fell, for a moment
+  let sk = skeletons.find(s => s.boss && !s.body.dead && s.state !== 'dormant');
+  if (sk && bossSeen !== sk && isGuest() && sk.state !== 'rising') bossAnnounce(sk);
+  if (!sk && bossSeen && bossSeen.body.dead && bossGone > 0) { bossGone -= dt; sk = bossSeen; }
+  if (!sk || state === 'menu' || state === 'dead' || state === 'won') { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.classList.toggle('gone', sk.body.dead && bossGone < 2.5);
+  bar.classList.toggle('broken', sk.state === 'broken');
+  const max = sk.body.max?.body || sk.body.hp || 1, k = Math.max(0, Math.min(1, sk.body.dead ? 0 : sk.body.hp / max));
+  bossLag = bossLag > k ? Math.max(k, bossLag - dt * 0.35) : k;
+  const name = escapeHtml(sk.label) + (rush ? `<small>Round ${rush.round}</small>` : sk.phase2 ? '<small>Enraged</small>' : '');
+  const nb = bar.querySelector('.bname'); if (nb.innerHTML !== name) nb.innerHTML = name;
+  bar.querySelector('.bhp .hp').style.width = (k * 100).toFixed(1) + '%';
+  bar.querySelector('.bhp .lag').style.width = (bossLag * 100).toFixed(1) + '%';
+  bar.querySelector('.bpoise span').style.width = Math.min(100, sk.state === 'broken' ? 100 : (sk.poise || 0) / BOSS.poise * 100).toFixed(1) + '%';
+}
+
+// ------------------------------------------------------------------ the boss rush
+// The Proving Ground: one great foe after another, each round quicker, harder hitting and tougher. Between
+// rounds the fallen get up and a sack of supplies lands. The host runs the count; guests are told.
+const RUSH_KIT = { crossbow: 1, sword: 1, shotgun: 1, bolt: 60, fire: 12, shell: 24, ration: 2, torch: 3, bandage: 6, tonic: 3 };
+const RUSH_FOES = ['knight'];             // more great foes join this list as they are made
+const rushWire = () => rush ? { round: rush.round, wait: rush.wait, cleared: rush.cleared } : null;
+function rushTick(dt) {
+  if (!rush || !isHost() || stats.over) return;
+  if (skeletons.some(s => s.boss && !s.body.dead)) return;
+  const was = rush.wait;
+  rush.wait -= dt;
+  if (Math.ceil(was) !== Math.ceil(rush.wait) && rush.wait > 0 && rush.wait <= 3) showBanner(`Round ${rush.round + 1}<small>in ${Math.ceil(rush.wait)}</small>`, 'round', 1.1);
+  if (rush.wait > 0) return;
+  rush.round++; rush.wait = 7;
+  // everyone up again, and supplies from the second round on
+  for (const p of allPlayers()) if (p.dead) {
+    p.dead = false; p.hp = 60; p.revive = 0;
+    if (net) net.send({ t: 'ev', list: [{ k: 'revived', id: p.id }] });
+    if (p === player) revivedMe();
+  }
+  const a = floor.arena || { c: 13, r: 10 }, c = cellCenter(a.c, a.r);
+  if (rush.round > 1) {
+    const items = rollLoot(Math.random, 3 + rush.round, 'cache');
+    if (items.length) lootDrop(c.x + 3.2, c.z + 4, heightAt(level, c.x + 3.2, c.z + 4), items);
+  }
+  const kind = RUSH_FOES[(rush.round - 1) % RUSH_FOES.length], tier = rush.round - 1;
+  spawnMonster(kind, c.x, c.z - 1.5, { tier, hpScale: bossScale() * (1 + 0.3 * tier), yaw: 0, boss: true });
+  if (net) net.send({ t: 'rush', ...rushWire() });
+  updateHUD();
+}
+function rushSummary() {
+  const n = rush?.cleared || 0, best = +localStorage.getItem('cata.rushBest') || 0;
+  if (n > best) localStorage.setItem('cata.rushBest', n);
+  return `Boss rush: ${n} round${n === 1 ? '' : 's'} won${n > best ? ' · <b>a new best!</b>' : best ? ` · best ${best}` : ''}<br>`;
+}
+
 // the dead leave something now and then (host): a moment after they fall
 function dropsTick() {
   for (const sk of skeletons) {
-    if (!sk.body.dead || sk.looted) continue;
+    if (!sk.body.dead || sk.looted || sk.raisedBy || (rush && !sk.boss)) continue;
     sk.deadAt ??= stats.t;
     if (stats.t - sk.deadAt < 1.2) continue;
     sk.looted = true;
@@ -939,6 +1068,7 @@ const bandage = () => { if (!exped()) return; if (!useItem('bandage') && !player
 // hunger and the burning torch, every tick
 function supplyTick(dt, running) {
   if (!exped() || player.dead || state === 'camp') return;
+  if (rushMode) { player.food = 100; player.torchFuel = TORCH_BURN; if ((player.hudT = (player.hudT || 0) - dt) <= 0) { player.hudT = 0.5; updateHUD(); } return; }
   player.food = Math.max(0, player.food - HUNGER.per * dt * (running ? HUNGER.run : 1));
   player.regen += player.food > HUNGER.regenAbove && player.hp < P.hp ? HUNGER.regen * dt : player.food <= 0 ? -HUNGER.starve * dt : 0;
   if (Math.abs(player.regen) >= 1) { const n = Math.trunc(player.regen); player.regen -= n; healMe(n); }
@@ -1002,6 +1132,8 @@ function tryDescend(by) {
   const down = allPlayers().filter(p => p.dead);
   const far = humans.filter(p => !p.dead && Math.hypot(p.x - st.x, p.z - st.z) > 7);
   const tell = text => { if (by === myId) logLine(text); else net?.sendTo(by, { t: 'note', text }); };
+  const foe = skeletons.find(s => s.boss && !s.body.dead);
+  if (foe) { tell(`The way down is sealed while ${foe.label} stands`); return; }
   if (down.length) { tell(`Revive ${down.map(p => p === player ? 'yourself' : p.name).join(', ')} first`); return; }
   if (far.length) { tell(`Wait for ${far.map(p => p === player ? 'you' : p.name).join(', ')} to reach the stairs`); return; }
   goDeeper();
@@ -1141,10 +1273,10 @@ $('campGo').onclick = () => {
   arrived();
 };
 // solo, host and guests alike: an expedition starts at the camp, a deathmatch straight in
-const enterGame = () => { if (exped()) openCamp(); else begin(); };
+const enterGame = () => { if (exped() && !rushMode) openCamp(); else begin(); };
 
 const allPlayers = () => [player, ...remotes.values()];
-const world = () => { const players = allPlayers(); return { level, player, players, flowFor, others: [...players, ...skeletons], events, debris, t: stats.t }; };
+const world = () => { const players = allPlayers(); return { level, player, players, flowFor, others: [...players, ...skeletons], events, debris, t: stats.t, raised: nec => skeletons.filter(s => s.raisedBy === nec.id && !s.body.dead).length }; };
 let events = [];
 
 // ------------------------------------------------------------------ shooting
@@ -1210,9 +1342,9 @@ function boltLands(pick, dir) {
     const { zone, sk } = pick.pickedMesh.metadata;
     if (isGuest()) {
       // the host decides the damage; show the impact straight away so it feels instant
-      fleshFx(sk, pt, 18); hitSound(sk, pt, zone === 'head'); flinch(sk, zone, dir);
-      net.send({ t: 'hit', w: 'bow', sk: sk.id, zone, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
-    } else authHit(myId, sk, zone, dir, pt, BOLT.dmg);
+      fleshFx(sk, pt, 18, dir, 'bow'); hitSound(sk, pt, zone === 'head'); flinch(sk, zone, dir);
+      net.send({ t: 'hit', w: player.boltKind === 'fire' ? 'fire' : 'bow', sk: sk.id, zone, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
+    } else authHit(myId, sk, zone, dir, pt, BOLT.dmg, { w: player.boltKind === 'fire' ? 'fire' : 'bow' });
   } else {
     const b = stickBolt(pt, dir, true);
     if (b && player.boltKind !== 'fire') b.mine = true;     // yours to pull out again
@@ -1256,7 +1388,7 @@ function fireGun() {
   for (const [pid, t] of pvp) pvpHit(pid, 'gun', t.list, t.d, t.pt);
   if (!hits.length) return;
   if (isGuest()) {
-    for (const h of hits) { fleshFx(h.sk, h.pt, 8); flinch(h.sk, h.zone, h.d); }
+    for (const h of hits) { fleshFx(h.sk, h.pt, 8, h.d, 'gun'); flinch(h.sk, h.zone, h.d); }
     hitSound(hits[0].sk, hits[0].pt, hits.some(h => h.zone === 'head'));
     net.send({ t: 'blast', list: hits.map(h => ({ sk: h.sk.id, zone: h.zone, dmg: h.dmg, dir: [h.d.x, h.d.y, h.d.z], pt: [h.pt.x, h.pt.y, h.pt.z] })) });
   } else blastHits(myId, hits);
@@ -1267,7 +1399,7 @@ function blastHits(by, hits) {
   for (const h of hits) {
     if (!h.sk || h.sk.body.dead) continue;
     const dmg = Math.min(GUN.dmg, Math.max(0, +h.dmg || 0));     // guests can't claim more than a full pellet
-    const r = authHit(by, h.sk, h.zone, h.d, h.pt, dmg, { quiet: true });
+    const r = authHit(by, h.sk, h.zone, h.d, h.pt, dmg, { quiet: true, w: 'gun' });
     if (!r) continue;
     const t = per.get(h.sk) || { n: 0, dmg: 0, killed: false, severed: false, zone: h.zone };
     t.n++; t.dmg += r.dmg; t.killed ||= r.killed; t.severed ||= r.severed; per.set(h.sk, t);
@@ -1285,11 +1417,11 @@ function showBlast(by, sk, t) {
     $('popup').innerHTML = `<span class="${t.killed ? 'kill' : t.severed ? 'sev' : ''}">Shotgun · ${what}</span>`;
     $('popup').classList.add('on'); popupT = 0.05;
     const hm = $('hitmark'); hm.classList.add('on'); hm.classList.toggle('kill', t.killed); hitT = 0.08;
-    logLine(`${sk.label} ${sk.id} · ${what}`);
+    logLine(`${skName(sk)} · ${what}`);
     lastTarget = sk; drawTarget(t.zone);
   } else {
     if (lastTarget === sk) drawTarget(t.zone);
-    logLine(`${nameOf(by)} · ${sk.label} ${sk.id} · ${what}`, true);
+    logLine(`${nameOf(by)} · ${skName(sk)} · ${what}`, true);
   }
   updateHUD();
 }
@@ -1333,9 +1465,9 @@ function swordBlow() {
     if (pick.pickedMesh.metadata.pick === 'zone') {
       const { zone, sk } = pick.pickedMesh.metadata;
       if (isGuest()) {
-        fleshFx(sk, pt, 18); hitSound(sk, pt, zone === 'head'); flinch(sk, zone, fwd);
+        fleshFx(sk, pt, 18, fwd, stab ? 'stab' : 'sword'); hitSound(sk, pt, zone === 'head'); flinch(sk, zone, fwd);
         net.send({ t: 'hit', w: stab ? 'stab' : 'sword', sk: sk.id, zone, dir: [fwd.x, fwd.y, fwd.z], pt: [pt.x, pt.y, pt.z] });
-      } else authHit(myId, sk, zone, fwd, pt, SW.dmg);
+      } else authHit(myId, sk, zone, fwd, pt, SW.dmg, { w: stab ? 'stab' : 'sword' });
       player.shake = Math.max(player.shake, 0.08);
       return;
     }
@@ -1465,20 +1597,38 @@ function wakeNear(x, z, cells = 4) {
 function authHit(by, sk, zone, dir, pt, dmg = BOLT.dmg, opts = {}) {
   if (!sk || sk.body.dead) return null;
   const w = world();
-  const res = hitSkeleton(sk, zone, dmg, dir, w);
+  const res = hitSkeleton(sk, zone, dmg, dir, w, opts.w || 'sword');
   if (!res) return null;
+  res.w = opts.w || 'sword';
   showImpact(by, sk, res, dir, pt, w, opts);
-  if (net) net.send({ t: 'hitres', by, q: opts.quiet ? 1 : 0, sk: sk.id, res, part: sk.body.parts[zone], hp: sk.body.hp, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
+  if (net) net.send({ t: 'hitres', by, q: opts.quiet ? 1 : 0, sk: sk.id, res, part: sk.body.parts[zone], hp: sk.body.hp, armor: sk.body.armor, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
+  if (res.killed && sk.kind === 'bloater') burst(sk);
   flushEvents();
   return res;
 }
 function showImpact(by, sk, res, dir, pt, w, opts = {}) {
   const mine = by === myId;
-  const zombie = sk.kind !== 'skeleton';
-  if (!(isGuest() && mine)) { fleshFx(sk, pt, res.killed ? 40 : 18); hitSound(sk, pt, res.zone === 'head'); if (isGuest() && !res.killed) flinch(sk, res.zone, dir); }
-  else if (res.killed) fleshFx(sk, pt, 30);
-  if (res.severed) { if (zombie) sound.squelch(pt); else sound.crack(pt); if (isGuest()) sever(sk, res.zone, dir, w); }
-  if (res.killed) { killSkeleton(sk, res, dir, w); if (zombie) { sound.squelch(pt); setTimeout(() => sound.thud(sk), 450); } else sound.clatter(pt); }
+  const zombie = !BONES.has(sk.kind);
+  if (res.armor) {
+    // the blow rang off plate: sparks and a clang, little or no blood
+    sparks(pt, res.armorBroke ? 26 : 12); sound.clang(pt);
+    if (res.armorBroke) { if (isGuest()) breakPlate(sk, res.zone, dir, w); if (mine) logLine(`The ${res.zone === 'head' ? 'helmet' : 'breastplate'} comes off!`); }
+    if (isGuest() && !res.killed && !mine) flinch(sk, res.zone, dir);
+  } else if (!(isGuest() && mine)) { fleshFx(sk, pt, res.killed ? 40 : 18, dir, res.w); hitSound(sk, pt, res.zone === 'head'); if (isGuest() && !res.killed) flinch(sk, res.zone, dir); }
+  else if (res.killed) fleshFx(sk, pt, 30, dir, res.w);
+  if (zombie && !res.armor && sk.kind !== 'knight' && Math.random() < 0.7) blood.wound(sk, res.zone, pt, BLEEDS[sk.kind]);
+  if (res.severed) { if (zombie) { sound.squelch(pt); fleshFx(sk, pt, 30, dir, 'sword'); } else sound.crack(pt); if (isGuest()) sever(sk, res.zone, dir, w); }
+  if (res.killed) {
+    killSkeleton(sk, res, dir, w);
+    if (zombie) {
+      sound.squelch(pt); setTimeout(() => sound.thud(sk), 450);
+      // the pool spreads where the body comes to rest: a little way along the fall
+      const sc = sk.root.scaling.y, f = sk.dying?.fwd ?? 1, fx = Math.sin(sk.yaw) * f, fz = Math.cos(sk.yaw) * f;
+      const fall = sk.kind === 'spider' ? 0 : 0.75 * sc;
+      blood.pool(sk.x + fx * fall, sk.z + fz * fall, (sk.kind === 'spider' ? 0.7 : 1.1) * sc, BLEEDS[sk.kind], sk.kind === 'spider' ? 0.3 : 0.9);
+    } else sound.clatter(pt);
+    if (sk.boss) bossDown(sk);
+  }
   if (mine) {
     if (res.zone === 'head') stats.heads++;
     if (res.severed) stats.severed++;
@@ -1486,7 +1636,7 @@ function showImpact(by, sk, res, dir, pt, w, opts = {}) {
     if (!opts.quiet) { stats.hits++; showHit(sk, res); }
   } else if (!opts.quiet) {
     if (lastTarget === sk) drawTarget(res.zone);
-    logLine(`${nameOf(by)} · ${sk.label} ${sk.id} · ${res.label}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`, true);
+    logLine(`${nameOf(by)} · ${skName(sk)} · ${res.label}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`, true);
     updateHUD();
   }
 }
@@ -1500,7 +1650,7 @@ function updateHUD() {
   document.body.classList.toggle('exped', !!ex);
   if (!ex) { $('count').innerHTML = `<span id="left">${skeletons.filter(s => !s.body.dead).length}</span> restless dead`; return; }
   const pk = player.pack, w = pk.weight();
-  $('count').innerHTML = `Floor ${floor.depth} · ${escapeHtml(floor.name)} · <b class="gold">${pk.value()} gold</b>`;
+  $('count').innerHTML = rushMode ? `Boss rush · round ${Math.max(1, rush?.round || 1)} · <b class="gold">${pk.value()} gold</b>` : `Floor ${floor.depth} · ${escapeHtml(floor.name)} · <b class="gold">${pk.value()} gold</b>`;
   $('foodBar').style.width = Math.max(0, player.food) + '%';
   $('foodBar').parentElement.classList.toggle('low', player.food < HUNGER.hungry);
   $('torchBar').style.width = Math.max(0, player.torchFuel / TORCH_BURN * 100) + '%';
@@ -1511,6 +1661,7 @@ function updateHUD() {
   for (const el of document.querySelectorAll('#weapon span')) el.classList.toggle('gone', !hasWeapon(el.dataset.w));
 }
 let popupT = 0, hitT = 0, lastPrompt = '';
+const skName = sk => sk.boss ? sk.label : `${sk.label} ${sk.id}`;
 function showHit(sk, res) {
   const cls = res.killed ? 'kill' : res.severed ? 'sev' : res.zone === 'head' ? 'crit' : '';
   const what = res.killed ? (res.cause === 'head' ? 'destroyed · kill' : 'kill') : res.severed ? 'severed' : '';
@@ -1518,7 +1669,7 @@ function showHit(sk, res) {
   $('popup').innerHTML = `<span class="${cls}">${res.label} ×${mult} · −${res.dmg}${what ? ' · ' + what : ''}</span>`;
   $('popup').classList.add('on'); popupT = 0.05;
   const hm = $('hitmark'); hm.classList.add('on'); hm.classList.toggle('kill', res.killed); hitT = 0.08;
-  logLine(`${sk.label} ${sk.id} · ${res.label} −${res.dmg}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`);
+  logLine(`${skName(sk)} · ${res.label} −${res.dmg}${res.severed ? ' · severed' : ''}${res.killed ? ' · dead' : ''}`);
   lastTarget = sk;
   drawTarget(res.zone);
   updateHUD();
@@ -1531,8 +1682,9 @@ function logLine(text, other = false) {
 }
 function drawTarget(flashZone) {
   const sk = lastTarget; if (!sk) return;
+  if (sk.boss) { $('target').hidden = true; return; }     // the boss bar says it all
   $('target').hidden = false;
-  $('target').querySelector('.tname').textContent = `${sk.label} ${sk.id} — ${sk.body.dead ? 'at rest' : Math.max(0, Math.round(sk.body.hp)) + ' / ' + sk.body.max.body}`;
+  $('target').querySelector('.tname').textContent = `${skName(sk)} — ${sk.body.dead ? 'at rest' : Math.max(0, Math.round(sk.body.hp)) + ' / ' + sk.body.max.body}`;
   const list = [];
   for (const [k, z] of Object.entries(ZONES)) {
     const p = sk.body.parts[k], el = $('z-' + k);
@@ -1553,11 +1705,12 @@ function flushEvents() {
     if (e.type === 'hurtPlayer') {
       const p = e.target || player;
       if (p.dead) continue;
-      const blk = shieldBlocks(p, e.from);
+      const blk = e.unblockable ? null : shieldBlocks(p, e.at || e.from);
       if (blk) {
-        // the shield takes it: a little gets through, unless it was timed perfectly (then the attacker reels)
-        const dmg = blk.perfect ? 0 : Math.round(e.dmg * (e.from.st.chip ?? SHIELD.chip) * ((p === player ? player.crouch : p.crouch) ? CROUCH.dmg : 1));
-        if (blk.perfect) staggerSkeleton(e.from, { x: e.from.x - p.x, z: e.from.z - p.z });
+        // the shield takes it: a little gets through, unless it was timed perfectly (then the attacker reels;
+        // the knight's poise takes the parry instead)
+        const dmg = blk.perfect ? 0 : Math.round(e.dmg * (e.chip ?? e.from.st.chip ?? SHIELD.chip) * ((p === player ? player.crouch : p.crouch) ? CROUCH.dmg : 1));
+        if (blk.perfect && !e.missile) { if (e.from.boss) bossParried(e.from, e.parry, world()); else staggerSkeleton(e.from, { x: e.from.x - p.x, z: e.from.z - p.z }); }
         p.hp = Math.max(1, p.hp - dmg);
         if (p === player) { woundMe(dmg, e.from, true); blockedMe(blk.perfect, dmg); } else sound.block(blk.perfect);
         out.push({ k: 'block', id: p.id, dmg, sk: e.from.id, perfect: blk.perfect });
@@ -1571,19 +1724,173 @@ function flushEvents() {
       else hitSound(e.from, e.from, false);
       out.push({ k: 'hurt', id: p.id, dmg: e.dmg, sk: e.from.id, down: p.dead });
     } else {
-      playSkEvent(e.type, e.sk);
-      out.push({ k: e.type, sk: e.sk.id });
+      // everything else: sounds and sights on every screen; the host also acts on the ones that need it
+      const w = { k: e.type, sk: e.sk.id };
+      for (const f of ['o', 'v', 'x', 'z', 'spots', 'act', 'dmg', 'target']) if (e[f] !== undefined) w[f] = e[f];
+      if (e.type === 'raise') for (const [x, z] of e.spots) spawnMonster('skeleton', x, z, { raisedBy: e.sk.id, rise: true, yaw: Math.random() * 6.28 });
+      if (e.type === 'burst') { burst(e.sk); continue; }
+      playSkEvent(e.type, e.sk, w);
+      out.push(w);
     }
   }
   events = [];
   if (net && out.length) net.send({ t: 'ev', list: out });
   checkOutcome();
 }
-function playSkEvent(type, sk) {
+function playSkEvent(type, sk, e = {}) {
   const k = sk.kind;
-  if (type === 'wake') k === 'zombie' ? sound.groan(sk) : k === 'goblin' ? sound.cackle(sk) : k === 'brute' ? sound.roar(sk) : sound.rattle(sk);
-  else if (type === 'windup') k === 'zombie' ? sound.growl(sk) : k === 'goblin' ? sound.hiss(sk) : k === 'brute' ? sound.grunt(sk) : sound.windup(sk);
+  if (type === 'wake') k === 'zombie' || k === 'bloater' ? sound.groan(sk) : k === 'goblin' ? sound.cackle(sk) : k === 'brute' ? sound.roar(sk) : k === 'spider' ? sound.hiss(sk) : k === 'ghoul' ? sound.screech(sk) : k === 'necro' ? sound.chant(sk) : sound.rattle(sk);
+  else if (type === 'windup') {
+    const a = sk.act;
+    if (a === 'shoot') sound.creak(sk);
+    else if (a === 'cast' || a === 'raise') sound.chant(sk);
+    else if (a === 'burst') sound.gurgle(sk);
+    else k === 'zombie' ? sound.growl(sk) : k === 'goblin' || k === 'spider' ? sound.hiss(sk) : k === 'brute' ? sound.grunt(sk) : k === 'ghoul' ? sound.screech(sk) : sound.windup(sk);
+  }
   else if (type === 'whiff') sound.whoosh(sk);
+  else if (type === 'leap') sound.hiss(sk);
+  else if (type === 'shoot') { sound.loose(sk); addShot('arrow', e.o, e.v, sk); }
+  else if (type === 'orb') { sound.magic(sk); addShot('orb', e.o, e.v, sk, e.target); }
+  else if (type === 'raise') { sound.chant(sk); for (const [x, z] of e.spots || []) { const h = heightAt(level, x, z); for (let i = 0; i < 3; i++) stoneChips(new Vector3(x, h + 0.1, z), 10); } }
+  else if (type === 'quake') { sound.quake(sk); addRing(e.x, e.z, e.dmg || 24, sk); shakeNear(e.x, e.z, 0.5); }
+  else if (type === 'bossSlam') { sound.quake(sk); const h = heightAt(level, e.x, e.z); stoneChips(new Vector3(e.x, h + 0.1, e.z), 30); shakeNear(e.x, e.z, 0.3); }
+  else if (type === 'bossWind') { if (e.act === 'overhead' || e.act === 'quake') sound.grunt(sk); else sound.windup(sk); }
+  else if (type === 'bossJump') sound.grunt(sk);
+  else if (type === 'bossWake') { sound.bossRoar(sk); bossAnnounce(sk); }
+  else if (type === 'bossRoar') { sound.bossRoar(sk); logLine(`${sk.label}'s blade bursts into flame!`); shakeNear(sk.x, sk.z, 0.35); }
+  else if (type === 'bossBroken') { sound.clang(sk); sound.grunt(sk); logLine('Its guard is broken — strike now!'); showBanner('Guard broken!', 'broken', 1.6); }
+  else if (type === 'burstFx') burstFx(sk);
+}
+function shakeNear(x, z, k) { const d = Math.hypot(player.x - x, player.z - z); if (d < 14) player.shake = Math.max(player.shake, k * (1 - d / 14)); }
+
+// ------------------------------------------------------------------ missiles: arrows and the necromancer's green fire
+// The host flies them and decides the hits; guests fly copies for show. A shield held towards one stops it (an arrow
+// sticks in the shield, nothing gets through; the fire splashes a little past it).
+const shots = [];
+const ARROW = { dmg: 16, chip: 0, life: 2.5 }, ORB = { dmg: 14, chip: 0.25, life: 4.5, turn: 1.7 };
+let arrowMat = null, orbMat = null;
+function addShot(kind, o, v, sk, target) {
+  if (!o || !v) return;
+  let mesh;
+  if (kind === 'arrow') {
+    if (!arrowMat) { arrowMat = new StandardMaterial('arrowMat', scene); arrowMat.diffuseColor = new Color3(0.42, 0.3, 0.18); }
+    mesh = MeshBuilder.CreateCylinder('arrow', { height: 0.7, diameter: 0.018, tessellation: 4 }, scene);
+    mesh.material = arrowMat;
+  } else {
+    if (!orbMat) { orbMat = new StandardMaterial('orbMat', scene); orbMat.emissiveColor = new Color3(0.35, 1, 0.5); orbMat.disableLighting = true; }
+    mesh = MeshBuilder.CreateSphere('orb', { diameter: 0.24, segments: 8 }, scene);
+    mesh.material = orbMat; glow?.addIncludedOnlyMesh(mesh);
+  }
+  mesh.isPickable = false;
+  const s = { kind, mesh, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], from: sk, t: 0, target, life: kind === 'arrow' ? ARROW.life : ORB.life };
+  if (kind === 'orb') { s.light = new PointLight('orbL', new Vector3(s.x, s.y, s.z), scene); s.light.diffuse = new Color3(0.3, 1, 0.45); s.light.intensity = 0.9; s.light.range = 5; resyncLights?.(); }
+  shots.push(s);
+}
+function endShot(s, i) {
+  s.mesh.dispose(); s.light?.dispose(); shots.splice(i, 1);
+  if (s.light) resyncLights?.();
+}
+function clearShots() { for (let i = shots.length - 1; i >= 0; i--) endShot(shots[i], i); for (const r of rings.splice(0)) r.mesh.dispose(); }
+function shotsTick(dt) {
+  const host = !isGuest();
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const s = shots[i];
+    s.t += dt;
+    if (s.kind === 'orb') {
+      // it bends towards whoever it was thrown at
+      const tg = allPlayers().find(p => (p.id ?? 0) === s.target) || player;
+      if (tg && !tg.dead) {
+        const dx = tg.x - s.x, dy = tg.h + 1.1 - s.y, dz = tg.z - s.z, d = Math.hypot(dx, dy, dz) || 1, sp = Math.hypot(s.vx, s.vy, s.vz);
+        const k = Math.min(1, ORB.turn * dt);
+        s.vx += (dx / d * sp - s.vx) * k; s.vy += (dy / d * sp - s.vy) * k; s.vz += (dz / d * sp - s.vz) * k;
+      }
+    } else s.vy -= 2.5 * dt;          // arrows drop a little
+    const nx = s.x + s.vx * dt, ny = s.y + s.vy * dt, nz = s.z + s.vz * dt;
+    // into a wall, the floor or the roof?
+    const { c, r } = cellOf(nx, nz), fl = heightAt(level, nx, nz);
+    let ended = s.t > s.life || isWall(level, c, r) || ny < fl + 0.05;
+    if (ended) { if (s.kind === 'orb') orbBurst(s); else stoneChips(new Vector3(s.x, s.y, s.z), 5); endShot(s, i); continue; }
+    // into someone?
+    let hit = null;
+    for (const p of allPlayers()) {
+      if (p.dead) continue;
+      if (Math.hypot(p.x - nx, p.z - nz) < 0.45 && ny > p.h && ny < p.h + 1.85) { hit = p; break; }
+    }
+    s.x = nx; s.y = ny; s.z = nz;
+    s.mesh.position.set(nx, ny, nz);
+    if (s.kind === 'arrow') { const hv = Math.hypot(s.vx, s.vz); s.mesh.rotation.set(Math.atan2(hv, s.vy), Math.atan2(s.vx, s.vz), 0); }
+    else s.light.position.set(nx, ny, nz);
+    if (hit) {
+      if (host && s.from) {
+        const K = s.kind === 'arrow' ? ARROW : ORB;
+        events.push({ type: 'hurtPlayer', dmg: K.dmg, from: s.from, target: hit, chip: K.chip, missile: true, at: { x: s.x - s.vx * 0.1, z: s.z - s.vz * 0.1 } });
+        flushEvents();
+      }
+      if (s.kind === 'orb') orbBurst(s);
+      endShot(s, i);
+    }
+  }
+}
+const orbPuff = chips(new Color4(0.35, 1, 0.5, 1), 20);
+function orbBurst(s) { orbPuff(new Vector3(s.x, s.y, s.z), 24); sound.fizz?.(s); }
+
+// ------------------------------------------------------------------ the knight's shockwave
+// a ring of broken stone rolling out from where it landed; it hurts anyone on the ground as it passes (jump it)
+const rings = [];
+let ringMat = null;
+function addRing(x, z, dmg, sk) {
+  if (!ringMat) { ringMat = new StandardMaterial('ringMat', scene); ringMat.emissiveColor = new Color3(1, 0.62, 0.2); ringMat.diffuseColor = new Color3(0.4, 0.3, 0.2); ringMat.alpha = 0.85; }
+  const mesh = MeshBuilder.CreateTorus('quakeRing', { diameter: 2, thickness: 0.18, tessellation: 40 }, scene);
+  mesh.material = ringMat; mesh.isPickable = false;
+  const h = heightAt(level, x, z);
+  mesh.position.set(x, h + 0.08, z); mesh.scaling.set(0.3, 1, 0.3);
+  rings.push({ x, z, h, r: 0.3, dmg, sk, mesh, hit: new Set() });
+}
+function ringsTick(dt) {
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const R = rings[i];
+    R.r += 8.5 * dt;
+    R.mesh.scaling.set(R.r, 1 + Math.sin(R.r * 3) * 0.5, R.r);
+    R.mesh.visibility = Math.max(0, 1 - R.r / 9);
+    if (!isGuest()) for (const p of allPlayers()) {
+      if (p.dead || R.hit.has(p)) continue;
+      const d = Math.hypot(p.x - R.x, p.z - R.z);
+      if (Math.abs(d - R.r) > 0.55) continue;
+      R.hit.add(p);
+      const airborne = p.h - heightAt(level, p.x, p.z) > 0.3;
+      if (!airborne) { events.push({ type: 'hurtPlayer', dmg: R.dmg, from: R.sk, target: p, unblockable: true }); flushEvents(); }
+    }
+    if (R.r > 9) { R.mesh.dispose(); rings.splice(i, 1); }
+  }
+}
+
+// ------------------------------------------------------------------ bloaters bursting (host)
+// killed, or reaching you: it bursts, hurting everything close (the dead included: use them)
+const bilePuff = chips(new Color4(0.5, 0.48, 0.12, 1), 40);
+function burst(sk) {
+  if (sk.bursted) return;
+  sk.bursted = true;
+  const pt = new Vector3(sk.x, sk.h + 1, sk.z), R = 3.3, dmg = 34;
+  if (!sk.body.dead) authHit(-1, sk, 'torso', new Vector3(0, 0, 1), pt, 9999, { quiet: true, w: 'blast' });
+  burstFx(sk);
+  if (net) net.send({ t: 'ev', list: [{ k: 'burstFx', sk: sk.id }] });
+  for (const p of allPlayers()) {
+    const d = Math.hypot(p.x - sk.x, p.z - sk.z);
+    if (p.dead || d > R) continue;
+    events.push({ type: 'hurtPlayer', dmg: Math.round(dmg * (1 - d / R * 0.6)), from: sk, target: p, chip: 0.5, missile: true });
+  }
+  for (const o of skeletons) {
+    if (o === sk || o.body.dead) continue;
+    const d = Math.hypot(o.x - sk.x, o.z - sk.z);
+    if (d < R) authHit(-1, o, 'torso', new Vector3(o.x - sk.x, 0, o.z - sk.z).normalize(), new Vector3(o.x, o.h + 1, o.z), Math.round(45 * (1 - d / R) + 10), { quiet: true, w: 'blast' });
+  }
+  flushEvents();
+}
+function burstFx(sk) {
+  const pt = new Vector3(sk.x, sk.h + 0.9, sk.z);
+  for (let i = 0; i < 6; i++) blood.spray(pt, new Vector3(Math.sin(i), 0, Math.cos(i)), 'bile', 40);
+  bilePuff(pt, 60); sound.splat?.(pt); sound.squelch(pt); shakeNear(sk.x, sk.z, 0.4);
+  blood.pool(sk.x, sk.z, 1.4, 'bile', 0.1);
 }
 // ------------------------------------------------------------------ your own wounds
 // Where each blow landed, shown on a figure beside Vitality like the enemy's. It is a picture of the damage, not a
@@ -1748,7 +2055,7 @@ function summary() {
   const tries = stats.shots + stats.swings;
   const acc = tries ? Math.round(stats.hits / tries * 100) : 0;
   const m = Math.floor(stats.t / 60), s = Math.floor(stats.t % 60).toString().padStart(2, '0');
-  const ex = exped() ? expSummary() : '';
+  const ex = rushMode ? rushSummary() : exped() ? expSummary() : '';
   return dmSummary() + ex + `Time ${m}:${s}<br>Laid to rest ${ex ? stats.kills : stats.kills + ' of ' + skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
 }
 
@@ -1797,7 +2104,8 @@ function cycleBolt() {
   showWeapon();
   logLine(player.boltKind === 'fire' ? 'Fire bolts' : 'Plain bolts');
 }
-$('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; readName(); syncBots(); startRound(); };
+$('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; readName(); syncBots(); rushWanted = false; startRound(); };
+$('rushBtn').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; readName(); syncBots(); rushWanted = true; startRound(); };
 $('modeSel').value = localStorage.getItem('cata.mode') || 'coop';
 // showing where everyone is: on by default in co-op, off in a deathmatch (the host can change it)
 const revealDefault = () => { $('revealBox').checked = localStorage.getItem('cata.reveal.' + $('modeSel').value) !== null ? localStorage.getItem('cata.reveal.' + $('modeSel').value) === '1' : $('modeSel').value === 'coop'; };
@@ -1809,11 +2117,12 @@ $('restart1').onclick = () => { if (isGuest()) return; startRound(); };
 $('retry').onclick = () => startRound();
 $('again').onclick = () => startRound();
 // solo or host: start a fresh round (and bring guests along)
+let rushWanted = false;
 function startRound() {
-  setMode(party() ? $('modeSel').value : 'coop');
+  setMode(party() ? $('modeSel').value : rushWanted ? 'rush' : 'coop');
   reveal = !party() || $('revealBox').checked;
   newGame();
-  if (net) net.send({ t: 'start', mode: dm ? dm.rule : 'coop', reveal, seed: run.seed });
+  if (net) net.send({ t: 'start', mode: modeName(), reveal, seed: run.seed });
   enterGame();
 }
 $('tPause').onclick = () => pause();
@@ -1881,7 +2190,7 @@ function tick(dt) {
     let speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 && !player.crouch ? P.run : P.walk;
     if (player.crouch) speed *= CROUCH.speed;
     if (player.aiming) speed = Math.min(speed, P.walk) * AIM.speed;
-    if (exped()) speed *= loadSpeed(player.pack.weight());      // a heavy pack slows you
+    if (exped() && !rushMode) speed *= loadSpeed(player.pack.weight());      // a heavy pack slows you
     // wading: knee-deep water slows you, waist-deep more (and no running)
     const wade = player.h < heightAt(level, player.x, player.z) + 0.3 ? waterDepth(level, player.x, player.z) : 0;
     if (wade > 0) speed = (wade > 0.7 ? Math.min(speed, P.walk) * 0.55 : speed * 0.72);
@@ -1949,7 +2258,8 @@ function tick(dt) {
   }
   perf.lap('monsters');
   supplyTick(dt, !!cmd.sprint && Math.hypot(player.vx, player.vz) > P.walk + 0.3);
-  if (isHost()) { reviveTick(dt); dmTick(dt); if (exped()) dropsTick(); flushEvents(); }
+  shotsTick(dt); ringsTick(dt);
+  if (isHost()) { reviveTick(dt); dmTick(dt); rushTick(dt); if (exped()) dropsTick(); flushEvents(); }
   perf.lap('rules');
   debris.update(dt);
   fireTick(dt);
@@ -2106,6 +2416,7 @@ function render(dt, cmd) {
   if (rev) $('revive').textContent = `Reviving ${rev.name}… ${Math.min(100, Math.round((rev.revive || 0) / REVIVE.time * 100))}%`;
   if (player.dead && party() && !dm) $('downMsg').textContent = player.revive > 0 ? `Being revived… ${Math.min(100, Math.round(player.revive / REVIVE.time * 100))}%` : 'You are down. Your partner can revive you by standing next to you.';
   automap.draw(player, input.yaw, skeletons, built.torches, [...remotes.values()], reveal);
+  blood.update(dt); bossBarTick(dt);
   sound.setListener(player.x, player.z, input.yaw);
   // the open night beyond the ledge (only drawn when you are near it) and the water's slow ripples
   const outK = nearLedge(player.x, player.z);
@@ -2191,7 +2502,7 @@ setState('menu');
 // ready: wait until every shader has compiled once, then enable the start button
 scene.executeWhenReady(() => {
   $('loading').hidden = true;
-  $('go').disabled = false; $('go').textContent = 'Play alone';
+  $('go').disabled = false; $('go').textContent = 'Play alone'; $('rushBtn').disabled = false;
   for (const id of ['hostBtn', 'joinBtn']) $(id).disabled = false;
   drawBots();
 });
@@ -2204,6 +2515,8 @@ scene.executeWhenReady(() => {
 const DM = { respawn: 3, toWin: 10 };
 function setMode(mode) {
   dm = party() && (mode === 'respawn' || mode === 'last') ? { rule: mode, score: new Map() } : null;
+  rushMode = mode === 'rush';
+  document.body.classList.toggle('rush', rushMode);
   document.body.classList.toggle('dm', !!dm);
   $('scoreBoard').hidden = !dm;
   drawScore();
@@ -2250,7 +2563,7 @@ function drawScore() {
 // you hit a partner: show it at once, then let the host decide
 function pvpHit(pid, w, list, dir, pt) {
   if (!dm || !list.length) return;
-  bloodChips(pt, 14); sound.fleshHit(pt, list.some(([z]) => z === 'head'));
+  blood.spray(pt, dir, "blood", 14); sound.fleshHit(pt, list.some(([z]) => z === 'head'));
   if (isHost()) authPvp(myId, pid, w, list, dir);
   else net.send({ t: 'phit', pid, w, list, dir: [dir.x, dir.y, dir.z] });
 }
@@ -2435,7 +2748,7 @@ function bodyHit(o, d, p, maxD) {
   const zone = k > 0.8 ? 'head' : k > 0.48 ? (Math.random() < 0.25 ? 'arm' + side : 'torso') : 'leg' + side;
   return { zone, pt: new Vector3(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t) };
 }
-function pvpFrom(by, pid, w, list, dir, pt) { bloodChips(pt, 14); sound.fleshHit(pt, list.some(([z]) => z === 'head')); authPvp(by, pid, w, list, dir); }
+function pvpFrom(by, pid, w, list, dir, pt) { blood.spray(pt, dir, "blood", 14); sound.fleshHit(pt, list.some(([z]) => z === 'head')); authPvp(by, pid, w, list, dir); }
 function botShoot(b, d) {
   const dir = new Vector3(d.x, d.y, d.z).normalize(), origin = botEye(b);
   b.firedT = time;
@@ -2678,7 +2991,7 @@ async function hostGame() {
     renderRoster();
     logLine(`${name} joined`, true);
     // joining a game already under way: bring them straight in
-    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: dm ? dm.rule : 'coop', reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire() });
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), rush: rushWire() });
     sound.rattle(null);
     return rp;
   };
@@ -2709,7 +3022,7 @@ function onHostMessage(m, from) {
   else if (m.t === 'phit' && Array.isArray(m.list) && Array.isArray(m.dir)) authPvp(from, m.pid, m.w, m.list, new Vector3(...m.dir));
   else if (m.t === 'hit') {
     const sk = skeletons.find(k => k.id === m.sk);
-    authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt), DMG[m.w] || BOLT.dmg);
+    authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt), DMG[m.w] || BOLT.dmg, { w: ['bow', 'fire', 'sword', 'stab'].includes(m.w) ? m.w : 'bow' });
   } else if (m.t === 'bolt') { stickBolt(new Vector3(...m.p), new Vector3(...m.d)); net.send(m, from); }
   else if (m.t === 'fbolt') { launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end); net.send(m, from); }
   else if (m.t === 'take' && rp && exped()) {
@@ -2784,7 +3097,9 @@ function onGuestMessage(m) {
     setMode(m.mode);
     reveal = m.reveal !== false;
     newGame(m.seed ?? 0);
-    if (m.depth > 1 || m.loot) { enterFloor(m.depth || 1, run.seed, m.loot); run.deepest = m.depth || 1; }
+    if (m.depth > 1 || m.loot) { enterFloor(m.depth ?? 1, run.seed, m.loot); run.deepest = Math.max(1, m.depth ?? 1); }
+    if (m.rush && rush) Object.assign(rush, m.rush);
+    spawnedFromWire(m.spawned);
     if (m.score) setScore(m.score);
     if (state === 'menu' || state === 'dead' || state === 'won') {
       setState('menu');
@@ -2796,7 +3111,7 @@ function onGuestMessage(m) {
     for (const k of m.sk) {
       skSnaps.set(k[0], k);
       const sk = skeletons.find(x => x.id === k[0]);
-      if (sk && k[7] && !sk.body.dead) { sk.body.dead = true; killSkeleton(sk, { cause: 'body' }, new Vector3(0, 0, 0), world()); updateHUD(); }
+      if (sk && k[7] && !sk.body.dead) { sk.body.dead = true; killSkeleton(sk, { cause: 'body' }, new Vector3(0, 0, 0), world()); if (sk.boss) bossDown(sk); updateHUD(); }
     }
     for (const [id, x, z, h, yaw, pitch, hp, dead, rev, w = 0, blk = 0, crouch = 0, tc = 1, lean = 0] of m.pl) {
       if (id === myId) {
@@ -2823,13 +3138,15 @@ function onGuestMessage(m) {
       else if (e.k === 'respawn') onRespawn(e);
       else if (e.k === 'score') setScore(e.score);
       else if (e.k === 'revived') { if (e.id === myId) revivedMe(); else logLine(`${nameOf(e.id)} is back on their feet`, true); }
-      else if (sk) playSkEvent(e.k, sk);
+      else if (sk) playSkEvent(e.k, sk, e);
     }
   }
+  else if (m.t === 'spawn') { if (!skeletons.some(s => s.id === m.id)) spawnMonster(m.kind, m.x, m.z, m.opts, m.id); }
+  else if (m.t === 'rush') { if (rush) { Object.assign(rush, m); delete rush.t; } updateHUD(); }
   else if (m.t === 'hitres') {
     const sk = skeletons.find(x => x.id === m.sk);
     if (!sk || sk.body.dead) return;
-    sk.body.parts[m.res.zone] = m.part; sk.body.hp = m.hp;
+    sk.body.parts[m.res.zone] = m.part; sk.body.hp = m.hp; if (m.armor) sk.body.armor = m.armor;
     if (m.res.killed) sk.body.dead = true;
     showImpact(m.by, sk, m.res, new Vector3(...m.dir), new Vector3(...m.pt), world(), { quiet: !!m.q });
   }
@@ -2902,6 +3219,8 @@ window.__cata = {
   get floor() { return floor; }, get loot() { return loot; }, get run() { return run; }, get built() { return built; },
   enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,
   takeItem, dropItem, giveItem, enterGame, get campPack() { return campPack; },
+  // monsters, blood and the boss rush (tests)
+  spawnMonster, blood, get rush() { return rush; }, get shots() { return shots; }, startRush: () => { rushWanted = true; startRound(); }, startRound, bossScale,
 };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

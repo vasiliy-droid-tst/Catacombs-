@@ -100,6 +100,26 @@ export function rollLoot(rand, depth, kind) {
     if (rand() < 0.5) add('gem', ri(1, 3));
     if (rand() < 0.3) add('goblet', 1);
     if (rand() < 0.1 * depth) add('crown', 1);
+  } else if (kind === 'cache') {
+    // laid out before a great foe: enough to make a fight of it
+    add('ration', ri(1, 2)); add('bolt', ri(12, 20)); add('fire', ri(2, 4)); add('shell', ri(4, 8)); add('bandage', ri(2, 4)); add('tonic', 1); add('torch', 1);
+  } else if (kind === 'knight') {
+    // the Golden Knight's hoard
+    add('coin', Math.round(ri(120, 220) * rich)); add('gem', ri(3, 6)); add('crown', 1); add('idol', ri(1, 2)); add('ring', ri(1, 2)); add('tonic', ri(1, 2));
+  } else if (kind === 'archer') {
+    if (rand() < 0.6) add('bolt', ri(2, 6));          // arrows that fit a crossbow, near enough
+    if (rand() < 0.2) add('coin', ri(2, 8));
+  } else if (kind === 'ghoul') {
+    if (rand() < 0.4) add('coin', Math.round(ri(3, 12) * rich));
+    if (rand() < 0.12) add('ring', 1);
+  } else if (kind === 'necro') {
+    add('coin', Math.round(ri(10, 25) * rich));
+    if (rand() < 0.6) add('gem', ri(1, 2));
+    if (rand() < 0.35) add('tonic', 1);
+    if (rand() < 0.4) add('fire', ri(1, 3));
+  } else if (kind === 'spider' || kind === 'bloater') {
+    // nothing worth carrying (though the cocooned dead a spider kept might have had something)
+    if (rand() < 0.12) add('coin', ri(4, 15));
   } else if (kind === 'skeleton') {
     if (rand() < 0.2) add('coin', ri(1, 6));
     if (rand() < 0.12) add('bolt', ri(1, 3));
