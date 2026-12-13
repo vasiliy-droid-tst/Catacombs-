@@ -7,7 +7,10 @@ import { lathe, loft, tube, deform } from './shapes.js';
 import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt } from './map.js';
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
-import { buildLevel, makeFlame, setFlameQuality } from './level.js';
+import { buildLevel, makeFlame, setFlameQuality, forgetFlames } from './level.js';
+import { makeFloor, themeOf } from './floors.js';
+import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, WEAPON_ITEM, loadSpeed, rollLoot, weightOf, valueOf } from './items.js';
+import { buildContainer } from './loot.js';
 import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch } from './skeleton.js';
 import { ZONES } from './zones.js';
 import { makeSprite, makeSurface } from './textures.js';
@@ -19,6 +22,7 @@ import { Net } from './net.js';
 import { createAvatar, COLORS } from './avatar.js';
 import { makeBot, botTick, parseOrder, ACK, BOT_NAMES, ORDERS } from './bots.js';
 import { Brain } from './brain.js';
+import { Perf } from './perf.js';
 
 const TOUCH = isTouchDevice();
 document.body.classList.toggle('touch', TOUCH);
@@ -75,6 +79,7 @@ scene.clearColor = new Color4(0.018, 0.015, 0.012, 1);
 scene.fogMode = Scene.FOGMODE_EXP2;
 scene.fogDensity = 0.08;
 scene.fogColor = new Color3(0.018, 0.015, 0.012);
+const perf = new Perf(engine, scene);   // F3: frame rate and where the time goes
 scene.skipPointerMovePicking = true;
 scene.autoClear = true;
 
@@ -85,8 +90,28 @@ camera.minZ = 0.03; camera.maxZ = 70; camera.fov = FOV;
 const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
 hemi.intensity = 0.1; hemi.diffuse = new Color3(0.42, 0.45, 0.6); hemi.groundColor = new Color3(0.12, 0.1, 0.09); hemi.specular = Color3.Black();
 
+// the floor you are on: the map grid (one object, refilled for each new floor, so everything holding it sees the
+// new one), and the meshes, lights and flames built from it
 const level = parseMap();
-const built = buildLevel(scene, level);
+let built = null, builtBits = null;
+// what the scene holds now, to tell afterwards what a floor added
+const sceneSnap = () => ({ meshes: new Set(scene.meshes), lights: new Set(scene.lights), ps: new Set(scene.particleSystems), nodes: new Set(scene.transformNodes) });
+function buildFloorMeshes() {
+  if (builtBits) {
+    for (const m of builtBits.meshes) m.dispose(false, false);
+    for (const l of builtBits.lights) l.dispose();
+    for (const p of builtBits.ps) p.dispose();
+    for (const n of builtBits.nodes) n.dispose();
+    forgetFlames(new Set(builtBits.ps));
+  }
+  const before = sceneSnap();
+  built = buildLevel(scene, level);
+  builtBits = {
+    meshes: scene.meshes.filter(m => !before.meshes.has(m)), lights: scene.lights.filter(l => !before.lights.has(l)),
+    ps: scene.particleSystems.filter(p => !before.ps.has(p)), nodes: scene.transformNodes.filter(n => !before.nodes.has(n)),
+  };
+}
+buildFloorMeshes();
 const glow = new GlowLayer('glow', scene, { mainTextureRatio: 0.4, blurKernelSize: 24 });
 glow.intensity = 1.1;
 
@@ -102,27 +127,37 @@ const resyncLights = () => { for (const m of scene.meshes) m._resyncLightSources
 
 // the ledge on the mountain face: the night outside, and cold moonlight falling on the ledge and the cave mouth
 const outside = buildOutside(scene);
-const ledgeCells = [];
-for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (isLedge(charAt(level, c, r))) ledgeCells.push(cellCenter(c, r));
-const ledgeAt = ledgeCells.reduce((a, p) => ({ x: a.x + p.x / ledgeCells.length, z: a.z + p.z / ledgeCells.length }), { x: 0, z: 0 });
-const moonLight = new PointLight('moonlight', new Vector3(ledgeAt.x + 4, heightAt(level, ledgeAt.x, ledgeAt.z) + 8, ledgeAt.z + 5), scene);
+const moonLight = new PointLight('moonlight', new Vector3(0, 0, 0), scene);
 moonLight.diffuse = new Color3(0.55, 0.66, 0.95); moonLight.specular = new Color3(0.3, 0.35, 0.5); moonLight.intensity = 2.4; moonLight.range = 17;
-built.torches.push({ light: moonLight, pos: moonLight.position, base: 2.4, seed: 0, moon: true });   // lit chunks picked like a wall torch's
+let ledgeAt = null;
 // how close to the open ledge you are (0 inside, 1 out on it): the wind, the echo and whether the sky is drawn
-const nearLedge = (x, z) => Math.max(0, Math.min(1, 1 - (Math.hypot(x - ledgeAt.x, z - ledgeAt.z) - 6) / 14));
-
-// each wall torch lights only the level chunks near it, so no surface needs more than a handful of lights
-for (const t of built.torches) {
-  t.light.excludedMeshes = built.meshes.filter(m => {
-    const bb = m.getBoundingInfo().boundingBox;
-    const cx = Math.max(bb.minimumWorld.x, Math.min(t.pos.x, bb.maximumWorld.x));
-    const cz = Math.max(bb.minimumWorld.z, Math.min(t.pos.z, bb.maximumWorld.z));
-    return Math.hypot(cx - t.pos.x, cz - t.pos.z) > t.light.range;
-  });
+// (only the first floor opens onto the mountain)
+const nearLedge = (x, z) => !ledgeAt ? 0 : Math.max(0, Math.min(1, 1 - (Math.hypot(x - ledgeAt.x, z - ledgeAt.z) - 6) / 14));
+function lightFloor() {
+  const ledgeCells = [];
+  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (isLedge(charAt(level, c, r))) ledgeCells.push(cellCenter(c, r));
+  ledgeAt = ledgeCells.length ? ledgeCells.reduce((a, p) => ({ x: a.x + p.x / ledgeCells.length, z: a.z + p.z / ledgeCells.length }), { x: 0, z: 0 }) : null;
+  moonLight.setEnabled(!!ledgeAt);
+  if (ledgeAt) {
+    moonLight.position.set(ledgeAt.x + 4, heightAt(level, ledgeAt.x, ledgeAt.z) + 8, ledgeAt.z + 5);
+    built.torches.push({ light: moonLight, pos: moonLight.position, base: 2.4, seed: 0, moon: true });   // lit chunks picked like a wall torch's
+  }
+  // each wall torch lights only the level chunks near it, so no surface needs more than a handful of lights
+  for (const t of built.torches) {
+    t.light.excludedMeshes = built.meshes.filter(m => {
+      const bb = m.getBoundingInfo().boundingBox;
+      const cx = Math.max(bb.minimumWorld.x, Math.min(t.pos.x, bb.maximumWorld.x));
+      const cz = Math.max(bb.minimumWorld.z, Math.min(t.pos.z, bb.maximumWorld.z));
+      return Math.hypot(cx - t.pos.x, cz - t.pos.z) > t.light.range;
+    });
+  }
+  // moonlight stops at the cave mouth: nothing deeper inside than the passage to the ledge
+  if (ledgeAt) {
+    const ledgeZ0 = Math.min(...ledgeCells.map(p => p.z)) - CELL / 2;
+    moonLight.excludedMeshes.push(...built.meshes.filter(m => !moonLight.excludedMeshes.includes(m) && m.getBoundingInfo().boundingBox.maximumWorld.z < ledgeZ0 - 4));
+  }
 }
-// moonlight stops at the cave mouth: nothing deeper inside than the passage to the ledge
-const ledgeZ0 = Math.min(...ledgeCells.map(p => p.z)) - CELL / 2;
-moonLight.excludedMeshes.push(...built.meshes.filter(m => !moonLight.excludedMeshes.includes(m) && m.getBoundingInfo().boundingBox.maximumWorld.z < ledgeZ0 - 4));
+lightFloor();
 
 // held items render after the world (own depth), so they never poke into walls
 const held = new TransformNode('held', scene); held.parent = camera;
@@ -434,7 +469,8 @@ flashLight.intensity = 3; flashLight.range = 14; flashLight.setEnabled(false);
 let flashT = 0;
 
 torchLight.excludedMeshes = heldMeshes;
-for (const t of built.torches) t.light.excludedMeshes.push(...heldMeshes);
+const keepHeldFromTorches = () => { for (const t of built.torches) t.light.excludedMeshes.push(...heldMeshes); };
+keepHeldFromTorches();
 const heldLight = new PointLight('heldLight', new Vector3(-0.15, 0.08, 0.45), scene);
 heldLight.parent = camera; heldLight.diffuse = new Color3(1, 0.6, 0.3); heldLight.specular = new Color3(0.5, 0.35, 0.2);
 heldLight.intensity = 1.1; heldLight.range = 1.8; heldLight.includedOnlyMeshes = heldMeshes;
@@ -494,11 +530,14 @@ const mirrors = MIRRORS.map((m, i) => {
     const eye = MeshBuilder.CreateSphere('mirrorSkullEye', { diameter: 0.04, segments: 4 }, scene);
     eye.parent = skull; eye.position.set(sx * 0.032, 0.0, -0.068); eye.material = M.dark; eye.isPickable = false;
   }
-  return { pos, normal, glass, dull, tex, on: null };
+  return { pos, normal, glass, dull, tex, holder, on: null };
 });
 // only a mirror you are near and in front of renders its reflection; the rest show dull glass
+let mirrorsOn = true;      // the old mirrors hang only on the first floor
 function updateMirrors() {
   for (const m of mirrors) {
+    if (!mirrorsOn) { if (m.on !== false || m.holder.isEnabled()) { m.on = false; m.holder.setEnabled(false); } continue; }
+    if (!m.holder.isEnabled()) { m.holder.setEnabled(true); m.on = null; }
     const dx = player.x - m.pos.x, dz = player.z - m.pos.z;
     const on = Math.hypot(dx, dz) < 16 && dx * m.normal.x + dz * m.normal.z > 0.15;
     if (on !== m.on) { m.on = on; m.glass.setEnabled(on); m.dull.setEnabled(!on); }
@@ -706,39 +745,37 @@ function flowFor(p) {
   return flowCache.get(k);
 }
 // co-op: three abreast across the first cells of the tunnel, up to three rows deep (eight players)
-const spawnFor = id => { if (dm) return dmSpawns()[(id * 3) % dmSpawns().length]; const c = cellCenter(level.start.c + (id % 3), level.start.r); return { x: c.x, z: c.z + [0, 0.9, -0.9][Math.floor(id / 3) % 3] }; };
+// deeper floors: the dry cells nearest the stairs you came down, two to a cell
+let spawnCells = null;
+const spawnFor = id => {
+  if (dm) return dmSpawns()[(id * 3) % dmSpawns().length];
+  if (floor.depth <= 1) { const c = cellCenter(level.start.c + (id % 3), level.start.r); return { x: c.x, z: c.z + [0, 0.9, -0.9][Math.floor(id / 3) % 3] }; }
+  if (!spawnCells) {
+    const d = flowField(level, level.start.c, level.start.r), cs = [];
+    for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (d[r][c] < 6 && !waterDepth(level, cellCenter(c, r).x, cellCenter(c, r).z)) cs.push({ c, r, d: d[r][c] });
+    spawnCells = cs.sort((a, b) => a.d - b.d);
+  }
+  const q = spawnCells[Math.floor(id / 2) % spawnCells.length], cc = cellCenter(q.c, q.r);
+  return { x: cc.x + (id % 2 ? 0.7 : -0.7), z: cc.z };
+};
 // playing with others: partners online, or bots
 const party = () => !!net || remotes.size > 0;
 
-function newGame() {
-  for (const s of skeletons || []) s.root.dispose();
-  for (const it of debris?.items || []) it.node.dispose();
-  for (const b of stuck.splice(0)) b.dispose();
-  for (const it of fireBolts) putOut(it);
-  const s = spawnFor(myId);
+function newGame(seed = null) {
+  run = { seed: seed ?? (Math.random() * 2 ** 31) >>> 0, deepest: 1 };
+  const s = { x: 0, z: 0 };
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
-    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])) };
+    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])),
+    pack: new Pack(dm ? {} : savedOutfit()), food: 100, torchFuel: TORCH_BURN, regen: 0, hungerSaid: 0 };
   woundHp = P.hp; drawMe();
   for (const rp of remotes.values()) {
-    const sp = spawnFor(rp.id);
-    Object.assign(rp, { x: sp.x, z: sp.z, h: rp.bot ? heightAt(level, sp.x, sp.z) : 0, hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 });
-    if (rp.bot) { makeBot(rp, botSkill); rp.yaw = Math.PI / 2; }
-    if (rp.avatar) rp.avatar.cur = null;
+    Object.assign(rp, { hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 });
+    if (rp.bot) makeBot(rp, botSkill);
   }
   bots().forEach((b, i) => { b.bot.slot = i; });
-  skSnaps.clear();
   makeSelf();
-  input.yaw = Math.PI / 2; input.pitch = 0.05; player.face = input.yaw;
-  debris = new Debris(level);
-  skeletons = level.skeletons.map((p, i) => {
-    const c = cellCenter(p.c, p.r);
-    return createSkeleton(scene, M, c.x, c.z, heightAt(level, c.x, c.z), i + 1, glow, p.kind);
-  });
-  applyModelScale();
-  showHitboxes(skeletons, showZones);
-  flowCache.clear();
-  $('downMsg').hidden = true;
-  automap.reset();
+  enterFloor(1, run.seed);
+  readyWeapon();
   stats = { t: 0, shots: 0, swings: 0, hits: 0, heads: 0, severed: 0, kills: 0, blocks: 0 };
   lastTarget = null;
   $('won').querySelector('h2').textContent = 'The catacombs are quiet'; $('dead').querySelector('h2').textContent = 'You joined the dead';
@@ -747,6 +784,364 @@ function newGame() {
   $('tTorch').classList.remove('down');
   updateHUD(); showWeapon();
 }
+
+// ------------------------------------------------------------------ the expedition: floors, loot, the pack
+// (none of it in a deathmatch: there everyone has all they need)
+let run = { seed: 0, deepest: 1 };
+let floor = { key: 'first', depth: 1, seed: 0, theme: 'first', name: 'The old catacombs' };
+const exped = () => !dm;
+let loot = [];            // { id, x, z, h, kind, items: [[item, n]], opened, empty, c: the model }
+// build a floor (if it isn't the one standing) and fill it: the dead, the loot, everyone at its start
+function enterFloor(depth, seed, lootList = null) {
+  for (const sk of skeletons || []) sk.root.dispose();
+  for (const it of debris?.items || []) it.node.dispose();
+  for (const b of stuck.splice(0)) b.dispose();
+  for (const it of fireBolts) putOut(it);
+  const f = makeFloor(seed, depth), key = depth <= 1 ? 'first' : seed + ':' + depth;
+  if (floor.key !== key) {
+    const fresh = parseMap(f.rows);
+    for (const k of Object.keys(level)) delete level[k];
+    Object.assign(level, fresh);
+    buildFloorMeshes(); lightFloor(); keepHeldFromTorches(); resyncLights();
+    for (const rp of remotes.values()) rp.avatar?.relight?.();
+  }
+  level.start = f.start;
+  floor = { key, depth, seed, theme: f.theme, name: f.name };
+  mirrorsOn = depth <= 1;
+  spawnCells = null; dmSpawnList = null;
+  setLoot(lootList || f.loot.map((l, i) => { const cc = cellCenter(l.c, l.r), x = cc.x + l.dx, z = cc.z + l.dz; return [i, l.kind, x, z, heightAt(level, x, z), l.yaw, l.items, 0]; }));
+  debris = new Debris(level);
+  skeletons = level.skeletons.map((p, i) => {
+    const c = cellCenter(p.c, p.r);
+    return createSkeleton(scene, M, c.x, c.z, heightAt(level, c.x, c.z), i + 1, glow, p.kind);
+  });
+  applyModelScale();
+  showHitboxes(skeletons, showZones);
+  flowCache.clear(); skSnaps.clear();
+  automap.reset(); automap.loot = loot;
+  // everyone at the foot of the stairs, facing into the floor
+  const sp = spawnFor(myId);
+  Object.assign(player, { x: sp.x, z: sp.z, h: heightAt(level, sp.x, sp.z), vx: 0, vz: 0, vy: 0, mantle: null });
+  const st = built.stairs.find(q => !q.down);
+  input.yaw = st ? Math.atan2(st.nx, st.nz) : Math.PI / 2; input.pitch = 0.05; player.face = input.yaw;
+  for (const rp of remotes.values()) {
+    const q = spawnFor(rp.id);
+    Object.assign(rp, { x: q.x, z: q.z, h: heightAt(level, q.x, q.z) });
+    if (rp.bot) { rp.yaw = input.yaw; rp.bot.path = null; rp.bot.target = null; }
+    if (rp.avatar) rp.avatar.cur = null;
+  }
+  $('downMsg').hidden = true;
+  if (state === 'bag') { bagFrom = null; drawBag(); }
+}
+// the loot on the wire and in the world: [id, kind, x, z, h, yaw, items, opened]
+const lootWire = () => loot.map(l => [l.id, l.kind, +l.x.toFixed(2), +l.z.toFixed(2), +l.h.toFixed(2), +l.yaw.toFixed(2), l.items, l.opened ? 1 : 0]);
+function setLoot(list) {
+  for (const l of loot) l.c.dispose();
+  loot = [];
+  for (const e of list) addLoot(...e);
+  automap.loot = loot;
+}
+function addLoot(id, kind, x, z, h, yaw, items, opened = 0) {
+  const l = { id, kind, x, z, h, yaw, items: items.map(([k, n]) => [k, n]), opened: !!opened, empty: false, c: buildContainer(scene, kind, x, h, z, yaw) };
+  loot.push(l); lootChanged(l);
+  return l;
+}
+function lootChanged(l) {
+  l.empty = !l.items.length;
+  l.c.setState(l.opened, l.empty);
+  if (bagFrom === l && state === 'bag') drawBag();
+}
+const nextLootId = () => loot.reduce((m, l) => Math.max(m, l.id), -1) + 1;
+// host: take k of an item out of a container; everyone hears what is left
+function lootTake(l, item, k) {
+  const e = l.items.find(a => a[0] === item); if (!e) return 0;
+  const n = Math.max(0, Math.min(e[1], Math.floor(k)));
+  e[1] -= n; if (!e[1]) l.items.splice(l.items.indexOf(e), 1);
+  l.opened = true; lootChanged(l);
+  if (net) net.send({ t: 'lootset', id: l.id, items: l.items, opened: 1 });
+  return n;
+}
+// host: put things on the floor (in a pack already lying there, or a new one)
+function lootDrop(x, z, h, items, kind = 'pack') {
+  let l = kind === 'pack' && loot.find(q => q.kind === 'pack' && Math.hypot(q.x - x, q.z - z) < 1.1);
+  if (l) {
+    for (const [k, n] of items) { const e = l.items.find(a => a[0] === k); if (e) e[1] += n; else l.items.push([k, n]); }
+    lootChanged(l);
+    if (net) net.send({ t: 'lootset', id: l.id, items: l.items, opened: l.opened ? 1 : 0 });
+    return l;
+  }
+  l = addLoot(nextLootId(), kind, x, z, h, Math.random() * 6.28, items, 0);
+  if (net) net.send({ t: 'pile', e: lootWire().find(e => e[0] === l.id) });
+  return l;
+}
+// the dead leave something now and then (host): a moment after they fall
+function dropsTick() {
+  for (const sk of skeletons) {
+    if (!sk.body.dead || sk.looted) continue;
+    sk.deadAt ??= stats.t;
+    if (stats.t - sk.deadAt < 1.2) continue;
+    sk.looted = true;
+    const items = rollLoot(Math.random, floor.depth, sk.kind);
+    if (items.length) lootDrop(sk.x, sk.z, heightAt(level, sk.x, sk.z), items);
+  }
+}
+
+// your pack
+const outfitKey = 'cata.outfit';
+function savedOutfit() {
+  try { const o = JSON.parse(localStorage.getItem(outfitKey)); if (o && typeof o === 'object') return clampOutfit(o); } catch (e) { /* a fresh one */ }
+  return { ...OUTFIT.start };
+}
+function clampOutfit(o) { const out = {}; for (const [k, lim] of Object.entries(OUTFIT.limits)) { const n = Math.max(0, Math.min(lim, Math.floor(+o[k] || 0))); if (n) out[k] = n; } return out; }
+const hasWeapon = w => !exped() || !player.pack || player.pack.has(WEAPON_ITEM[w]);
+function readyWeapon() {
+  if (!hasWeapon(player.weapon)) player.weapon = WEAPONS.find(hasWeapon) || player.weapon;
+  // the shotgun goes down the tunnel loaded, from the shells you packed
+  if (exped() && player.pack.has('shotgun')) player.shells = player.pack.take('shell', GUN.shells);
+  if (exped() && player.boltKind === 'fire' && !player.pack.has('fire')) player.boltKind = 'bolt';
+  showWeapon();
+}
+function addToPack(item, n, why = '') {
+  const got = player.pack.add(item, n, true);
+  if (got > 0 && why) logLine(`${why} ${got} ${ITEMS[item].name.toLowerCase()}`);
+  updateHUD(); if (state === 'bag') drawBag();
+  return got;
+}
+// healing (or starving) goes through the host, which keeps everyone's health
+function healMe(n) {
+  if (!n || player.dead) return;
+  player.hp = Math.max(0, Math.min(P.hp, player.hp + n));
+  if (isGuest()) net.send({ t: 'heal', n });
+  else if (player.hp <= 0) { player.dead = true; player.killedBy = 'hunger'; goDown(); checkOutcome(); }
+  updateHUD();
+}
+function useItem(item) {
+  if (player.dead || !player.pack.has(item)) return false;
+  const it = ITEMS[item];
+  if (it.kind === 'food') {
+    if (player.food > 92) { logLine('You are not hungry'); return false; }
+    player.pack.take(item); player.food = Math.min(100, player.food + it.food); player.hungerSaid = 0;
+    sound.draw?.(); logLine(`You eat. ${player.pack.count(item)} ${it.name.toLowerCase()} left`);
+  } else if (it.kind === 'heal') {
+    if (player.hp >= P.hp) { logLine('You are not hurt'); return false; }
+    player.pack.take(item); healMe(it.hp); sound.draw?.();
+    logLine(item === 'tonic' ? 'You drink the tonic. Warmth spreads through you' : `You bind your wounds. ${player.pack.count(item)} bandages left`);
+  } else if (item === 'torch') {
+    player.pack.take(item); player.torchFuel = TORCH_BURN;
+    if (!player.torch) toggleTorch(true);
+    logLine(`A fresh torch. ${player.pack.count('torch')} left`);
+  } else return false;
+  updateHUD(); if (state === 'bag') drawBag();
+  return true;
+}
+const eat = () => { if (exped() && !useItem('ration')) { if (!player.pack.has('ration')) logLine('No food left'); } };
+const bandage = () => { if (!exped()) return; if (!useItem('bandage') && !player.pack.has('bandage') && !useItem('tonic') && !player.pack.has('tonic')) logLine('Nothing to bind your wounds with'); };
+// hunger and the burning torch, every tick
+function supplyTick(dt, running) {
+  if (!exped() || player.dead || state === 'camp') return;
+  player.food = Math.max(0, player.food - HUNGER.per * dt * (running ? HUNGER.run : 1));
+  player.regen += player.food > HUNGER.regenAbove && player.hp < P.hp ? HUNGER.regen * dt : player.food <= 0 ? -HUNGER.starve * dt : 0;
+  if (Math.abs(player.regen) >= 1) { const n = Math.trunc(player.regen); player.regen -= n; healMe(n); }
+  if (player.food < HUNGER.hungry && player.hungerSaid < 1) { player.hungerSaid = 1; logLine('You are getting hungry (G to eat)'); }
+  if (player.food <= 0 && player.hungerSaid < 2) { player.hungerSaid = 2; logLine('You are starving!'); }
+  if ((player.hudT = (player.hudT || 0) - dt) <= 0) { player.hudT = 0.5; updateHUD(); }
+  if (player.torch) {
+    player.torchFuel -= dt;
+    if (player.torchFuel <= 0) {
+      if (player.pack.take('torch')) { player.torchFuel = TORCH_BURN; logLine(`Your torch burns out; you light a fresh one (${player.pack.count('torch')} left)`); }
+      else { player.torchFuel = 0; toggleTorch(false); logLine('Your torch burns out, and you have no more'); }
+    }
+  }
+}
+
+// what is in reach: the way down, something to search, a bolt you can pull out of the wall
+function inReach() {
+  if (player.dead) return null;
+  for (const st of built.stairs) if (st.down && Math.hypot(st.x - player.x, st.z - player.z) < 2.0) return { kind: 'stairs', st };
+  if (!exped()) return null;
+  const fx = Math.sin(player.face), fz = Math.cos(player.face);
+  let best = null, bs = 1.8;
+  for (const l of loot) {
+    const dx = l.x - player.x, dz = l.z - player.z, d = Math.hypot(dx, dz);
+    if (d > 1.8 || Math.abs(l.h - player.h) > 1.2) continue;
+    const sc = d - (dx * fx + dz * fz) / Math.max(d, 0.01) * 0.5;
+    if (sc < bs) { bs = sc; best = { kind: 'loot', l }; }
+  }
+  if (best) return best;
+  for (const b of stuck) {
+    if (!b.mine) continue;
+    const p = b.position;
+    if (Math.hypot(p.x - player.x, p.z - player.z) < 1.5 && Math.abs(p.y - (player.h + 1)) < 1.3) return { kind: 'bolt', b };
+  }
+  return null;
+}
+const LOOT_NAMES = { chest: 'chest', urn: 'urn', remains: 'remains', pack: 'pack' };
+function promptFor(r) {
+  if (!r) return '';
+  const key = TOUCH ? 'USE' : 'F';
+  if (r.kind === 'stairs') return `${key} · Go down to floor ${floor.depth + 1} (everyone together)`;
+  if (r.kind === 'bolt') return `${key} · Pull the bolt out`;
+  const l = r.l, what = { chest: l.opened ? 'the chest' : 'Open the chest', urn: 'Search the urn', remains: 'Search the remains', pack: 'Look in the pack' }[l.kind];
+  return `${key} · ${l.kind === 'chest' && !l.opened ? what : (l.empty ? 'Empty: ' : '') + (l.kind === 'chest' ? 'Look in the chest' : what)}`;
+}
+function interact() {
+  if (state !== 'playing') return;
+  const r = inReach(); if (!r) return;
+  if (r.kind === 'stairs') { if (isGuest()) net.send({ t: 'descend' }); else tryDescend(myId); return; }
+  if (r.kind === 'bolt') {
+    const i = stuck.indexOf(r.b); if (i >= 0) stuck.splice(i, 1); r.b.dispose();
+    if (Math.random() < 0.65) addToPack('bolt', 1, 'Recovered'); else logLine('The bolt snapped');
+    return;
+  }
+  openBag(r.l);
+}
+// host: everyone still standing must be at the stairs, and nobody left lying on the floor
+function tryDescend(by) {
+  const st = built.stairs.find(q => q.down); if (!st) return;
+  const humans = allPlayers().filter(p => !p.bot);
+  const down = allPlayers().filter(p => p.dead);
+  const far = humans.filter(p => !p.dead && Math.hypot(p.x - st.x, p.z - st.z) > 7);
+  const tell = text => { if (by === myId) logLine(text); else net?.sendTo(by, { t: 'note', text }); };
+  if (down.length) { tell(`Revive ${down.map(p => p === player ? 'yourself' : p.name).join(', ')} first`); return; }
+  if (far.length) { tell(`Wait for ${far.map(p => p === player ? 'you' : p.name).join(', ')} to reach the stairs`); return; }
+  goDeeper();
+}
+function goDeeper() {
+  const depth = floor.depth + 1;
+  run.deepest = Math.max(run.deepest, depth);
+  enterFloor(depth, run.seed);
+  if (net) net.send({ t: 'floor', depth, loot: lootWire() });
+  arrived();
+}
+function arrived() {
+  sound.rattle?.(null);
+  logLine(`Floor ${floor.depth} · ${floor.name}`);
+  $('popup').innerHTML = `<span class="floor">Floor ${floor.depth} — ${escapeHtml(floor.name)}</span>`; $('popup').classList.add('on'); popupT = 2.5;
+  updateHUD();
+}
+
+// ---- the bag: your pack, and whatever you are searching
+let bagFrom = null;
+function openBag(from = null) {
+  if (!exped() || player.dead || (state !== 'playing' && state !== 'bag')) return;
+  bagFrom = from;
+  if (from && !from.opened) {
+    if (isGuest()) net.send({ t: 'opened', id: from.id }); else if (net) net.send({ t: 'lootset', id: from.id, items: from.items, opened: 1 });
+    from.opened = true; lootChanged(from);
+    if (from.kind === 'chest') sound.breakOpen?.();
+  }
+  setState('bag');
+  document.exitPointerLock?.();
+  drawBag();
+}
+function closeBag() { if (state !== 'bag') return; bagFrom = null; resume(); }
+const nearPartner = () => [...remotes.values()].filter(r => !r.bot && !r.dead && Math.hypot(r.x - player.x, r.z - player.z) < 3)
+  .sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z))[0];
+const kg = w => (Math.round(w * 10) / 10).toFixed(1);
+function drawBag() {
+  if (!player) return;
+  const pk = player.pack, w = pk.weight();
+  const row = (id, n, acts) => `<li><span class="ic">${ITEMS[id].icon}</span><span class="nm">${ITEMS[id].name}</span><b>${n}</b><i>${kg(ITEMS[id].w * n)} kg</i>${acts}</li>`;
+  $('bagFrom').hidden = !bagFrom;
+  if (bagFrom) {
+    $('bagFromName').textContent = { chest: 'Chest', urn: 'Urn', remains: 'Remains of an adventurer', pack: 'Pack on the floor' }[bagFrom.kind];
+    $('fromList').innerHTML = bagFrom.items.length ? bagFrom.items.map(([id, n]) => row(id, n,
+      `<button data-take="${id}" data-n="${n}">Take</button>${n > 1 ? `<button data-take="${id}" data-n="1">1</button>` : ''}`)).join('') : '<li class="none">Empty</li>';
+    $('takeAll').hidden = !bagFrom.items.length;
+  }
+  const pal = nearPartner();
+  $('packList').innerHTML = pk.list().map(([id, n]) => {
+    const it = ITEMS[id], use = it.kind === 'food' || it.kind === 'heal' || id === 'torch';
+    const step = n > 10 ? Math.min(n, it.kind === 'ammo' || id === 'coin' ? 10 : 1) : 1;
+    return row(id, n, (use ? `<button data-use="${id}">Use</button>` : '') + `<button data-drop="${id}" data-n="${step}">Drop${step > 1 ? ' ' + step : ''}</button>`
+      + (pal ? `<button data-give="${id}" data-n="${step}">Give${step > 1 ? ' ' + step : ''}</button>` : ''));
+  }).join('') || '<li class="none">Nothing</li>';
+  $('bagWeight').textContent = `${kg(w)} / ${PACK.cap} kg`;
+  $('bagWeight').classList.toggle('heavy', w > PACK.cap);
+  $('bagGold').textContent = `Treasure: ${pk.value()} gold`;
+  $('bagNote').textContent = (w > PACK.cap ? `Heavy: you walk slower. You cannot carry more than ${PACK.max} kg. ` : '') + (pal ? `Give hands things to ${pal.name}.` : '');
+}
+function takeItem(id, n) {
+  const l = bagFrom; if (!l) return;
+  const k = Math.min(n, player.pack.room(id));
+  if (k <= 0) { $('bagNote').textContent = `Too heavy: you can carry at most ${PACK.max} kg. Drop something first.`; return; }
+  if (isGuest()) { net.send({ t: 'take', id: l.id, item: id, n: k }); return; }
+  const got = lootTake(l, id, k);
+  if (got) addToPack(id, got);
+}
+function dropItem(id, n) {
+  const k = player.pack.take(id, n); if (!k) return;
+  if (WEAPON_ITEM[player.weapon] === id) readyWeapon();
+  const fx = Math.sin(player.face) * 0.6, fz = Math.cos(player.face) * 0.6, x = player.x + fx, z = player.z + fz, h = heightAt(level, x, z);
+  if (isGuest()) net.send({ t: 'drop', x, z, h, items: [[id, k]] });
+  else lootDrop(x, z, h, [[id, k]]);
+  updateHUD(); drawBag();
+}
+function giveItem(id, n) {
+  const pal = nearPartner(); if (!pal) return;
+  const k = player.pack.take(id, n); if (!k) return;
+  if (WEAPON_ITEM[player.weapon] === id) readyWeapon();
+  if (isGuest()) net.send({ t: 'give', to: pal.id, item: id, n: k });
+  else net.sendTo(pal.id, { t: 'gift', from: myId, item: id, n: k });
+  logLine(`You give ${pal.name} ${k} ${ITEMS[id].name.toLowerCase()}`);
+  updateHUD(); drawBag();
+}
+$('bag').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const n = +b.dataset.n || 1;
+  if (b.dataset.take) takeItem(b.dataset.take, n);
+  else if (b.dataset.use) useItem(b.dataset.use);
+  else if (b.dataset.drop) dropItem(b.dataset.drop, n);
+  else if (b.dataset.give) giveItem(b.dataset.give, n);
+  else if (b.id === 'takeAll' && bagFrom) {
+    // the supplies first, then the treasure worth most for its weight
+    const order = [...bagFrom.items].sort(([a], [b2]) => (ITEMS[a].kind === 'treasure') - (ITEMS[b2].kind === 'treasure') || (ITEMS[b2].value || 0) / ITEMS[b2].w - (ITEMS[a].value || 0) / ITEMS[a].w);
+    for (const [id, k] of order) takeItem(id, k);
+  } else if (b.id === 'bagClose') closeBag();
+});
+
+// ---- the camp at the cave mouth: pack for the descent
+function openCamp() {
+  campPack = savedOutfit();
+  setState('camp');
+  document.exitPointerLock?.();
+  drawCamp();
+}
+let campPack = {};
+function drawCamp() {
+  const pk = new Pack(campPack), w = pk.weight();
+  $('campList').innerHTML = Object.entries(OUTFIT.limits).filter(([, lim]) => lim > 0).map(([id, lim]) => {
+    const it = ITEMS[id], n = campPack[id] || 0, weapon = it.kind === 'weapon';
+    const step = id === 'bolt' ? 5 : id === 'shell' ? 4 : 1;
+    const ctl = weapon ? `<label class="tog"><input type="checkbox" data-wpn="${id}" ${n ? 'checked' : ''}> take it</label>`
+      : `<button data-less="${id}" data-n="${step}" ${n ? '' : 'disabled'}>−</button><b>${n}</b><button data-more="${id}" data-n="${step}" ${n < lim ? '' : 'disabled'}>+</button>`;
+    return `<li class="${weapon ? 'wpn' : ''}"><span class="ic">${it.icon}</span><span class="nm">${it.name}</span><span class="ctl">${ctl}</span><i>${kg(it.w * n)} kg</i></li>`;
+  }).join('');
+  $('campWeight').textContent = `${kg(w)} kg packed · walk freely up to ${PACK.cap} kg (treasure needs room too) · at most ${PACK.max} kg`;
+  const bar = $('campBar'); bar.style.width = Math.min(100, w / PACK.max * 100) + '%'; bar.classList.toggle('heavy', w > PACK.cap);
+  $('campCap').style.left = (PACK.cap / PACK.max * 100) + '%';
+  const armed = ['crossbow', 'sword', 'shotgun'].some(k => campPack[k]);
+  $('campGo').disabled = !armed || w > PACK.max;
+  $('campGo').textContent = armed ? (floor.depth > 1 ? 'Go on' : 'Descend into the catacombs') : 'Take a weapon';
+}
+$('campList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = b.dataset.less || b.dataset.more, n = +b.dataset.n || 1, lim = OUTFIT.limits[id];
+  campPack[id] = Math.max(0, Math.min(lim, (campPack[id] || 0) + (b.dataset.more ? n : -n)));
+  drawCamp();
+});
+$('campList').addEventListener('change', e => { const id = e.target.dataset.wpn; if (id) { campPack[id] = e.target.checked ? 1 : 0; drawCamp(); } });
+$('campGo').onclick = () => {
+  campPack = clampOutfit(campPack);
+  localStorage.setItem(outfitKey, JSON.stringify(campPack));
+  player.pack = new Pack(campPack);
+  player.torchFuel = TORCH_BURN; player.food = 100;
+  readyWeapon(); updateHUD();
+  begin();
+  arrived();
+};
+// solo, host and guests alike: an expedition starts at the camp, a deathmatch straight in
+const enterGame = () => { if (exped()) openCamp(); else begin(); };
 
 const allPlayers = () => [player, ...remotes.values()];
 const world = () => { const players = allPlayers(); return { level, player, players, flowFor, others: [...players, ...skeletons], events, debris, t: stats.t }; };
@@ -781,6 +1176,12 @@ function shotFrom(dir, range) {
 function fire() {
   if (player.weapon === 'gun') { fireGun(); return; }
   if (player.reload > 0 || player.dead) return;
+  if (exped()) {
+    // each shot takes a bolt from the pack; out of fire bolts, the plain ones
+    if (player.boltKind === 'fire' && !player.pack.has('fire')) { player.boltKind = 'bolt'; showWeapon(); logLine('No fire bolts left'); }
+    if (!player.pack.take(player.boltKind === 'fire' ? 'fire' : 'bolt')) { if (time - (player.dryT || -9) > 1) { player.dryT = time; logLine('Out of bolts!'); sound.click?.(); } return; }
+    updateHUD();
+  }
   player.reload = BOLT.reload; player.recoil = 1; stats.shots++; player.firedT = time;
   sound.twang();
   const { origin, dir } = shotFrom(aimDir(), BOLT.range);
@@ -813,7 +1214,8 @@ function boltLands(pick, dir) {
       net.send({ t: 'hit', w: 'bow', sk: sk.id, zone, dir: [dir.x, dir.y, dir.z], pt: [pt.x, pt.y, pt.z] });
     } else authHit(myId, sk, zone, dir, pt, BOLT.dmg);
   } else {
-    stickBolt(pt, dir, true);
+    const b = stickBolt(pt, dir, true);
+    if (b && player.boltKind !== 'fire') b.mine = true;     // yours to pull out again
     if (net) net.send({ t: 'bolt', p: [pt.x, pt.y, pt.z], d: [dir.x, dir.y, dir.z] });
   }
 }
@@ -944,6 +1346,7 @@ function swordBlow() {
 // break the shotgun open and load both barrels (only if one is spent)
 function startReload() {
   if (player.weapon !== 'gun' || player.dead || player.gunReload > 0 || player.shells >= GUN.shells || player.swap > 0) return;
+  if (exped() && !player.pack.has('shell')) { if (time - (player.dryT || -9) > 1) { player.dryT = time; logLine('No shells left!'); } return; }
   player.gunReload = GUN.reload; player.reloadStep = 0;
   player.spentN = GUN.shells - player.shells;          // how many empties fly out
 }
@@ -957,10 +1360,11 @@ function reloadTick(dt) {
   if (e0 === 0) sound.breakOpen();
   if (at(GR.eject)) sound.shellsOut(player.spentN);
   if (at(GR.seat[0] + 0.12)) sound.reload();
-  if (at(GR.close[1] - 0.02)) { sound.snapShut(); player.shells = GUN.shells; showShells(); }
+  if (at(GR.close[1] - 0.02)) { sound.snapShut(); player.shells += exped() ? player.pack.take('shell', GUN.shells - player.shells) : GUN.shells - player.shells; showShells(); updateHUD(); }
 }
 function setWeapon(w) {
   if (player.dead || player.weapon === w) return;
+  if (!hasWeapon(w)) { logLine(`You left the ${ITEMS[WEAPON_ITEM[w]].name.toLowerCase()} behind`); return; }
   if (player.gunReload > 0) player.gunReload = 0;      // putting the gun away mid-reload: the shells stay as they were
   player.weapon = w; player.swing = 0; player.swap = 0.3; player.blocking = false;
   sound.draw();
@@ -1011,6 +1415,7 @@ function stickBolt(pt, dir, loud) {
   b.freezeWorldMatrix();
   stuck.push(b);
   if (stuck.length > 40) stuck.shift().dispose();
+  return b;
 }
 // gunfire wakes skeletons within a few cells
 // a ledge in front of you, higher than a step but within reach of your hands: start pulling up onto it
@@ -1038,9 +1443,13 @@ function isLit(p) {
   for (const t of built.torches) { const tp = t.light.position; if (Math.hypot(tp.x - p.x, tp.z - p.z) < TORCH.wallNear) return true; }
   return false;
 }
-function toggleTorch() {
-  if (player.dead) return;
-  player.torch = !player.torch;
+function toggleTorch(want = !player.torch) {
+  if (player.dead || want === player.torch) return;
+  if (want && exped() && player.torchFuel <= 0) {
+    if (!player.pack.take('torch')) { logLine('No torches left'); return; }
+    player.torchFuel = TORCH_BURN; updateHUD();
+  }
+  player.torch = want;
   sound.swing();
   logLine(player.torch ? 'Torch lit' : 'Torch put away — the dead won\'t see you unless you get close', true);
   $('tTorch').classList.toggle('down', !player.torch);
@@ -1087,9 +1496,21 @@ const nameOf = id => id === myId ? (myName || 'You') : (remotes.get(id)?.name ||
 const hpBar = $('hp').querySelector('span');
 function updateHUD() {
   hpBar.style.width = Math.max(0, player.hp) + '%';
-  $('left').textContent = skeletons.filter(s => !s.body.dead).length;
+  const ex = exped() && player.pack;
+  document.body.classList.toggle('exped', !!ex);
+  if (!ex) { $('count').innerHTML = `<span id="left">${skeletons.filter(s => !s.body.dead).length}</span> restless dead`; return; }
+  const pk = player.pack, w = pk.weight();
+  $('count').innerHTML = `Floor ${floor.depth} · ${escapeHtml(floor.name)} · <b class="gold">${pk.value()} gold</b>`;
+  $('foodBar').style.width = Math.max(0, player.food) + '%';
+  $('foodBar').parentElement.classList.toggle('low', player.food < HUNGER.hungry);
+  $('torchBar').style.width = Math.max(0, player.torchFuel / TORCH_BURN * 100) + '%';
+  $('supplies').innerHTML = `<span title="Rations (G eats)">🍖${pk.count('ration')}</span><span title="Bandages and tonics (X)">🩹${pk.count('bandage') + pk.count('tonic')}</span>`
+    + `<span title="Spare torches">🔦${pk.count('torch')}</span><span class="${w > PACK.cap ? 'heavy' : ''}" title="Pack weight (I opens it)">${kg(w)}/${PACK.cap} kg</span>`;
+  $('ammoBow').textContent = ` ${pk.count('bolt')}${pk.count('fire') ? ' · 🔥' + pk.count('fire') : ''}`;
+  $('ammoGun').textContent = ` +${pk.count('shell')}`;
+  for (const el of document.querySelectorAll('#weapon span')) el.classList.toggle('gone', !hasWeapon(el.dataset.w));
 }
-let popupT = 0, hitT = 0;
+let popupT = 0, hitT = 0, lastPrompt = '';
 function showHit(sk, res) {
   const cls = res.killed ? 'kill' : res.severed ? 'sev' : res.zone === 'head' ? 'crit' : '';
   const what = res.killed ? (res.cause === 'head' ? 'destroyed · kill' : 'kill') : res.severed ? 'severed' : '';
@@ -1241,7 +1662,7 @@ function checkOutcome() {
   if (dm) { dmOutcome(); return; }
   const ps = allPlayers();
   if (ps.every(p => p.dead)) { stats.over = true; if (net) net.send({ t: 'over', win: false }); if (party()) die(); }
-  else if (skeletons.length && skeletons.every(s => s.body.dead)) { stats.over = true; if (net) net.send({ t: 'over', win: true }); win(); }
+  else if (!exped() && skeletons.length && skeletons.every(s => s.body.dead)) { stats.over = true; if (net) net.send({ t: 'over', win: true }); win(); }
 }
 
 // ------------------------------------------------------------------ states
@@ -1250,8 +1671,10 @@ function setState(s) {
   $('pause').hidden = s !== 'paused';
   $('dead').hidden = s !== 'dead';
   $('won').hidden = s !== 'won';
+  $('bag').hidden = s !== 'bag';
+  $('camp').hidden = s !== 'camp';
   $('start').hidden = s !== 'menu';
-  $('hud').hidden = s === 'menu';
+  $('hud').hidden = s === 'menu' || s === 'camp';
   document.body.classList.toggle('playing', s === 'playing');
   document.body.classList.toggle('coop', !!net);
   if (s !== 'playing') input.resetTouch();
@@ -1310,6 +1733,13 @@ function win() {
     setState('won');
   }, 1200);
 }
+// the expedition's end: how deep, how rich, and the best this device has seen
+function expSummary() {
+  const gold = player.pack?.value() || 0, best = JSON.parse(localStorage.getItem('cata.best') || '{"depth":0,"gold":0}');
+  const rec = run.deepest > best.depth || (run.deepest === best.depth && gold > best.gold);
+  if (rec) localStorage.setItem('cata.best', JSON.stringify({ depth: run.deepest, gold }));
+  return `Reached floor ${run.deepest} · ${escapeHtml(floor.name)}<br>Treasure carried: ${gold} gold${rec ? ' · <b>a new best!</b>' : `<br>Best: floor ${best.depth}, ${best.gold} gold`}<br>`;
+}
 function endButtons() {
   for (const id of ['retry', 'again']) $(id).hidden = isGuest();
   for (const el of document.querySelectorAll('.waitHost')) el.hidden = !isGuest();
@@ -1318,11 +1748,13 @@ function summary() {
   const tries = stats.shots + stats.swings;
   const acc = tries ? Math.round(stats.hits / tries * 100) : 0;
   const m = Math.floor(stats.t / 60), s = Math.floor(stats.t % 60).toString().padStart(2, '0');
-  return dmSummary() + `Time ${m}:${s}<br>Laid to rest ${stats.kills} of ${skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
+  const ex = exped() ? expSummary() : '';
+  return dmSummary() + ex + `Time ${m}:${s}<br>Laid to rest ${ex ? stats.kills : stats.kills + ' of ' + skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
 }
 
 input.onLockChange = locked => { if (!locked && state === 'playing' && !TOUCH) pause(); };
 input.onKey = code => {
+  if (code === 'F3') { perf.toggle(); $('perfBox').checked = perf.on; }
   if (code === 'KeyH') { showZones = !showZones; showHitboxes(skeletons, showZones); $('zonesBox').checked = showZones; }
   if (code === 'Escape' && state === 'paused') resume();
   // with the keyboard locked the browser hands Esc to the page, so pause ourselves
@@ -1338,9 +1770,15 @@ input.onKey = code => {
     else if (code === 'KeyV' || code === 'View') setView(!view3);
     else if (code === 'KeyB' || code === 'Bolt') { if (player.weapon === 'sword') cycleSword(); else cycleBolt(); }
     else if (code === 'Enter' || code === 'NumpadEnter') openChat();
-  }
+    else if (code === 'KeyF') interact();
+    else if (code === 'KeyI') openBag();
+    else if (code === 'KeyG') eat();
+    else if (code === 'KeyX') bandage();
+  } else if (state === 'bag' && (code === 'KeyI' || code === 'Escape' || code === 'KeyF')) closeBag();
 };
-const cycleWeapon = step => setWeapon(WEAPONS[(WEAPONS.indexOf(player.weapon) + step + WEAPONS.length) % WEAPONS.length]);
+const cycleWeapon = step => {
+  for (let k = 1; k < WEAPONS.length; k++) { const w = WEAPONS[(WEAPONS.indexOf(player.weapon) + step * k + WEAPONS.length * 3) % WEAPONS.length]; if (hasWeapon(w)) { setWeapon(w); return; } }
+};
 // the wheel switches weapon; while aiming the crossbow it picks the bolt instead
 // (and with the shield up it picks slash or stab)
 input.onWheel = dir => { if (state !== 'playing') return; if (player.aiming && player.weapon === 'bow') cycleBolt(); else if (player.weapon === 'sword' && (player.blocking || player.shieldAside)) cycleSword(); else cycleWeapon(dir); };
@@ -1353,6 +1791,7 @@ function cycleSword() {
 }
 function cycleBolt() {
   if (player.weapon !== 'bow' || player.dead) return;
+  if (exped() && player.boltKind !== 'fire' && !player.pack.has('fire')) { logLine('No fire bolts'); return; }
   player.boltKind = player.boltKind === 'fire' ? 'bolt' : 'fire';
   sound.draw?.();
   showWeapon();
@@ -1374,10 +1813,12 @@ function startRound() {
   setMode(party() ? $('modeSel').value : 'coop');
   reveal = !party() || $('revealBox').checked;
   newGame();
-  if (net) net.send({ t: 'start', mode: dm ? dm.rule : 'coop', reveal });
-  begin();
+  if (net) net.send({ t: 'start', mode: dm ? dm.rule : 'coop', reveal, seed: run.seed });
+  enterGame();
 }
 $('tPause').onclick = () => pause();
+$('tUse').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); interact(); });
+$('tBag').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); openBag(); });
 function toggleMap(v) { automap.toggle(v); $('tMap').classList.toggle('active', automap.on); }
 $('tMap').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); toggleMap(); });
 $('mapRot').checked = automap.rotate;
@@ -1393,6 +1834,7 @@ $('qualitySel').onchange = e => setQuality(e.target.value);
 setView(view3);
 $('pcFull').checked = pcFull;
 $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('cata.pcFull', pcFull ? '1' : '0'); if (!pcFull && document.fullscreenElement) document.exitFullscreen?.(); };
+$('perfBox').onchange = e => perf.toggle(e.target.checked);
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {
@@ -1409,6 +1851,7 @@ setInterval(() => { if (document.hidden && net && isHost() && state !== 'menu') 
 const DT = 1 / 60;
 let acc = 0, time = 0;
 function tick(dt) {
+  perf.start();
   stats.t += dt;
   const cmd = input.command();
   if (state !== 'playing') { cmd.forward = cmd.strafe = 0; cmd.firePressed = cmd.fire = cmd.block = cmd.jump = false; cmd.lean = 0; }
@@ -1438,6 +1881,7 @@ function tick(dt) {
     let speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 && !player.crouch ? P.run : P.walk;
     if (player.crouch) speed *= CROUCH.speed;
     if (player.aiming) speed = Math.min(speed, P.walk) * AIM.speed;
+    if (exped()) speed *= loadSpeed(player.pack.weight());      // a heavy pack slows you
     // wading: knee-deep water slows you, waist-deep more (and no running)
     const wade = player.h < heightAt(level, player.x, player.z) + 0.3 ? waterDepth(level, player.x, player.z) : 0;
     if (wade > 0) speed = (wade > 0.7 ? Math.min(speed, P.walk) * 0.55 : speed * 0.72);
@@ -1488,24 +1932,31 @@ function tick(dt) {
   player.shieldKick = Math.max(0, player.shieldKick - dt * 4);
   player.reload = Math.max(0, player.reload - dt);
   reloadTick(dt);
-  if (player.weapon === 'gun' && player.shells <= 0 && player.reload <= 0) startReload();   // both barrels spent: reload by itself
+  if (player.weapon === 'gun' && player.shells <= 0 && player.reload <= 0 && (!exped() || player.pack.has('shell'))) startReload();   // both barrels spent: reload by itself
   player.recoil = Math.max(0, player.recoil - dt * 5);
   player.shake = Math.max(0, player.shake - dt);
 
+  perf.lap('player');
   const w = world();
   if (!isGuest()) for (const p of w.players) p.lit = isLit(p);
   botsTick(dt);
+  perf.lap('bots');
   for (const sk of skeletons) {
     const before = Math.floor(sk.phase / Math.PI);
     if (isGuest()) puppetSkeleton(sk, dt, skSnaps.get(sk.id), level);
     else updateSkeleton(sk, dt, w);
     if (Math.floor(sk.phase / Math.PI) !== before && !sk.body.dead) { if (sk.kind === 'brute') sound.stomp(sk); else sound.shuffle(sk); }
   }
-  if (isHost()) { reviveTick(dt); dmTick(dt); flushEvents(); }
+  perf.lap('monsters');
+  supplyTick(dt, !!cmd.sprint && Math.hypot(player.vx, player.vz) > P.walk + 0.3);
+  if (isHost()) { reviveTick(dt); dmTick(dt); if (exped()) dropsTick(); flushEvents(); }
+  perf.lap('rules');
   debris.update(dt);
   fireTick(dt);
+  perf.lap('effects');
   automap.reveal(player.x, player.z);
   netTick();
+  perf.lap('net');
 }
 
 // co-op revive: stand next to a downed partner for a moment
@@ -1669,6 +2120,10 @@ function render(dt, cmd) {
   if (gr) $('reload').firstElementChild.style.width = (1 - player.gunReload / GUN.reload) * 100 + '%';
   else if (rl) $('reload').firstElementChild.style.width = Math.max(0, 1 - player.reload / rl) * 100 + '%';
   if (popupT > 0 && (popupT -= dt) <= 0) $('popup').classList.remove('on');
+  { // what F (USE) would do here
+    const t = state === 'playing' ? promptFor(inReach()) : '';
+    if (t !== lastPrompt) { lastPrompt = t; $('prompt').textContent = t; $('prompt').hidden = !t; }
+  }
   if (hitT > 0 && (hitT -= dt) <= 0) $('hitmark').classList.remove('on');
 }
 
@@ -1701,7 +2156,7 @@ function placeCamera3(dt, ak, shake) {
   camera.rotation.set(pitch + shake, yaw + shake * 0.5, 0);
 }
 
-let last = performance.now();
+let last = performance.now(), frameAt = 0;
 engine.runRenderLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -1710,10 +2165,26 @@ engine.runRenderLoop(() => {
     acc += dt;
     while (acc >= DT) { if (running) tick(DT); acc -= DT; }
   }
+  perf.start();
   render(dt);
+  perf.lap('prepare');
+  perf.beforeDraw();
   scene.render();
+  perf.lap('draw');
+  perf.frame(now - (frameAt || now)); frameAt = now;
 });
 
+perf.counts = () => {
+  let particles = 0, emitters = 0;
+  for (const ps of scene.particleSystems) if (ps.isStarted() && ps.isAlive?.() !== false) { emitters++; particles += ps.getActiveCount(); }
+  return {
+    active: scene.getActiveMeshes().length,
+    monsters: skeletons.filter(s => !s.body.dead && s.state !== 'dormant').length, monstersAll: skeletons.length,
+    lights: scene.lights.filter(l => l.isEnabled() && l.intensity > 0).length,
+    particles, emitters, bolts: stuck.length, debris: debris?.items.length ?? 0, players: allPlayers().length,
+  };
+};
+if (localStorage.getItem('cata.perf')) { perf.toggle(true); $('perfBox').checked = true; }
 newGame();
 resyncLights();      // the level was built before the carried torch got its priority
 setState('menu');
@@ -1739,7 +2210,7 @@ function setMode(mode) {
 }
 // spawn points spread over the upper floors, away from the undead's resting places: each next one as far as can be
 // from those already picked
-let dmSpawnList = null;
+var dmSpawnList = null;   // var: the first floor is entered before this line runs
 function dmSpawns() {
   if (dmSpawnList) return dmSpawnList;
   const cells = [];
@@ -2167,7 +2638,7 @@ function relook(rp, look) {
 function renderRoster() {
   $('roster').innerHTML = roster().map(([id, n, , bot]) => `<li style="color:${COLORS[id % COLORS.length]}">${escapeHtml(n)}${id === myId ? ' (you)' : ''}${id === 0 ? ' · host' : ''}${bot ? ' · bot' : ''}</li>`).join('');
 }
-const escapeHtml = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function escapeHtml(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function lobbyStatus(t) { $('netStatus').textContent = t; }
 // while in a lobby, hide the controls list so the room code fits on small screens
 function showLobby(on) {
@@ -2207,7 +2678,7 @@ async function hostGame() {
     renderRoster();
     logLine(`${name} joined`, true);
     // joining a game already under way: bring them straight in
-    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: dm ? dm.rule : 'coop', reveal, score: dm ? scoreList() : null });
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: dm ? dm.rule : 'coop', reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire() });
     sound.rattle(null);
     return rp;
   };
@@ -2241,6 +2712,24 @@ function onHostMessage(m, from) {
     authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt), DMG[m.w] || BOLT.dmg);
   } else if (m.t === 'bolt') { stickBolt(new Vector3(...m.p), new Vector3(...m.d)); net.send(m, from); }
   else if (m.t === 'fbolt') { launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end); net.send(m, from); }
+  else if (m.t === 'take' && rp && exped()) {
+    const l = loot.find(q => q.id === m.id);
+    if (l && ITEMS[m.item] && Math.hypot(l.x - rp.x, l.z - rp.z) < 4) { const k = lootTake(l, m.item, Math.min(+m.n || 0, 999)); if (k) net.sendTo(from, { t: 'got', item: m.item, n: k }); }
+  }
+  else if (m.t === 'opened' && exped()) { const l = loot.find(q => q.id === m.id); if (l && !l.opened) { l.opened = true; lootChanged(l); net.send({ t: 'lootset', id: l.id, items: l.items, opened: 1 }); } }
+  else if (m.t === 'drop' && rp && exped() && Array.isArray(m.items)) {
+    const items = m.items.filter(([k, n]) => ITEMS[k] && n > 0 && n < 10000).map(([k, n]) => [k, Math.floor(n)]);
+    if (items.length) lootDrop(+m.x || rp.x, +m.z || rp.z, +m.h || rp.h, items);
+  }
+  else if (m.t === 'give' && rp && ITEMS[m.item] && m.n > 0) {
+    if (m.to === myId) addToPack(m.item, Math.floor(m.n), `${rp.name} gives you`);
+    else if (remotes.get(m.to)) net.sendTo(m.to, { t: 'gift', from, item: m.item, n: Math.floor(m.n) });
+  }
+  else if (m.t === 'heal' && rp && !rp.dead && Math.abs(m.n) <= 100) {
+    rp.hp = Math.max(0, Math.min(P.hp, rp.hp + m.n));
+    if (rp.hp <= 0) { rp.dead = true; checkOutcome(); }
+  }
+  else if (m.t === 'descend' && rp && exped()) tryDescend(from);
   else if (m.t === 'chat' && typeof m.text === 'string' && rp) {
     const text = m.text.trim().slice(0, 140); if (!text) return;
     chatLine(from, text); net.send({ t: 'chat', id: from, text }); botsHear(from, text);
@@ -2294,13 +2783,14 @@ function onGuestMessage(m) {
   else if (m.t === 'start') {
     setMode(m.mode);
     reveal = m.reveal !== false;
-    newGame();
+    newGame(m.seed ?? 0);
+    if (m.depth > 1 || m.loot) { enterFloor(m.depth || 1, run.seed, m.loot); run.deepest = m.depth || 1; }
     if (m.score) setScore(m.score);
     if (state === 'menu' || state === 'dead' || state === 'won') {
       setState('menu');
       showLobby(true); $('enterBtn').hidden = false;
       lobbyStatus((m.late ? 'The game is already on. Jump in!' : 'The host started. Jump in!') + (dm ? (dm.rule === 'respawn' ? ` Deathmatch: first to ${DM.toWin} kills.` : ' Deathmatch: last one standing.') : ''));
-    } else begin();
+    } else enterGame();
   }
   else if (m.t === 's') {
     for (const k of m.sk) {
@@ -2350,6 +2840,13 @@ function onGuestMessage(m) {
   else if (m.t === 'fbolt') launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end);
   else if (m.t === 'over') { stats.over = true; if (m.dm) dmOver(m.winner, m.score); else if (m.win) win(); else die(); }
   else if (m.t === 'chat' && typeof m.text === 'string') chatLine(m.id, m.text.slice(0, 140));
+  // the expedition
+  else if (m.t === 'floor') { run.deepest = Math.max(run.deepest, m.depth); enterFloor(m.depth, run.seed, m.loot); arrived(); }
+  else if (m.t === 'lootset') { const l = loot.find(q => q.id === m.id); if (l) { l.items = m.items; l.opened = !!m.opened; lootChanged(l); } }
+  else if (m.t === 'pile' && Array.isArray(m.e)) { const old = loot.find(q => q.id === m.e[0]); if (old) { old.c.dispose(); loot.splice(loot.indexOf(old), 1); } addLoot(...m.e); }
+  else if (m.t === 'got' && ITEMS[m.item]) addToPack(m.item, m.n);
+  else if (m.t === 'gift' && ITEMS[m.item]) addToPack(m.item, m.n, `${nameOf(m.from)} gives you`);
+  else if (m.t === 'note' && typeof m.text === 'string') logLine(m.text.slice(0, 140));
 }
 
 $('nameIn').value = myName;
@@ -2377,7 +2874,7 @@ $('joinBtn').onclick = joinGame;
 $('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') joinGame(); });
 $('codeIn').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); });
 $('startCoop').onclick = () => { readName(); net.send({ t: 'roster', roster: roster() }); startRound(); };
-$('enterBtn').onclick = () => { $('enterBtn').hidden = true; begin(); };
+$('enterBtn').onclick = () => { $('enterBtn').hidden = true; enterGame(); };
 $('leaveBtn').onclick = () => { if (net) net.close(); net = null; myId = 0; clearRemotes(); showLobby(false); syncBots(); newGame(); };
 
 // test / debug hook
@@ -2401,6 +2898,10 @@ window.__cata = {
   bots, setBotWant, say, get brain() { return brain; }, get dm() { return dm; }, get chatOpen() { return chatOpen; },
   // a blow on you from this one, as if it struck (tests)
   hurt: (dmg, sk = skeletons[0]) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target: player }); flushEvents(); },
+  // the expedition (tests)
+  get floor() { return floor; }, get loot() { return loot; }, get run() { return run; }, get built() { return built; },
+  enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,
+  takeItem, dropItem, giveItem, enterGame, get campPack() { return campPack; },
 };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

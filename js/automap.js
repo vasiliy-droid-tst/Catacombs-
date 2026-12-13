@@ -11,10 +11,14 @@ export class Automap {
     this.on = false;
     // default: you stay still pointing up and the map turns around you (the pause menu can fix the map instead)
     this.rotate = localStorage.getItem('cata.mapFixed') !== '1';
+    this.loot = [];
     this.reset();
     this.resize();
     addEventListener('resize', () => this.resize());
-    // wall and ledge segments for every floor cell, built once
+  }
+  // wall and ledge segments for every floor cell (again for each new floor)
+  build() {
+    const level = this.level;
     this.segs = [];
     for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
       if (isWall(level, c, r)) continue;
@@ -27,7 +31,7 @@ export class Automap {
       }
     }
   }
-  reset() { this.seen = Array.from({ length: this.level.H }, () => new Array(this.level.W).fill(false)); }
+  reset() { this.seen = Array.from({ length: this.level.H }, () => new Array(this.level.W).fill(false)); this.build(); }
   resize() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const w = Math.round((this.cv.clientWidth || 0) * dpr), h = Math.round((this.cv.clientHeight || 0) * dpr);
@@ -81,6 +85,7 @@ export class Automap {
       if (!this.seen[sg.r][sg.c]) continue;
       const [x0, y0, x1, y1] = sg.e;
       if (sg.kind === 'ledge') { g.strokeStyle = 'rgba(160,190,230,0.55)'; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 3 * dpr]); }
+      else if (sg.kind === 'D' || sg.kind === 'U') { g.strokeStyle = sg.kind === 'D' ? 'rgba(90,210,255,0.95)' : 'rgba(225,205,160,0.5)'; g.lineWidth = 3.2 * dpr; g.setLineDash([]); }
       else { g.strokeStyle = sg.kind === 'N' ? 'rgba(200,190,170,0.62)' : 'rgba(225,205,160,0.72)'; g.lineWidth = 2.2 * dpr; g.setLineDash([]); }
       g.beginPath(); g.moveTo(x0 * s, y0 * s); g.lineTo(x1 * s, y1 * s); g.stroke();
       if (sg.kind === 'N') {     // niche: small notch into the wall
@@ -90,6 +95,19 @@ export class Automap {
       }
     }
     g.setLineDash([]);
+    // the way down, once seen: a glowing V of steps
+    for (const sg of this.segs) {
+      if (sg.kind !== 'D' || !this.seen[sg.r][sg.c]) continue;
+      const nc = sg.c + (sg.e[0] === sg.e[2] ? (sg.e[0] > sg.c ? 1 : -1) : 0), nr = sg.r + (sg.e[1] === sg.e[3] ? (sg.e[1] > sg.r ? 1 : -1) : 0);
+      g.fillStyle = 'rgba(90,210,255,0.35)'; g.fillRect(nc * s, nr * s, s, s);
+    }
+    // chests, urns and packs you have seen and not emptied
+    for (const l of this.loot) {
+      if (l.empty || !this.seen[Math.floor(l.z / CELL)]?.[Math.floor(l.x / CELL)]) continue;
+      g.fillStyle = l.kind === 'chest' ? 'rgba(255,215,90,0.95)' : 'rgba(220,190,120,0.75)';
+      const r = (l.kind === 'chest' ? 2.8 : 2) * dpr;
+      g.fillRect(l.x / CELL * s - r, l.z / CELL * s - r, r * 2, r * 2);
+    }
     // torches you have seen
     for (const t of torches) {
       if (t.moon) continue;

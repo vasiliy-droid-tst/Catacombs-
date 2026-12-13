@@ -9,6 +9,7 @@
 // the deep cavern (reached by a second ramp down from the crypt), partly flooded:
 //   d  deep floor      w  shallow water (knee deep)   W  deep water (waist deep)   o  pillar (deep)
 //   1  skeleton (d)    2  zombie (d)     3  goblin (d)     4  brute (d)     5  zombie (w)    6  skeleton (w)
+// stairways cut into the rock (walls you cannot walk into): D  the way down to the next floor  U  the way you came
 // and a ledge on the mountain face, open to the sky:
 //   e  ledge           8  goblin (e)     ~  open air beyond the edge (nobody walks there)
 export const MAP = [
@@ -39,7 +40,7 @@ export const MAP = [
   '#dddddwwwwwwwdddddT##',
   '#d1dwwWWWWWWwwdd2d###',
   '#ddwwWW5WWW6Wwwdddd##',
-  '#3ddwwWWWWWWwwdod4d##',
+  '#3ddwwWWWWWWwwdod4dD#',
   '#ddddwwwwwwwwddddd###',
   '##N####dd2dd####N####',
   '########Tdd##########',
@@ -61,7 +62,7 @@ export const STEP = 0.55;     // highest edge a walker can step up
 // sarcophagus: half-size of the stone box, its height, and the top of its lid (you can climb onto it)
 export const TOMB = { hx: 0.6, hz: 1.2, h: 1.0, top: 1.14 };
 
-const WALLS = new Set(['#', 'N', 'T']);
+const WALLS = new Set(['#', 'N', 'T', 'D', 'U']);
 const LOWER = new Set(['l', 's', 'b', 'O', 'X', 'z', 'g', 'h']);
 const DEEPER = new Set(['d', 'o', '1', '2', '3', '4', 'e', '8']);
 export const isWater = ch => ch === 'w' || ch === 'W' || ch === '5' || ch === '6';
@@ -75,7 +76,7 @@ const SPAWNS = { S: 'skeleton', s: 'skeleton', '1': 'skeleton', '6': 'skeleton',
 export function parseMap(rows = MAP) {
   const H = rows.length, W = rows[0].length;
   const grid = rows.map(r => r.split(''));
-  const level = { W, H, grid, start: null, skeletons: [], torches: [], niches: [], bones: [], pillars: [], tombs: [], ramps: {} };
+  const level = { W, H, grid, start: null, skeletons: [], torches: [], niches: [], bones: [], pillars: [], tombs: [], ramps: {}, stairs: [] };
   for (let r = 0; r < H; r++) {
     if (rows[r].length !== W) throw new Error(`map row ${r} has ${rows[r].length} cells, expected ${W}`);
     for (let c = 0; c < W; c++) {
@@ -87,6 +88,7 @@ export function parseMap(rows = MAP) {
       if (ch === 'B' || ch === 'b') level.bones.push({ c, r });
       if (ch === 'O' || ch === 'o') level.pillars.push({ c, r });
       if (ch === 'X') level.tombs.push({ c, r });
+      if (ch === 'D' || ch === 'U') level.stairs.push({ c, r, down: ch === 'D' });
     }
   }
   // ramps: each vertical run of 'v' slopes from the floor north of it to the floor south of it

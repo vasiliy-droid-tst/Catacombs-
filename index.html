@@ -11,6 +11,7 @@
 </head>
 <body>
 <canvas id="c" tabindex="0" aria-label="Catacombs game view"></canvas>
+<div id="perf" hidden><canvas id="perfGraph" width="360" height="70"></canvas><pre id="perfText">measuring…</pre></div>
 
 <div id="hud" hidden>
   <div id="vignette"></div>
@@ -47,10 +48,14 @@
       <rect id="mz-legL" x="19" y="66" width="9.5" height="48" rx="4"/>
       <rect id="mz-legR" x="31.5" y="66" width="9.5" height="48" rx="4"/>
     </svg>
-    <div class="col"><ul id="mzlist"></ul><label>Vitality</label><div class="bar"><span></span></div></div>
+    <div class="col"><ul id="mzlist"></ul><label>Vitality</label><div class="bar"><span></span></div>
+      <label class="ex">Food</label><div class="bar food ex"><span id="foodBar"></span></div>
+      <label class="ex">Torch</label><div class="bar torchB ex"><span id="torchBar"></span></div>
+      <div id="supplies" class="ex"></div></div>
   </div>
   <div id="count"><span id="left">17</span> restless dead</div>
   <div id="scoreBoard" hidden></div>
+  <div id="prompt" hidden></div>
   <button id="tPause" class="tbtn" aria-label="Pause">❚❚</button>
   <button id="tMap" class="tbtn" aria-label="Toggle map">MAP</button>
   <button id="tChat" class="tbtn" aria-label="Say something">💬</button>
@@ -71,8 +76,10 @@
     <button id="tCrouch" aria-label="Crouch (tap to toggle)">CROUCH</button>
     <button id="tTorch" aria-label="Put the torch away or light it">TORCH</button>
     <button id="tView" aria-label="Switch between first and third person">3RD</button>
+    <button id="tUse" class="ex" aria-label="Open, search, pull out a bolt or go down the stairs">USE</button>
+    <button id="tBag" class="ex" aria-label="Open your pack">BAG</button>
   </div>
-  <div id="weapon"><span data-w="bow">1 · Crossbow<b id="boltKind"></b></span><span data-w="sword">2 · Sword &amp; shield<b id="swordKind"></b></span><span data-w="gun">3 · Shotgun <b id="shells">●●</b></span></div>
+  <div id="weapon"><span data-w="bow">1 · Crossbow<b id="boltKind"></b><i id="ammoBow" class="ex"></i></span><span data-w="sword">2 · Sword &amp; shield<b id="swordKind"></b></span><span data-w="gun">3 · Shotgun <b id="shells">●●</b><i id="ammoGun" class="ex"></i></span></div>
 </div>
 
 <div id="start" class="screen">
@@ -186,6 +193,7 @@
     <div class="row" id="pBotRow">Bots <button id="pBotLess" aria-label="One bot fewer">−</button><b id="pBotN" class="botN">0</b><button id="pBotMore" aria-label="One bot more">+</button></div>
     <label class="row">Look speed <input id="sens" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
     <label class="row"><input id="zonesBox" type="checkbox"> Show hit zones</label>
+    <label class="row"><input id="perfBox" type="checkbox"> Show performance (F3)</label>
     <label class="row"><input id="mapRot" type="checkbox"> Map turns with you</label>
     <label class="row"><input id="view3Box" type="checkbox"> Third-person view (the camera follows behind you; <kbd>V</kbd> switches)</label>
     <label class="row"><input id="freeAim" type="checkbox"> Free aim (when aiming, the weapon moves a little before the view turns)</label>
@@ -211,6 +219,28 @@
     <p class="stats"></p>
     <button id="again" class="big">Play again</button>
     <p class="waitHost" hidden>Waiting for the host to start again…</p>
+  </div>
+</div>
+
+<div id="bag" class="screen" hidden>
+  <div class="panel bagPanel">
+    <div class="bagCols">
+      <section id="bagFrom" hidden><h3 id="bagFromName">Chest</h3><ul id="fromList" class="items"></ul><button id="takeAll">Take all</button></section>
+      <section><h3>Your pack <span id="bagWeight"></span></h3><ul id="packList" class="items"></ul><p id="bagGold"></p><p id="bagNote"></p></section>
+    </div>
+    <button id="bagClose" class="big">Close <kbd class="desk">I</kbd></button>
+  </div>
+</div>
+
+<div id="camp" class="screen" hidden>
+  <div class="panel campPanel">
+    <h2>The camp at the cave mouth</h2>
+    <p>Pack what you will carry down. Everything weighs something, food and torches run out, and every bolt and
+      shell you fire is gone. Leave room for the treasure below.</p>
+    <ul id="campList" class="items"></ul>
+    <div class="weight"><span id="campBar"></span><i id="campCap"></i></div>
+    <p id="campWeight"></p>
+    <button id="campGo" class="big">Descend into the catacombs</button>
   </div>
 </div>
 

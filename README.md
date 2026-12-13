@@ -1,7 +1,9 @@
 # Catacombs
 
-A first-person crawl through torch-lit catacombs. Put the restless dead back to rest with a crossbow, a sword and shield or a shotgun,
-where **where you hit matters**: every skeleton and zombie tracks damage per body part.
+A first-person expedition into torch-lit catacombs. Pack your gear at camp, go down, **collect treasure, survive and
+go deeper**: every floor is bigger, darker and more crowded with the restless dead than the one above. Food, bolts,
+shells and torches run out, so spend them carefully. Fight with a crossbow, a sword and shield or a shotgun, where
+**where you hit matters**: every skeleton and zombie tracks damage per body part.
 
 Runs in the browser on PC and phone, with no install needed. Built with [Babylon.js](https://www.babylonjs.com/) (Apache 2.0).
 All textures and sounds are generated in code, so the game ships no image or audio files.
@@ -81,6 +83,40 @@ On PC the game plays fullscreen with the keyboard locked (Chrome and Edge), so C
 forward) reaches the game instead of closing the tab. Turn it off in the pause menu. Other browsers ask before
 closing or reloading the tab mid-game, and browser shortcuts like Ctrl+S or Ctrl+D are blocked while you play.
 
+## The expedition
+
+**Camp.** Before going down, choose what to carry: the crossbow, sword and shield, shotgun, bolts, fire bolts,
+shells, rations, torches, bandages and tonics. Everything has a weight. Up to 28 kg you move freely; above that you
+slow down (at 40 kg you are down to 70% speed, and can carry no more). Your last outfit is remembered. A weapon left
+at camp cannot be used below, and its ammo counts only if you packed it.
+
+**Floors.** Floor 1 is the old catacombs. Every floor below it is new for each expedition: burial tunnels, crypts with
+tombs and pillars, flooded caverns, repeating ever larger, with more and tougher dead and fewer wall torches. Each
+floor has a stairway down marked with glowing cyan runes (also cyan on the map). Stand at it and press F. In co-op
+nobody goes down alone: everyone still standing must be within 7 m of the stairs.
+
+**Treasure and supplies.** Chests, urns and the remains of earlier adventurers hold coins, gems, rings, goblets,
+crowns, idols, and supplies: food, bolts, shells, torches, bandages. The dead drop things too. Walk up and press F to
+open one; the bag screen shows its contents next to your pack. **Take** moves an item into your pack, or **Take all** takes everything that fits (supplies
+first, then the treasure worth most per kilo). Treasure is heavy: a crown is 1.4 kg and an idol 3 kg, so choose. Bolts
+that miss stick in the walls; walk over to pick them up (about two in three survive).
+
+**Hunger.** The food bar empties over about 12 minutes, faster when running. Above half you slowly heal; below a
+quarter you are hungry; at zero you lose health. Press G to eat a ration.
+
+**Torch.** A torch burns about 6 minutes. When it burns out, a spare is lit from your pack; with none left you are in
+the dark (see Hiding in the dark). Putting the torch away (T) saves fuel.
+
+**Healing.** Press X for a bandage (+20 health). Tonics (+60) are used from the bag.
+
+**Pack (I).** Shows your pack and its weight. Each item has **Use** (food, bandage, tonic) and **Drop**; stand
+next to a partner and **Give** hands it to them. Dropped things lie in a sack anyone can pick up.
+
+**The end.** The expedition ends when everyone is down. The summary shows the deepest floor reached and the treasure
+carried; your best run is remembered.
+
+Bots carry no packs: their weapons never run dry. A deathmatch has no packs, hunger or treasure.
+
 ## Hiding in the dark
 
 Press T (phone: TORCH) to put your torch away. With it out, the dead see you across a hall and track you wherever
@@ -113,7 +149,12 @@ switches either way by hand.
 | Sword: slash / stab | Mouse wheel while holding the shield up, or B | SLASH |
 | First / third person | V | 3RD / 1ST |
 | Map on / off | Tab or M | MAP button |
+| Open / take / go down the stairs | F | USE |
+| Pack | I | BAG |
+| Eat a ration | G | |
+| Bandage | X | |
 | Show hit zones | H | Pause menu |
+| Performance overlay | F3 | Pause menu |
 | Chat (bots take orders) | Enter | 💬 button |
 | Pause | Esc | ❚❚ button |
 
@@ -272,6 +313,22 @@ with thinner flames and dust (for slower PCs and older phones); **Medium** (the 
 at up to twice the screen points on sharp (high-density) screens. The choice is remembered on the device. Edge
 smoothing switches on or off the next time the game is opened.
 
+## Performance overlay
+
+Press F3 (or tick **Show performance** in the pause menu) when the game feels choppy. It shows the frames per second,
+a graph of the last 3 seconds of frames, and where each frame's time goes:
+
+- **logic** (blue): the game's own update, split into player, bots, monsters, rules (revives, drops), effects
+  (falling bones, fire) and net. Large when many of the dead are awake.
+- **prepare** (yellow): placing the camera, weapons, partners, mirrors and the map.
+- **draw** (orange): Babylon preparing the scene for the graphics card, with the number of draw calls and meshes drawn.
+- **wait** (grey): the rest of the frame: the graphics card catching up, or the browser busy elsewhere (memory
+  clean-up, other tabs). A big grey part with small coloured ones means the graphics card is the limit: try
+  **Graphics → Low**.
+
+Below that: how many of the dead are awake, lights, flame and dust particles, stuck bolts, falling bones and players.
+Any frame over 50 ms is listed as a hitch, with the part that took longest. The overlay stays on until switched off.
+
 ## Run it
 
 Any static web server works. From this folder:
@@ -298,6 +355,10 @@ js/avatar.js     the players' adventurer models and their animation
 js/gear.js       the weapons, torch and gloved hands, shared by first person and the adventurer models
 js/bots.js       computer-played partners: what to fight, where to go, aiming, blocking, chat orders
 js/brain.js      the bots' optional commander: a local AI model through the OpenAI chat API
+js/items.js      everything you can carry: weights, values, the Pack, hunger and torch rules, loot tables
+js/floors.js     builds each floor below the first from the expedition's seed: rooms, tunnels, stairs, the dead, loot
+js/loot.js       chest, urn, remains and dropped-sack models
+js/perf.js       the performance overlay (F3)
 js/level.js      builds walls, niches, ribs, water, cliffs, decor and torches from the grid
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
 js/textures.js   procedural stone, rock, ripple, bone, flame, cobweb, wood, leather, metal and cloth textures

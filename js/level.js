@@ -75,7 +75,14 @@ function mat(scene, name, tex, opts = {}) {
   return m;
 }
 
+// materials are made once and kept, so a new floor can be built with the same ones
+let mats = null, webMat = null;
 export function buildLevel(scene, level) {
+  const M = mats || makeMats(scene);
+  mats = M;
+  return carve(scene, level, M);
+}
+function makeMats(scene) {
   const wallTex = makeStone(scene, 'wall'), floorTex = makeStone(scene, 'floor');
   const M = {
     wall: mat(scene, 'wallMat', wallTex),
@@ -99,6 +106,13 @@ export function buildLevel(scene, level) {
   M.water.alpha = 0.8; M.water.backFaceCulling = false; M.water.maxSimultaneousLights = 8;
   for (const t of [M.rock.diffuseTexture, M.rock.bumpTexture]) t.uScale = t.vScale = 0.45;   // rock in broad 4-5 m patches
   M.water.bumpTexture = makeRipple(scene); M.water.bumpTexture.level = 0.6; M.water.bumpTexture.uScale = M.water.bumpTexture.vScale = 0.6;
+  // the cold glow of the carved sign over the way down
+  M.rune = new StandardMaterial('runeMat', scene); M.rune.diffuseColor = new Color3(0, 0, 0); M.rune.specularColor = Color3.Black();
+  M.rune.emissiveColor = new Color3(0.25, 0.75, 0.95); M.rune.disableLighting = true;
+  return M;
+}
+
+function carve(scene, level, M) {
 
   const chunks = new Map();
   const chunkOf = (c, r) => {
@@ -112,7 +126,7 @@ export function buildLevel(scene, level) {
   const torchPlaces = [];
   const webs = [];
 
-  const cliffs = [];
+  const cliffs = [], stairs = [], stairBits = [];
   for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
     const here = charAt(level, c, r);
     if (isVoid(here)) {
@@ -156,6 +170,9 @@ export function buildLevel(scene, level) {
         wallSides++;
         if (nch === 'N') {
           wallWithNiches(B.wall, e, ha, hb, nichePlaces, Math.min(ca, cb));
+        } else if (nch === 'D' || nch === 'U') {
+          stairway(B.wall, e, ha, Math.min(ca, cb), nch === 'D', stairBits, scene, M);
+          stairs.push({ c: nc, r: nr, down: nch === 'D', x: (e.a[0] + e.b[0]) / 2, z: (e.a[1] + e.b[1]) / 2, h: ha, nx: e.nrm.x, nz: e.nrm.z });
         } else {
           (ledge ? B.rock : B.wall).quad(A(ha), Bv(hb), Bv(cb), A(ca), e.nrm);
         }
@@ -279,10 +296,13 @@ export function buildLevel(scene, level) {
     const m = Mesh.MergeMeshes(decor, true, true);
     m.material = M.bone; m.isPickable = false; m.freezeWorldMatrix(); meshes.push(m);
   }
+  for (const m of stairBits) { m.freezeWorldMatrix(); meshes.push(m); }
   // webs
-  const webMat = new StandardMaterial('webMat', scene);
-  webMat.diffuseTexture = makeWeb(scene); webMat.useAlphaFromDiffuseTexture = true; webMat.backFaceCulling = false;
-  webMat.specularColor = Color3.Black(); webMat.emissiveColor = new Color3(0.05, 0.05, 0.05);
+  if (!webMat) {
+    webMat = new StandardMaterial('webMat', scene);
+    webMat.diffuseTexture = makeWeb(scene); webMat.useAlphaFromDiffuseTexture = true; webMat.backFaceCulling = false;
+    webMat.specularColor = Color3.Black(); webMat.emissiveColor = new Color3(0.05, 0.05, 0.05);
+  }
   for (const [x, z, k, roof] of webs) {
     const w = MeshBuilder.CreatePlane('web', { size: 1.1 }, scene);
     // a quarter-web hung diagonally across the corner, its point in the corner
@@ -295,7 +315,50 @@ export function buildLevel(scene, level) {
   }
 
   const torches = torchPlaces.map((t, i) => makeTorch(scene, t, M, i));
-  return { meshes, torches, M, waters, chunkSize: CHUNK * CELL };
+  return { meshes, torches, M, waters, stairs, chunkSize: CHUNK * CELL };
+}
+
+// a stairway cut into the wall cell behind edge e: an opening in the wall face, and steps going down into the dark
+// (the way on) or up (the way you came), inside the wall cell
+function stairway(B, e, h, roof, down, bits, scene, M) {
+  const [ax, az] = e.a, [bx, bz] = e.b, n = e.nrm;
+  const P = (t, y, depth = 0) => new Vector3(ax + (bx - ax) * t - n.x * depth, y, az + (bz - az) * t - n.z * depth);
+  const hw = 0.8 / CELL, t0 = 0.5 - hw, t1 = 0.5 + hw, ho = Math.min(2.4, roof - h - 0.3), top = h + ho;
+  // the wall face round the opening
+  B.quad(P(0, h), P(t0, h), P(t0, roof), P(0, roof), n);
+  B.quad(P(t1, h), P(1, h), P(1, roof), P(t1, roof), n);
+  B.quad(P(t0, top), P(t1, top), P(t1, roof), P(t0, roof), n);
+  const side = new Vector3(bx - ax, 0, bz - az).normalize();
+  const D = 2.8, steps = 7, rise = down ? -0.24 : 0.22, run = D / steps;
+  const lo = h + Math.min(0, rise * steps) - 0.2, hi = top + Math.max(0, rise * steps);
+  // sides and roof of the stairwell
+  B.quad(P(t0, lo, 0), P(t0, lo, D), P(t0, hi, D), P(t0, hi, 0), side);
+  B.quad(P(t1, lo, 0), P(t1, lo, D), P(t1, hi, D), P(t1, hi, 0), side.scale(-1));
+  const roofAt = k => top + Math.max(0, rise * k);
+  B.quad(P(t0, roofAt(0), 0), P(t1, roofAt(0), 0), P(t1, roofAt(steps), D), P(t0, roofAt(steps), D), new Vector3(0, -1, 0));
+  // the steps: a tread and a riser each
+  for (let k = 0; k < steps; k++) {
+    const y = h + rise * (k + (down ? 1 : 1)), d0 = k * run, d1 = (k + 1) * run, yPrev = h + rise * k;
+    B.quad(P(t0, y, d0), P(t1, y, d0), P(t1, y, d1), P(t0, y, d1), new Vector3(0, 1, 0));
+    B.quad(P(t0, Math.min(y, yPrev), d0), P(t1, Math.min(y, yPrev), d0), P(t1, Math.max(y, yPrev), d0), P(t0, Math.max(y, yPrev), d0), n);
+  }
+  // darkness at the end
+  const back = MeshBuilder.CreatePlane('stairDark', { width: 2 * hw * CELL, height: hi - lo }, scene);
+  const mid = P(0.5, (lo + hi) / 2, D - 0.02);
+  back.position.copyFrom(mid); back.lookAt(mid.add(new Vector3(-n.x, 0, -n.z)));
+  back.material = M.dark; back.isPickable = false; bits.push(back);
+  if (down) {
+    // a carved sign glowing over the way down, so it can be found in the dark
+    const sign = MeshBuilder.CreateBox('stairRune', { width: 0.9, height: 0.07, depth: 0.03 }, scene);
+    const sp = P(0.5, top + 0.18, -0.01);
+    sign.position.copyFrom(sp); sign.lookAt(sp.add(new Vector3(n.x, 0, n.z)));
+    sign.material = M.rune; sign.isPickable = false; bits.push(sign);
+    for (const sx of [-1, 1]) {
+      const dot = MeshBuilder.CreateBox('stairRune', { width: 0.07, height: 0.07, depth: 0.03 }, scene);
+      dot.position.copyFrom(P(0.5 + sx * (hw + 0.06), top - 0.25, -0.01)); dot.rotation.copyFrom(sign.rotation); dot.rotation.z = Math.PI / 4;
+      dot.material = M.rune; dot.isPickable = false; bits.push(dot);
+    }
+  }
 }
 
 // wall face with two burial niches (loculi), one above the other, cut back 0.7 m
@@ -382,6 +445,8 @@ export function setFlameQuality(k) {
   flameK = k;
   for (const f of flames) { f.ps.emitRate = f.rate * k; f.sp.emitRate = f.srate * k; }
 }
+// forget flames whose particle systems have been disposed (a floor taken down)
+export function forgetFlames(gone) { for (let i = flames.length - 1; i >= 0; i--) if (gone.has(flames[i].ps)) flames.splice(i, 1); }
 export function makeFlame(scene, emitter, size = 1) {
   flameTex ??= makeSprite(scene, 'flameSprite', [255, 190, 110], 1.6);
   const ps = new ParticleSystem('flame', 60, scene);
