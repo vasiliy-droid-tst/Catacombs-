@@ -2,8 +2,8 @@
 import {
   Mesh, MeshBuilder, VertexData, StandardMaterial, Color3, Vector3, PointLight, ParticleSystem, Color4, TransformNode, FresnelParameters,
 } from '../vendor/babylon.js';
-import { CELL, CEIL, DIRS, charAt, isWall, edgeHeight, cellCenter, ceilAt, isWater, isLedge, isVoid, WATER, SKY } from './map.js';
-import { makeStone, makeRock, makeRipple, makeBone, makeSprite, makeWeb, rng } from './textures.js';
+import { CELL, CEIL, DIRS, charAt, isWall, edgeHeight, cellCenter, ceilAt, isWater, isLedge, isVoid, WATER, SKY, isOpen, CAR, TREE_R } from './map.js';
+import { makeStone, makeRock, makeRipple, makeBone, makeSprite, makeWeb, makeSurface, rng } from './textures.js';
 import { TOMB, PILLAR_R } from './physics.js';
 
 const CHUNK = 6;
@@ -112,12 +112,34 @@ function makeMats(scene) {
   return M;
 }
 
+// the town's materials, made the first time a district is built
+function townMats(scene, M) {
+  if (M.road) return;
+  const T = (kind, opts = {}) => makeSurface(scene, kind, { strength: opts.strength ?? 3, S: opts.S ?? 256 });
+  M.road = mat(scene, 'roadMat', T('asphalt'), { bump: 0.6 });
+  M.pave = mat(scene, 'paveMat', T('paving'), { bump: 0.7 });
+  M.grass = mat(scene, 'grassMat', T('grass'), { bump: 0.6 });
+  M.tile = mat(scene, 'tileMat', T('tile'), { bump: 0.5 });
+  M.plaster = mat(scene, 'plasterMat', T('plaster'), { bump: 0.4 });
+  M.facade = mat(scene, 'facadeMat', T('facade', { S: 512, strength: 4 }), { bump: 0.8 });
+  M.facade.specularColor = new Color3(0.12, 0.12, 0.14);      // the glass catches a little light
+  const flat = (name, col, spec = 0.1) => { const m = new StandardMaterial(name, scene); m.diffuseColor = col; m.specularColor = new Color3(spec, spec, spec); m.maxSimultaneousLights = 8; return m; };
+  M.cars = [flat('carRed', new Color3(0.36, 0.1, 0.08), 0.3), flat('carBlue', new Color3(0.1, 0.16, 0.26), 0.3), flat('carCream', new Color3(0.5, 0.46, 0.36), 0.3), flat('carRust', new Color3(0.3, 0.17, 0.09), 0.08), flat('carGrey', new Color3(0.27, 0.28, 0.29), 0.3)];
+  M.glass = flat('carGlass', new Color3(0.04, 0.05, 0.06), 0.6);
+  M.tyre = flat('tyre', new Color3(0.04, 0.04, 0.04), 0.02);
+  M.bark = flat('bark', new Color3(0.16, 0.12, 0.09), 0.02);
+  M.lampHead = new StandardMaterial('lampHead', scene); M.lampHead.diffuseColor = new Color3(0.2, 0.2, 0.2); M.lampHead.emissiveColor = new Color3(1, 0.75, 0.45); M.lampHead.disableLighting = true;
+}
+const TOWN_FLOOR = { r: 'road', C: 'road', c: 'road', k: 'pave', y: 'grass', q: 'grass', i: 'tile' };
+
 function carve(scene, level, M) {
+  const town = level.town;
+  if (town) townMats(scene, M);
 
   const chunks = new Map();
   const chunkOf = (c, r) => {
     const k = `${Math.floor(c / CHUNK)},${Math.floor(r / CHUNK)}`;
-    if (!chunks.has(k)) chunks.set(k, { wall: new Builder(), floor: new Builder(), ceil: new Builder(), rock: new Builder(), water: new Builder() });
+    if (!chunks.has(k)) chunks.set(k, { wall: new Builder(), floor: new Builder(), ceil: new Builder(), rock: new Builder(), water: new Builder(), road: new Builder(), pave: new Builder(), grass: new Builder(), tile: new Builder(), plaster: new Builder(), facade: new Builder() });
     return chunks.get(k);
   };
   const rand = rng(42);
@@ -142,6 +164,7 @@ function carve(scene, level, M) {
     }
     if (isWall(level, c, r)) continue;
     const B = chunkOf(c, r);
+    if (town) { townCell(level, c, r, B, here, torchPlaces, stairs, stairBits, webs, scene, M, rand); continue; }
     const ledge = isLedge(here);
     const ceilC = (x, z, h) => ceilAt(level, c, r, h);
     const x0 = c * CELL, x1 = x0 + CELL, z0 = r * CELL, z1 = z0 + CELL;
@@ -219,7 +242,7 @@ function carve(scene, level, M) {
 
   const meshes = [], waters = [];
   for (const [k, B] of chunks) {
-    for (const part of ['wall', 'floor', 'ceil', 'rock', 'water']) {
+    for (const part of ['wall', 'floor', 'ceil', 'rock', 'water', 'road', 'pave', 'grass', 'tile', 'plaster', 'facade']) {
       const m = B[part].mesh(`${part}-${k}`, scene, M[part]);
       if (!m) continue;
       if (part === 'water') { m.isPickable = false; m.metadata = null; waters.push(m); }   // bolts go through the water
@@ -246,7 +269,7 @@ function carve(scene, level, M) {
     for (let i = 0; i < 3; i++) decor.push(...skullMeshes(scene, x + (rand() - 0.5) * 1.2, h, z + (rand() - 0.5) * 1.2, rand() * 6.3, rand() * 0.8));
   }
   // scattered bones everywhere else
-  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+  if (!town) for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
     const ch = charAt(level, c, r);
     if (isWall(level, c, r) || ch === 'v' || ch === 'W' || isVoid(ch) || rand() > 0.3) continue;
     const { x, z } = cellCenter(c, r), h = edgeHeight(level, c, r, 'n');
@@ -314,7 +337,8 @@ function carve(scene, level, M) {
     w.material = webMat; w.isPickable = false; w.freezeWorldMatrix();
   }
 
-  const torches = torchPlaces.map((t, i) => makeTorch(scene, t, M, i));
+  if (town) meshes.push(...townProps(scene, level, M, rand));
+  const torches = torchPlaces.map((t, i) => town ? makeLamp(scene, t, M, i) : makeTorch(scene, t, M, i));
   return { meshes, torches, M, waters, stairs, chunkSize: CHUNK * CELL };
 }
 
@@ -479,4 +503,100 @@ export function makeFlame(scene, emitter, size = 1) {
   sp.start();
   flames.push({ ps, sp, rate: ps.emitRate, srate: sp.emitRate, size }); ps.emitRate *= flameK; sp.emitRate *= flameK;
   return { ps, sp };
+}
+
+// ---- the town
+// one open or indoor cell: its floor, an indoor ceiling, building fronts (outside) or plaster (inside) on its walls
+function townCell(level, c, r, B, here, torchPlaces, stairs, stairBits, webs, scene, M, rand) {
+  const open = isOpen(here), x0 = c * CELL, x1 = x0 + CELL, z0 = r * CELL, z1 = z0 + CELL;
+  const h = edgeHeight(level, c, r, 'n'), top = ceilAt(level, c, r, h);
+  B[TOWN_FLOOR[here] || 'pave'].quad(new Vector3(x0, h, z0), new Vector3(x1, h, z0), new Vector3(x1, h, z1), new Vector3(x0, h, z1), new Vector3(0, 1, 0));
+  if (!open) B.plaster.quad(new Vector3(x0, top, z0), new Vector3(x1, top, z0), new Vector3(x1, top, z1), new Vector3(x0, top, z1), new Vector3(0, -1, 0), 0.33);
+  const face = open ? B.facade : B.plaster, uvs = open ? 1 / 6 : 0.33;
+  let walls = 0;
+  for (const d of DIRS) {
+    const nc = c + d.dc, nr = r + d.dr, nch = charAt(level, nc, nr), e = edgeOf(c, r, d);
+    const A = y => new Vector3(e.a[0], y, e.a[1]), Bv = y => new Vector3(e.b[0], y, e.b[1]);
+    if (isWall(level, nc, nr)) {
+      walls++;
+      if (nch === 'D' || nch === 'U') {
+        stairway(B.facade, e, h, Math.min(top, 3.6), nch === 'D', stairBits, scene, M);
+        B.facade.quad(A(Math.min(top, 3.6)), Bv(Math.min(top, 3.6)), Bv(top), A(top), e.nrm, uvs);
+        stairs.push({ c: nc, r: nr, down: nch === 'D', x: (e.a[0] + e.b[0]) / 2, z: (e.a[1] + e.b[1]) / 2, h, nx: e.nrm.x, nz: e.nrm.z });
+        continue;
+      }
+      face.quad(A(h), Bv(h), Bv(top), A(top), e.nrm, uvs);
+      if (nch === 'T' && !torchPlaces.some(t => t.c === nc && t.r === nr && t.nx === e.nrm.x && t.nz === e.nrm.z))
+        torchPlaces.push({ c: nc, r: nr, x: (e.a[0] + e.b[0]) / 2, z: (e.a[1] + e.b[1]) / 2, h, nrm: e.nrm, nx: e.nrm.x, nz: e.nrm.z, inside: !open });
+    } else {
+      // a doorway out to the street: the front above the door, up to the roofline
+      const nTop = ceilAt(level, nc, nr, h);
+      if (nTop > top + 0.01) B.facade.quad(A(top), Bv(top), Bv(nTop), A(nTop), e.nrm.scale(-1), 1 / 6);
+    }
+  }
+  if (!open && walls >= 2 && rand() < 0.3) {
+    const corners = [];
+    if (isWall(level, c, r - 1) && isWall(level, c - 1, r)) corners.push([x0, z0, 0]);
+    if (isWall(level, c, r - 1) && isWall(level, c + 1, r)) corners.push([x1, z0, 1]);
+    if (isWall(level, c, r + 1) && isWall(level, c + 1, r)) corners.push([x1, z1, 2]);
+    if (isWall(level, c, r + 1) && isWall(level, c - 1, r)) corners.push([x0, z1, 3]);
+    if (corners.length) webs.push([...corners[Math.floor(rand() * corners.length)], top]);
+  }
+}
+// wrecked cars and dead trees
+function townProps(scene, level, M, rand) {
+  const out = [], byMat = new Map();
+  const put = (m, mat) => { (byMat.get(mat) || byMat.set(mat, []).get(mat)).push(m); };
+  for (const car of level.cars) {
+    const { x, z } = cellCenter(car.c, car.r), h = edgeHeight(level, car.c, car.r, 'n');
+    const yaw = (car.ns ? 0 : Math.PI / 2) + (rand() - 0.5) * 0.12, paint = M.cars[Math.floor(rand() * M.cars.length)];
+    const rot = (px, pz) => [x + px * Math.cos(yaw) + pz * Math.sin(yaw), z - px * Math.sin(yaw) + pz * Math.cos(yaw)];
+    const box = (w, hh, d, px, py, pz, mat, tilt = 0) => { const m = MeshBuilder.CreateBox('car', { width: w, height: hh, depth: d }, scene); const [wx, wz] = rot(px, pz); m.position.set(wx, h + py, wz); m.rotation.set(tilt, yaw, 0); put(m, mat); return m; };
+    const L = CAR.hz * 2, Wd = CAR.hx * 2;
+    box(Wd, 0.62, L, 0, 0.62, 0, paint);                                      // body
+    box(Wd * 0.94, 0.08, L * 0.98, 0, 0.32, 0, M.tyre);                         // the sills
+    box(Wd * 0.88, 0.5, L * 0.48, 0, 1.17, -0.12, paint);                        // the cabin
+    box(Wd * 0.9, 0.42, L * 0.46, 0, 1.15, -0.12, M.glass);                      // its windows (a little inside the pillars)
+    box(Wd * 0.86, 0.06, L * 0.5, 0, 1.44, -0.12, paint);                        // the roof you can stand on
+    for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+      const t = MeshBuilder.CreateCylinder('tyre', { diameter: 0.62, height: 0.24, tessellation: 12 }, scene);
+      const [wx, wz] = rot(sx * (CAR.hx - 0.1), sz * (CAR.hz - 0.55)); t.position.set(wx, h + 0.31 - (rand() < 0.25 ? 0.12 : 0), wz); t.rotation.set(0, yaw, Math.PI / 2); put(t, M.tyre);
+    }
+  }
+  for (const t of level.trees) {
+    const { x, z } = cellCenter(t.c, t.r), h = edgeHeight(level, t.c, t.r, 'n'), ht = 4 + rand() * 2;
+    const trunk = MeshBuilder.CreateCylinder('trunk', { diameterBottom: TREE_R * 2, diameterTop: 0.12, height: ht, tessellation: 8 }, scene);
+    trunk.position.set(x, h + ht / 2, z); put(trunk, M.bark);
+    // bare branches reaching up and out
+    for (let k = 0; k < 6; k++) {
+      const len = 1.2 + rand() * 1.4, a = rand() * Math.PI * 2, y0 = h + ht * (0.45 + rand() * 0.45), tilt = 0.6 + rand() * 0.5;
+      const b = MeshBuilder.CreateCylinder('branch', { diameterBottom: 0.1, diameterTop: 0.02, height: len, tessellation: 5 }, scene);
+      b.position.set(x + Math.sin(a) * Math.sin(tilt) * len / 2, y0 + Math.cos(tilt) * len / 2, z + Math.cos(a) * Math.sin(tilt) * len / 2);
+      b.rotation.set(tilt, a, 0); put(b, M.bark);
+    }
+  }
+  for (const [mat, list] of byMat) {
+    const m = Mesh.MergeMeshes(list, true, true);
+    m.material = mat; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); out.push(m);
+  }
+  return out;
+}
+// a lamp on a building front (or a bulb on a wall inside): a bracket, a glowing head, a warm light; a few flicker
+function makeLamp(scene, t, M, i) {
+  const root = new TransformNode('lamp' + i, scene);
+  const y = t.h + (t.inside ? 2.5 : 3.6);
+  root.position.set(t.x + t.nrm.x * 0.02, y, t.z + t.nrm.z * 0.02);
+  root.lookAt(new Vector3(root.position.x + t.nrm.x, y, root.position.z + t.nrm.z));
+  const arm = MeshBuilder.CreateBox('lampArm', { width: 0.05, height: 0.05, depth: t.inside ? 0.12 : 0.55 }, scene);
+  arm.parent = root; arm.position.z = t.inside ? 0.06 : 0.27; arm.material = M.iron;
+  const head = MeshBuilder.CreateBox('lampHead', { width: 0.3, height: 0.1, depth: 0.2 }, scene);
+  head.parent = root; head.position.set(0, -0.05, t.inside ? 0.12 : 0.55); head.material = M.lampHead;
+  for (const m of [arm, head]) m.isPickable = false;
+  const pos = Vector3.TransformCoordinates(new Vector3(0, -0.2, t.inside ? 0.3 : 0.6), root.computeWorldMatrix(true));
+  const light = new PointLight('lampLight' + i, pos, scene);
+  light.diffuse = t.inside ? new Color3(0.95, 0.85, 0.65) : new Color3(1, 0.68, 0.36);
+  light.specular = new Color3(0.3, 0.22, 0.12);
+  light.intensity = t.inside ? 1.1 : 1.7; light.range = t.inside ? 8 : 13;
+  const broken = (i * 7919) % 5 === 0;          // one in five flickers like a dying tube
+  return { light, pos, base: light.intensity, seed: i * 17.3, steady: !broken, head };
 }

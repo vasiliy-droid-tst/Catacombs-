@@ -7,9 +7,10 @@ import { rollLoot } from './items.js';
 
 export const THEMES = ['catacomb', 'crypt', 'cavern'];
 export const BOSS_EVERY = 5;                 // a great foe waits at the bottom of every fifth floor
-export const isBossFloor = depth => depth > 1 && depth % BOSS_EVERY === 0;
-export const themeOf = depth => depth === 0 || isBossFloor(depth) ? 'hall' : depth <= 1 ? 'first' : THEMES[(depth - 2) % 3];
-export const FLOOR_NAMES = { first: 'The old catacombs', catacomb: 'Burial tunnels', crypt: 'The crypts', cavern: 'Flooded caverns', hall: 'The Gilded Hall', rush: 'The Proving Ground' };
+// no great foe in the town yet (the Golden Knight belonged to the catacombs); boss rush keeps its arena
+export const isBossFloor = depth => false;
+export const themeOf = depth => depth === 0 ? 'hall' : 'town';
+export const FLOOR_NAMES = { first: 'The old catacombs', catacomb: 'Burial tunnels', crypt: 'The crypts', cavern: 'Flooded caverns', hall: 'The Gilded Hall', rush: 'The Proving Ground', town: 'The ruined town' };
 // monsters that the map characters can't spell (the newer kinds, and armoured versions of the old) are listed apart:
 // spawns: [{ c, r, kind, armored, yaw }]
 const ARMOURABLE = new Set(['skeleton', 'zombie', 'goblin', 'brute', 'archer', 'ghoul']);
@@ -132,7 +133,163 @@ function hallFloor(seed, depth, rush) {
   return { depth, theme: 'hall', name: FLOOR_NAMES[rush ? 'rush' : 'hall'], rows: g.map(r => r.join('')), start, exit: rush ? null : { c: cx, r: cy - 6 }, loot, spawns, boss: !rush, arena: { c: cx, r: cy } };
 }
 
+// ---- the town: every district of the ruined town is carved from a seed, on the same 3 m grid as the catacombs.
+// A lattice of streets (two lanes of road 'r', a pavement 'k' either side) cuts the district into blocks. A block
+// is a building or two (brick outside, plaster rooms inside 'i', doors onto the pavement, lamps on the walls), a
+// dead park (grass 'y', bare trees 'q'), a car park, or a plaza. Wrecked cars ('C' along a north-south road,
+// 'c' along an east-west one) block the streets; you can climb onto them. You come up out of one subway entrance
+// ('U') and leave down another ('D') on the far side of the district.
+const TOWN_P = 11;                  // street spacing: road 2, pavement 1, block 7, pavement 1
+export function townFloor(seed, depth) {
+  const rand = rng((seed * 7919 + depth * 104729 + 31337) >>> 0);
+  const ri = (a, b) => a + Math.floor(rand() * (b - a + 1));
+  const nb = Math.min(3 + Math.floor((depth + 1) / 2), 5);          // blocks across: 3 on the first district, up to 5
+  const W = nb * TOWN_P + 2 + 2, H = W, P = TOWN_P;
+  const g = Array.from({ length: H }, () => new Array(W).fill('#'));
+  // the lattice: roads at 0-1 (mod P) from an offset of 1, pavements beside them
+  const o = 1, m = v => ((v - o) % P + P) % P;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const mx = m(x), my = m(y);
+    if (mx <= 1 || my <= 1) g[y][x] = 'r';
+    else if (mx === 2 || mx === P - 1 || my === 2 || my === P - 1) g[y][x] = 'k';
+  }
+  // the blocks, 7 x 7 inside the pavements
+  const blocks = [];
+  for (let by = 0; by < nb; by++) for (let bx = 0; bx < nb; bx++) blocks.push({ bx, by, x: o + bx * P + 3, y: o + by * P + 3, w: P - 4, h: P - 4 });
+  const corner = ri(0, 3), far = 3 - corner;
+  const cornerBlock = k => blocks.find(b => b.bx === (k & 1 ? nb - 1 : 0) && b.by === (k & 2 ? nb - 1 : 0));
+  const startB = cornerBlock(corner), endB = cornerBlock(far);
+  const rooms = [], doorsIn = [], lampSpots = [];
+  // a subway entrance: a small solid kiosk in a paved plaza, the stairs cut into its south side
+  const plaza = (b, ch) => {
+    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) g[y][x] = 'k';
+    const cx = b.x + 3, cy = b.y + 2;
+    for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) g[y][x] = '#';
+    g[cy + 1][cx] = ch; g[cy - 1][cx - 1] = 'T'; g[cy - 1][cx + 1] = 'T';
+    return { c: cx, r: cy + 1, fc: cx, fr: cy + 2 };
+  };
+  const up = plaza(startB, 'U'), exit = plaza(endB, 'D');
+  const building = (x0, y0, w, h) => {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) g[y][x] = (y === y0 || y === y0 + h - 1 || x === x0 || x === x0 + w - 1) ? '#' : 'i';
+    // split the inside into two rooms when it is long enough, a doorway through the partition
+    const iw = w - 2, ih = h - 2, here = [];
+    if (iw >= ih && iw >= 4) {
+      const sx = x0 + 1 + ri(1, iw - 3); for (let y = y0 + 1; y < y0 + h - 1; y++) g[y][sx] = '#'; g[y0 + 1 + ri(0, ih - 1)][sx] = 'i';
+      here.push({ x: x0 + 1, y: y0 + 1, w: sx - x0 - 1, h: ih }, { x: sx + 1, y: y0 + 1, w: x0 + w - 2 - sx, h: ih });
+    } else if (ih >= 4) {
+      const sy = y0 + 1 + ri(1, ih - 3); for (let x = x0 + 1; x < x0 + w - 1; x++) g[sy][x] = '#'; g[sy][x0 + 1 + ri(0, iw - 1)] = 'i';
+      here.push({ x: x0 + 1, y: y0 + 1, w: iw, h: sy - y0 - 1 }, { x: x0 + 1, y: sy + 1, w: iw, h: y0 + h - 2 - sy });
+    } else here.push({ x: x0 + 1, y: y0 + 1, w: iw, h: ih });
+    rooms.push(...here);
+    // doors: on the walls that face a pavement, one or two, never at a corner
+    const sides = [];
+    for (let x = x0 + 1; x < x0 + w - 1; x++) { if (g[y0 - 1]?.[x] === 'k') sides.push([x, y0, 0, -1]); if (g[y0 + h]?.[x] === 'k') sides.push([x, y0 + h - 1, 0, 1]); }
+    for (let y = y0 + 1; y < y0 + h - 1; y++) { if (g[y][x0 - 1] === 'k') sides.push([x0, y, -1, 0]); if (g[y][x0 + w] === 'k') sides.push([x0 + w - 1, y, 1, 0]); }
+    const nd = sides.length ? ri(1, 2) : 0;
+    for (let k = 0; k < nd; k++) { const [x, y] = sides[ri(0, sides.length - 1)]; g[y][x] = 'i'; doorsIn.push([x, y]); }
+    // a lamp beside the door outside, and the odd light inside
+    for (const [x, y] of sides) if (rand() < 0.06 && g[y][x] === '#') lampSpots.push([x, y]);
+  };
+  for (const b of blocks) {
+    if (b === startB || b === endB) continue;
+    const kind = rand();
+    if (kind < 0.62) {
+      // one building filling the block, or two with an alley between
+      if (rand() < 0.5) building(b.x, b.y, b.w, b.h);
+      else if (rand() < 0.5) { building(b.x, b.y, 3, b.h); building(b.x + 4, b.y, 3, b.h); for (let y = b.y; y < b.y + b.h; y++) g[y][b.x + 3] = 'k'; }   // two narrow shops, an alley between
+      else { building(b.x, b.y, b.w, 3); building(b.x, b.y + 4, b.w, 3); for (let x = b.x; x < b.x + b.w; x++) g[b.y + 3][x] = 'k'; }
+    } else if (kind < 0.8) {
+      // a dead park
+      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) g[y][x] = 'y';
+      for (let k = 0; k < ri(3, 6); k++) { const x = b.x + ri(0, b.w - 1), y = b.y + ri(0, b.h - 1); if ((x + y) % 2) g[y][x] = 'q'; }
+    } else {
+      // a car park: tarmac with rows of wrecks
+      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) g[y][x] = 'r';
+      for (let x = b.x + 1; x < b.x + b.w - 1; x += 2) for (const y of [b.y + 1, b.y + b.h - 2]) if (rand() < 0.6) g[y][x] = 'C';
+    }
+  }
+  // wrecks on the roads, in the lane by the kerb, with clear road either side of them along the street
+  const roadAt = (x, y) => g[y]?.[x] === 'r';
+  for (let k = 0, n = 0; k < 600 && n < 6 + nb * 3; k++) {
+    const x = ri(2, W - 3), y = ri(2, H - 3);
+    if (!roadAt(x, y)) continue;
+    const ns = m(x) <= 1 && m(y) > 1, ew = m(y) <= 1 && m(x) > 1;          // in a north-south or east-west stretch
+    if (!ns && !ew) continue;                                             // never in a crossing
+    if (ns && !(roadAt(x, y - 1) && roadAt(x, y + 1))) continue;
+    if (ew && !(roadAt(x - 1, y) && roadAt(x + 1, y))) continue;
+    g[y][x] = ns ? 'C' : 'c'; n++;
+  }
+  const nearLamp = (x, y, d) => { for (let yy = y - d; yy <= y + d; yy++) for (let xx = x - d; xx <= x + d; xx++) if (g[yy]?.[xx] === 'T') return true; return false; };
+  for (const [x, y] of lampSpots) if (g[y][x] === '#' && !nearLamp(x, y, 3)) g[y][x] = 'T';
+  // street lamps on building fronts, a few cells apart, so the streets have pools of light
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    if (g[y][x] !== '#' || rand() > 0.05 || nearLamp(x, y, 4)) continue;
+    if (N4.some(([dx, dy]) => 'rk'.includes(g[y + dy]?.[x + dx] || '#'))) g[y][x] = 'T';
+  }
+  const start = { c: up.fc, r: up.fr };
+  // everything must be reachable: a door into any building whose rooms the start can't reach
+  const OPENC = '#NTDUOoXCcq~';
+  const reach = () => { const H2 = g.length, W2 = g[0].length, d = g.map(row => row.map(() => Infinity)); const ok = (x, y) => y >= 0 && x >= 0 && y < H2 && x < W2 && !OPENC.includes(g[y][x]); d[start.r][start.c] = 0; const q = [[start.c, start.r]]; for (let i = 0; i < q.length; i++) { const [x, y] = q[i]; for (const [dx, dy] of N4) if (ok(x + dx, y + dy) && d[y + dy][x + dx] === Infinity) { d[y + dy][x + dx] = d[y][x] + 1; q.push([x + dx, y + dy]); } } return d; };
+  let dist = reach();
+  for (let pass = 0; pass < 4; pass++) {
+    let fixed = false;
+    for (const rm of rooms) {
+      if (dist[rm.y][rm.x] < Infinity) continue;
+      // knock a door through any wall of this room that has a reachable cell behind it
+      const opts = [];
+      for (let y = rm.y; y < rm.y + rm.h; y++) for (let x = rm.x; x < rm.x + rm.w; x++) for (const [dx, dy] of N4) {
+        const wx = x + dx, wy = y + dy, bx = x + dx * 2, by = y + dy * 2;
+        if (g[wy]?.[wx] === '#' && dist[by]?.[bx] < Infinity) opts.push([wx, wy]);
+      }
+      if (opts.length) { const [x, y] = opts[ri(0, opts.length - 1)]; g[y][x] = 'i'; fixed = true; }
+    }
+    if (!fixed) break;
+    dist = reach();
+  }
+  // a car can't block the only way past: drop any wreck whose cell is the sole link (cheap check: both sides reach)
+  // the dead: mostly the walking dead, and the odd thing worse; none near where you come up
+  const floorCells = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ('rkyi'.includes(g[y][x]) && dist[y][x] < Infinity) floorCells.push([x, y]);
+  const busy = new Set([`${start.c},${start.r}`, `${exit.fc},${exit.fr}`]);
+  const nMon = Math.round(6 + depth * 3 + floorCells.length / 90);
+  const weights = { zombie: 10, ghoul: 1.2 + depth * 0.2, spider: 0.8 + depth * 0.1, bloater: depth >= 2 ? 1 : 0, brute: depth >= 3 ? 0.4 : 0 };
+  const armourOdds = Math.min(0.4, 0.05 + (depth - 1) * 0.06);
+  const kinds = Object.keys(weights), wsum = kinds.reduce((s, k) => s + weights[k], 0);
+  const pickKind = () => { let u = rand() * wsum; for (const k of kinds) { u -= weights[k]; if (u <= 0) return k; } return 'zombie'; };
+  const spawns = [];
+  for (let k = 0, placed = 0; k < 3000 && placed < nMon; k++) {
+    const [x, y] = floorCells[ri(0, floorCells.length - 1)];
+    if (dist[y][x] < 8 || busy.has(`${x},${y}`)) continue;
+    const kind = pickKind();
+    spawns.push({ c: x, r: y, kind, armored: ARMOURABLE.has(kind) && rand() < armourOdds, yaw: rand() * 6.28 });
+    busy.add(`${x},${y}`); placed++;
+  }
+  // what's left to scavenge: crates in the rooms, bins on the pavements, the dead who tried before you
+  const loot = [];
+  const free = (x, y) => 'rkyi'.includes(g[y][x]) && !busy.has(`${x},${y}`) && !loot.some(l => l.c === x && l.r === y) && dist[y][x] < Infinity;
+  const put = (x, y, kind) => loot.push({ c: x, r: y, dx: (rand() - 0.5) * 1.2, dz: (rand() - 0.5) * 1.2, yaw: rand() * 6.28, kind, items: rollLoot(rand, depth, kind) });
+  for (const rm of rooms) {
+    if (rand() > 0.5) continue;
+    const cs = []; for (let y = rm.y; y < rm.y + rm.h; y++) for (let x = rm.x; x < rm.x + rm.w; x++) if (free(x, y) && !doorsIn.some(([a, b]) => Math.abs(a - x) + Math.abs(b - y) < 2)) cs.push([x, y]);
+    if (cs.length) { const [x, y] = cs[ri(0, cs.length - 1)]; put(x, y, 'chest'); }
+  }
+  const pave = floorCells.filter(([x, y]) => g[y][x] === 'k');
+  for (let k = 0, n = 0; k < 400 && n < Math.round(pave.length / 30); k++) { const [x, y] = pave[ri(0, pave.length - 1)]; if (free(x, y) && dist[y][x] > 3) { put(x, y, 'urn'); n++; } }
+  for (let k = 0, n = 0; k < 400 && n < 2 + (depth > 3 ? 0 : 1); k++) { const [x, y] = floorCells[ri(0, floorCells.length - 1)]; if (free(x, y) && dist[y][x] > 6) { put(x, y, 'remains'); n++; } }
+  // supplies by the subway you came up from, to get going
+  { const cs = []; for (let y = startB.y; y < startB.y + startB.h; y++) for (let x = startB.x; x < startB.x + startB.w; x++) if (free(x, y) && !(x === start.c && y === start.r)) cs.push([x, y]); if (cs.length) { const [x, y] = cs[ri(0, cs.length - 1)]; put(x, y, 'remains'); } }
+  return { depth, theme: 'town', name: districtName(rand, depth), rows: g.map(r => r.join('')), start, exit: { c: exit.c, r: exit.r }, loot, spawns };
+}
+const STREETS = ['Mill', 'Station', 'Harbour', 'Church', 'Market', 'Canal', 'Foundry', 'Elm', 'Bridge', 'Hospital', 'Quarry', 'Garden'];
+const KINDS = ['Street', 'Road', 'Square', 'Lane', 'Row', 'Heights'];
+function districtName(rand, depth) { return `${STREETS[Math.floor(rand() * STREETS.length)]} ${KINDS[Math.floor(rand() * KINDS.length)]}`; }
+
 export function makeFloor(seed, depth) {
+  if (depth === 0) return hallFloor(seed, 0, true);
+  return townFloor(seed, depth);
+}
+// the old catacombs, kept for reference (and the boss hall): the dungeon floors before the town
+export function makeDungeonFloor(seed, depth) {
   if (depth === 0) return hallFloor(seed, 0, true);
   if (depth <= 1) return firstFloor(seed);
   if (isBossFloor(depth)) return hallFloor(seed, depth, false);
