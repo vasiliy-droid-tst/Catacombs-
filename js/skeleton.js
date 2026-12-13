@@ -8,6 +8,7 @@ import { buildBones, buildZombie, buildGoblin } from './models.js';
 import { buildSpider, buildGhoul, buildArcherGear, buildBloater, buildNecro, buildKnight, addArmor } from './bestiary.js';
 import { updateBoss, animateBoss, bossHit, bossDying } from './boss.js';
 import { bake } from './shapes.js';
+import { Ragdoll, samplePoints } from './ragdoll.js';
 
 const SK = { walk: 1.85, turn: 5, wakeDist: 11, windup: 0.62, strike: 0.14, recover: 0.75, stagger: 0.32, radius: 0.33 };
 // per kind: zombies lurch slower, wind up longer and shrug off hits faster
@@ -445,7 +446,7 @@ export function killSkeleton(sk, res, dir, world) {
   if (sk.bow) sk.bow.arrow.setEnabled(false);
   if (sk.kind === 'spider') {
     if (res.cause === 'head' && !N.head.metadata?.loose) world.debris.add(N.head, dir, 2.4);
-    sk.dying = { t: 0, spider: true, lift0: sk.pose.lift + (sk.hop || 0), roll0: sk.pose.roll };
+    sk.dying = { t: 0, spider: true, lift0: sk.pose.lift + (sk.hop || 0), roll0: sk.pose.roll, level: world.level };
     sk.hop = 0; sk.pose.lift = 0;
     return;
   }
@@ -454,7 +455,7 @@ export function killSkeleton(sk, res, dir, world) {
     // their knees go, then they topple (forwards if struck from behind, else backwards) and land in a heap
     if (res.cause === 'head' && !N.head.metadata?.loose && !sk.boss) world.debris.add(N.head, dir, 3.2);
     const fx = Math.sin(sk.yaw), fz = Math.cos(sk.yaw);
-    sk.dying = { t: 0, fwd: sk.boss ? 1 : dir.x * fx + dir.z * fz > 0.05 ? 1 : -1, side: Math.random() < 0.5 ? -1 : 1, slow: sk.boss ? 2.2 : sk.kind === 'brute' || sk.kind === 'bloater' ? 1.35 : 1, y0: sk.yaw };
+    sk.dying = { t: 0, fwd: sk.boss ? 1 : dir.x * fx + dir.z * fz > 0.05 ? 1 : -1, side: Math.random() < 0.5 ? -1 : 1, slow: sk.boss ? 2.2 : sk.kind === 'brute' || sk.kind === 'bloater' ? 1.35 : 1, y0: sk.yaw, level: world.level, dir: { x: dir.x || 0, z: dir.z || 0 } };
     if (sk.boss) bossDying(sk);
     return;
   }
@@ -515,6 +516,7 @@ export function flinch(sk, zone, dir) {
 const ease = t => t * t * (3 - 2 * t);
 function dieTick(sk, dt) {
   const D = sk.dying, N = sk.nodes;
+  if (D.rag) { D.rag.step(dt); return; }
   if (D.done) return;
   D.t += dt;
   if (D.spider) {
@@ -570,7 +572,58 @@ function dieTick(sk, dt) {
     }
   }
   if (N.jaw) N.jaw.rotation.x = 0.4;
+  // the death animation hands over to the ragdoll once the knees have gone and the body starts to tip,
+  // keeping the speed it had (the last frame's points) plus a shove the way it falls and from the killing blow
+  if (D.level && t >= RAG_AT - 0.06) {
+    const pts = samplePoints(sk);
+    if (t >= RAG_AT && D.last) {
+      const L = D.level, fx = Math.sin(D.y0) * f, fz = Math.cos(D.y0) * f, kb = sk.boss ? 0.3 : 1;
+      D.rag = new Ragdoll(sk, L, (x, z) => heightAt(L, x, z), (x, z) => { const { c, r } = cellOf(x, z); return isWall(L, c, r); }, D.last,
+        [fx * 1.3 + D.dir.x * 1.6 * kb, 0.2, fz * 1.3 + D.dir.z * 1.6 * kb]);
+      D.rag.step(dt);
+      return;
+    }
+    D.last = pts;
+  }
   if (t > 1.3) D.done = true;
+}
+const RAG_AT = 0.5;
+
+// ------------------------------------------------------------------ kicking the fallen
+// feet: [{ x, z, h, vx, vz }] for everyone walking about. Ragdolls are kicked; a dead spider (curled on its back) slides
+// and spins; heaped bones scatter. Returns how many bodies were hit, and how hard (for a sound).
+export function kickCorpses(skeletons, feet, dt, debris) {
+  let hard = 0, at = null;
+  for (const sk of skeletons) {
+    if (!sk.body.dead || !sk.dying) continue;
+    const D = sk.dying;
+    if (D.rag) {
+      for (const f of feet) {
+        if (Math.abs(f.x - sk.x) > 2.5 || Math.abs(f.z - sk.z) > 2.5) continue;
+        const k = D.rag.kick(f.x, f.z, f.h, f.vx, f.vz);
+        if (k && (sk.kickT ?? -9) < performance.now() - 350) { sk.kickT = performance.now(); if (k > hard) { hard = k; at = { x: sk.x, z: sk.z }; } }
+      }
+    } else if (D.spider && D.level) {
+      for (const f of feet) {
+        const sp = Math.hypot(f.vx, f.vz), dx = sk.root.position.x - f.x, dz = sk.root.position.z - f.z;
+        if (sp < 0.6 || Math.hypot(dx, dz) > 0.55 * sk.root.scaling.y + 0.3 || dx * f.vx + dz * f.vz < 0) continue;
+        const k = Math.min(4, sp * 1.3 + 0.8);
+        D.slide = { vx: f.vx / sp * k, vz: f.vz / sp * k, w: (Math.random() - 0.5) * 9 };
+        if ((sk.kickT ?? -9) < performance.now() - 350) { sk.kickT = performance.now(); if (k > hard) { hard = k; at = { x: sk.x, z: sk.z }; } }
+      }
+      const S = D.slide;
+      if (S) {
+        const pos = sk.root.position, nx = pos.x + S.vx * dt, nz = pos.z + S.vz * dt, { c, r } = cellOf(nx, nz);
+        if (isWall(D.level, c, r)) { S.vx *= -0.4; S.vz *= -0.4; }
+        else { pos.x = nx; pos.z = nz; sk.x = nx; sk.z = nz; pos.y = heightAt(D.level, nx, nz); }
+        sk.root.rotation.y += S.w * dt;
+        const fr = Math.max(0, 1 - dt * 3.2); S.vx *= fr; S.vz *= fr; S.w *= fr;
+        if (Math.hypot(S.vx, S.vz) < 0.05) D.slide = null;
+      }
+    }
+  }
+  if (debris) for (const f of feet) { const k = debris.kick(f.x, f.z, f.h, f.vx, f.vz); if (k > hard) { hard = k; at = { x: f.x, z: f.z }; } }
+  return hard ? { hard, at } : null;
 }
 
 // how to bend hip and knee so a foot rises by s (thigh a, shin b, knee bend k); all in the body's own units
@@ -805,6 +858,20 @@ export class Debris {
     });
     if (this.items.length > 220) { const old = this.items.shift(); old.node.dispose(); }
     return scene;
+  }
+  // a foot kicking through the bones on the floor
+  kick(x, z, h, vx, vz) {
+    const sp = Math.hypot(vx, vz); if (sp < 0.6) return 0;
+    let hit = 0;
+    for (const it of this.items) {
+      const p = it.node.position, dx = p.x - x, dz = p.z - z;
+      if (Math.abs(dx) > 0.6 || Math.abs(dz) > 0.6 || Math.hypot(dx, dz) > 0.5 || p.y > h + 0.5 || dx * vx + dz * vz < 0) continue;
+      const k = Math.min(4.5, sp * 1.3 + 0.8);
+      it.v = new Vector3(vx / sp * k + (Math.random() - 0.5), 0.8 + Math.random() * 1.4, vz / sp * k + (Math.random() - 0.5));
+      it.w = new Vector3((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 12);
+      it.rest = false; it.bounces = 0; hit = Math.max(hit, k * 0.5);
+    }
+    return hit;
   }
   update(dt) {
     for (const it of this.items) {

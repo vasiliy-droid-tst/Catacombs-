@@ -120,7 +120,7 @@ export class Blood {
     w.scaling.set(1, 1.6, 0.45);
   }
   // a pool spreading under a corpse
-  pool(x, z, size, kind = 'blood', delay = 0.6) {
+  pool(x, z, size, kind = 'blood', delay = 0.6, follow = null) {
     const lv = this.level();
     if (!lv || waterDepth(lv, x, z) > 0.02) return;
     const K = this.kinds[kind] || this.kinds.blood;
@@ -132,7 +132,7 @@ export class Blood {
     d.rotation.x = Math.PI / 2; d.rotation.y = Math.random() * 6.3;
     d.position.set(x, heightAt(lv, x, z) + 0.02 + this.pools.length * 0.0004, z);
     d.material = K.poolMat; d.isPickable = false; d.scaling.setAll(0.001);
-    this.pools.push({ mesh: d, t: -delay, size });
+    this.pools.push({ mesh: d, t: -delay, size, follow });
     if (this.pools.length > POOLS) this.pools.shift().mesh.dispose();
   }
   update(dt) {
@@ -140,6 +140,9 @@ export class Blood {
     for (const P of this.pools) {
       if (P.t > 7) continue;
       P.t += dt;
+      // under a body still falling (a ragdoll), the pool moves with it until it comes to rest
+      const F = P.follow;
+      if (F && P.t < 2.5 && !F.dying?.rag?.asleep) { const lv = this.level(); P.mesh.position.x = F.x; P.mesh.position.z = F.z; if (lv) P.mesh.position.y = heightAt(lv, F.x, F.z) + 0.02 + 0.0004 * this.pools.indexOf(P); }
       const k = Math.max(0, Math.min(1, P.t / 7));
       P.mesh.scaling.setAll(Math.max(0.001, P.size * (1 - (1 - k) ** 3)));
     }

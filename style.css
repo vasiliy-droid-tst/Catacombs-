@@ -227,6 +227,9 @@ body.exped #hp .bar.ex { display: block; }
 .bagCols { display: flex; gap: 18px; align-items: flex-start; }
 .bagCols section { flex: 1; min-width: 0; }
 .bagCols h3 { margin: 0 0 4px; font-family: var(--display); font-weight: normal; }
+#bagFrom h3 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#takeAll { font-size: 13px; padding: 3px 10px; }
+#takeAll:disabled { opacity: 0.35; cursor: default; }
 #bagWeight { font-size: 14px; color: var(--bone-dim); }
 #bagWeight.heavy { color: #ff8a5a; }
 #bagGold { color: #f3c95c; margin: 6px 0; }

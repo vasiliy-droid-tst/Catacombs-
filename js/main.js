@@ -11,7 +11,7 @@ import { buildLevel, makeFlame, setFlameQuality, forgetFlames } from './level.js
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
 import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, WEAPON_ITEM, loadSpeed, rollLoot, weightOf, valueOf } from './items.js';
 import { buildContainer } from './loot.js';
-import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch, BONES, BLEEDS, breakPlate } from './skeleton.js';
+import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch, BONES, BLEEDS, breakPlate, kickCorpses } from './skeleton.js';
 import { bossParried, BOSS } from './boss.js';
 import { Blood } from './blood.js';
 import { ZONES } from './zones.js';
@@ -896,6 +896,26 @@ function lootDrop(x, z, h, items, kind = 'pack') {
   if (net) net.send({ t: 'pile', e: lootWire().find(e => e[0] === l.id) });
   return l;
 }
+// ------------------------------------------------------------------ kicking the fallen
+// everyone's feet: you, your partners and the bots (their speed from how far they moved since the last frame)
+function kickTick(dt) {
+  if (!dt) return;
+  const feet = [];
+  for (const p of allPlayers()) {
+    let vx, vz;
+    if (p === player) { vx = player.vx; vz = player.vz; }
+    else {
+      const k = Math.min(1, dt * 10);
+      p.kvx = (p.kvx || 0) + (((p.x - (p.kx ?? p.x)) / dt) - (p.kvx || 0)) * k;
+      p.kvz = (p.kvz || 0) + (((p.z - (p.kz ?? p.z)) / dt) - (p.kvz || 0)) * k;
+      p.kx = p.x; p.kz = p.z; vx = p.kvx; vz = p.kvz;
+    }
+    if (!p.dead) feet.push({ x: p.x, z: p.z, h: p.h, vx, vz });
+  }
+  const hit = kickCorpses(skeletons, feet, dt, debris);
+  if (hit) sound.thud(hit.at);
+}
+
 // ------------------------------------------------------------------ the dead that join later
 // (raised by a necromancer, or the next foe of the boss rush). The host makes them and tells everyone; ids keep
 // counting up so every screen agrees.
@@ -1164,12 +1184,18 @@ function openBag(from = null) {
   }
   setState('bag');
   document.exitPointerLock?.();
+  document.querySelector('.bagPanel').style.minHeight = '';
   drawBag();
 }
 function closeBag() { if (state !== 'bag') return; bagFrom = null; resume(); }
 const nearPartner = () => [...remotes.values()].filter(r => !r.bot && !r.dead && Math.hypot(r.x - player.x, r.z - player.z) < 3)
   .sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z))[0];
 const kg = w => (Math.round(w * 10) / 10).toFixed(1);
+let bagTakeT = 0;
+function holdBagSize() {
+  const pn = document.querySelector('.bagPanel');
+  pn.style.minHeight = Math.max(pn.offsetHeight, parseFloat(pn.style.minHeight) || 0) + 'px';
+}
 function drawBag() {
   if (!player) return;
   const pk = player.pack, w = pk.weight();
@@ -1179,7 +1205,7 @@ function drawBag() {
     $('bagFromName').textContent = { chest: 'Chest', urn: 'Urn', remains: 'Remains of an adventurer', pack: 'Pack on the floor' }[bagFrom.kind];
     $('fromList').innerHTML = bagFrom.items.length ? bagFrom.items.map(([id, n]) => row(id, n,
       `<button data-take="${id}" data-n="${n}">Take</button>${n > 1 ? `<button data-take="${id}" data-n="1">1</button>` : ''}`)).join('') : '<li class="none">Empty</li>';
-    $('takeAll').hidden = !bagFrom.items.length;
+    $('takeAll').disabled = !bagFrom.items.length;
   }
   const pal = nearPartner();
   $('packList').innerHTML = pk.list().map(([id, n]) => {
@@ -1192,9 +1218,11 @@ function drawBag() {
   $('bagWeight').classList.toggle('heavy', w > PACK.cap);
   $('bagGold').textContent = `Treasure: ${pk.value()} gold`;
   $('bagNote').textContent = (w > PACK.cap ? `Heavy: you walk slower. You cannot carry more than ${PACK.max} kg. ` : '') + (pal ? `Give hands things to ${pal.name}.` : '');
+  holdBagSize();
 }
 function takeItem(id, n) {
   const l = bagFrom; if (!l) return;
+  bagTakeT = performance.now();
   const k = Math.min(n, player.pack.room(id));
   if (k <= 0) { $('bagNote').textContent = `Too heavy: you can carry at most ${PACK.max} kg. Drop something first.`; return; }
   if (isGuest()) { net.send({ t: 'take', id: l.id, item: id, n: k }); return; }
@@ -1218,6 +1246,12 @@ function giveItem(id, n) {
   logLine(`You give ${pal.name} ${k} ${ITEMS[id].name.toLowerCase()}`);
   updateHUD(); drawBag();
 }
+function takeAll() {
+  if (!bagFrom) return;
+  // the supplies first, then the treasure worth most for its weight
+  const order = [...bagFrom.items].sort(([a], [b2]) => (ITEMS[a].kind === 'treasure') - (ITEMS[b2].kind === 'treasure') || (ITEMS[b2].value || 0) / ITEMS[b2].w - (ITEMS[a].value || 0) / ITEMS[a].w);
+  for (const [id, k] of order) takeItem(id, k);
+}
 $('bag').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const n = +b.dataset.n || 1;
@@ -1225,11 +1259,7 @@ $('bag').addEventListener('click', e => {
   else if (b.dataset.use) useItem(b.dataset.use);
   else if (b.dataset.drop) dropItem(b.dataset.drop, n);
   else if (b.dataset.give) giveItem(b.dataset.give, n);
-  else if (b.id === 'takeAll' && bagFrom) {
-    // the supplies first, then the treasure worth most for its weight
-    const order = [...bagFrom.items].sort(([a], [b2]) => (ITEMS[a].kind === 'treasure') - (ITEMS[b2].kind === 'treasure') || (ITEMS[b2].value || 0) / ITEMS[b2].w - (ITEMS[a].value || 0) / ITEMS[a].w);
-    for (const [id, k] of order) takeItem(id, k);
-  } else if (b.id === 'bagClose') closeBag();
+  else if (b.id === 'takeAll' && bagFrom) takeAll(); else if (b.id === 'bagClose' && performance.now() - bagTakeT > 450) closeBag();     // (not a double-click on Take)
 });
 
 // ---- the camp at the cave mouth: pack for the descent
@@ -1625,7 +1655,7 @@ function showImpact(by, sk, res, dir, pt, w, opts = {}) {
       // the pool spreads where the body comes to rest: a little way along the fall
       const sc = sk.root.scaling.y, f = sk.dying?.fwd ?? 1, fx = Math.sin(sk.yaw) * f, fz = Math.cos(sk.yaw) * f;
       const fall = sk.kind === 'spider' ? 0 : 0.75 * sc;
-      blood.pool(sk.x + fx * fall, sk.z + fz * fall, (sk.kind === 'spider' ? 0.7 : 1.1) * sc, BLEEDS[sk.kind], sk.kind === 'spider' ? 0.3 : 0.9);
+      blood.pool(sk.x + fx * fall, sk.z + fz * fall, (sk.kind === 'spider' ? 0.7 : 1.1) * sc, BLEEDS[sk.kind], sk.kind === 'spider' ? 0.3 : 0.9, sk.kind === 'spider' ? null : sk);
     } else sound.clatter(pt);
     if (sk.boss) bossDown(sk);
   }
@@ -2081,7 +2111,8 @@ input.onKey = code => {
     else if (code === 'KeyI') openBag();
     else if (code === 'KeyG') eat();
     else if (code === 'KeyX') bandage();
-  } else if (state === 'bag' && (code === 'KeyI' || code === 'Escape' || code === 'KeyF')) closeBag();
+  } else if (state === 'bag' && code === 'KeyR' && bagFrom) takeAll();
+  else if (state === 'bag' && (code === 'KeyI' || code === 'Escape' || code === 'KeyF')) closeBag();
 };
 const cycleWeapon = step => {
   for (let k = 1; k < WEAPONS.length; k++) { const w = WEAPONS[(WEAPONS.indexOf(player.weapon) + step * k + WEAPONS.length * 3) % WEAPONS.length]; if (hasWeapon(w)) { setWeapon(w); return; } }
@@ -2256,6 +2287,7 @@ function tick(dt) {
     else updateSkeleton(sk, dt, w);
     if (Math.floor(sk.phase / Math.PI) !== before && !sk.body.dead) { if (sk.kind === 'brute') sound.stomp(sk); else sound.shuffle(sk); }
   }
+  kickTick(dt);
   perf.lap('monsters');
   supplyTick(dt, !!cmd.sprint && Math.hypot(player.vx, player.vz) > P.walk + 0.3);
   shotsTick(dt); ringsTick(dt);

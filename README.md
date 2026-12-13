@@ -35,9 +35,12 @@ revived closes the wounds in proportion.
 | Size and speed | man-sized, quick | man-sized, slow | small, very quick | huge, slow |
 | Head | one bolt or one sword blow | survives a bolt; one sword blow | anything kills it | two sword blows (or a bolt and a blow) |
 
-Zombies groan when they wake, growl before they grab, and topple over in one piece: they buckle at the knees,
-then fall forward or back depending on where the killing blow came from.
-Skeletons sag, then come apart into a heap of bones. Every hit makes the dead flinch where it landed:
+Zombies groan when they wake, growl before they grab, and go down in one piece: their knees buckle, they start to
+tip (forward or back, depending on where the killing blow came from), and then they go limp as **ragdolls**, falling
+loosely the rest of the way, arms and legs flopping where they land. Every body that isn't bone does the same.
+Walk into a body and you **kick it** out of your way: it slides and tumbles the way you were going, harder the faster you
+walk (big ones, like brutes, bloaters and the Golden Knight, barely budge). Dead spiders slide and spin.
+Skeletons sag, then come apart into a heap of bones, and the bones scatter when you walk through them. Every hit makes the dead flinch where it landed:
 a head snaps back, a torso twists, a struck leg buckles. The flesh ones breathe while they stand,
 and all of them keep their feet on stairs and ramps.
 Goblins cackle, dart in and stab with daggers; they wake from further away.
@@ -159,7 +162,7 @@ nobody goes down alone: everyone still standing must be within 7 m of the stairs
 
 **Treasure and supplies.** Chests, urns and the remains of earlier adventurers hold coins, gems, rings, goblets,
 crowns, idols, and supplies: food, bolts, shells, torches, bandages. The dead drop things too. Walk up and press F to
-open one; the bag screen shows its contents next to your pack. **Take** moves an item into your pack, or **Take all** takes everything that fits (supplies
+open one; the bag screen shows its contents next to your pack. **Take** moves an item into your pack, or **Take all** (or R) takes everything that fits (supplies
 first, then the treasure worth most per kilo). Treasure is heavy: a crown is 1.4 kg and an idol 3 kg, so choose. Bolts
 that miss stick in the walls; walk up to one and press F to pull it out (about two in three survive).
 
@@ -424,6 +427,7 @@ js/perf.js       the performance overlay (F3)
 js/bestiary.js   models for the spider, ghoul, archer, bloater, necromancer, armour and the Golden Knight
 js/boss.js       the great foes' fighting: the Golden Knight's attacks, poise, guard break and second phase
 js/blood.js      sprays, splats, wounds and pools
+js/ragdoll.js    ragdolls for the fallen (points and sticks), and kicking them
 js/level.js      builds walls, niches, ribs, water, cliffs, decor and torches from the grid
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
 js/textures.js   procedural stone, rock, ripple, bone, flame, cobweb, wood, leather, metal and cloth textures
