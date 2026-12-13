@@ -141,6 +141,9 @@
       <select id="botSkill" aria-label="How well the bots play"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
       <button id="aiBtn" class="look">AI brain…</button>
     </div>
+    <label class="row" id="ffRow" title="In co-op: can shots and sword blows hurt your own side?">Friendly fire
+      <select id="ffSel"><option value="bots">Bots (they hit you, you hit them)</option><option value="all">Everyone</option><option value="off">Off</option></select>
+    </label>
     <div id="aiBox" hidden>
       <p class="aiHelp">Bots can take their orders from an AI model running on <b>this computer</b> (the host's), and talk in chat.
         Install <b>Ollama</b> from ollama.com, get a model (in a terminal: <code>ollama pull llama3.2</code>), then let this page use it:

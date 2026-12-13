@@ -254,6 +254,12 @@ Computer-played adventurers who fight beside you, or against you in a deathmatch
 **Normal** or **Hard** (quick, accurate, aims for heads, blocks most blows). They join a solo game (then **Game** chooses
 co-op or a deathmatch against them) or a hosted one (guests see them like any other partner).
 
+**Friendly fire** (start screen, chosen by the host) decides whether your own side can be hurt in co-op:
+**Bots** (the default: a bot's bolt or sword hurts you if you step into it, and yours hurt them), **Everyone**
+(players can hurt each other too) or **Off**. A friendly hit does 60% of its damage, never counts as a kill, and
+someone knocked down by it is revived as usual. Bots try not to shoot through you, but not always, so don't stand
+between a bot and what it is fighting.
+
 Bots carry the crossbow and the sword and shield: they shoot from a distance, back away when the dead get close, switch
 to the sword up close, raise the shield when something winds up a blow at them, and revive downed partners. They follow
 the nearest person unless told otherwise. Orders go in the chat, to everyone ("bots …", "everyone …") or to one by name:

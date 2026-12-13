@@ -737,6 +737,17 @@ let dm = null;
 let rushMode = false;      // the boss rush: the great foes one after another in the Proving Ground
 const modeName = () => dm ? dm.rule : rushMode ? 'rush' : 'coop';
 let rush = null;           // its rounds: { round, wait, cleared }
+// friendly fire in co-op (the host's choice): 'bots' (bots' shots and blows hurt players and players' hurt bots),
+// 'all' (anyone hurts anyone on their side), 'off'. A friendly blow does part of its damage and counts no kill.
+let ffMode = ['bots', 'all', 'off'].includes(localStorage.getItem('cata.ff')) ? localStorage.getItem('cata.ff') : 'bots';
+const FF = { k: 0.6 };
+const isBotId = id => !!(id === myId ? null : remotes.get(id))?.isBot;
+function canHurt(by, pid) {
+  if (by === pid) return false;
+  if (dm) return true;
+  if (ffMode === 'off') return false;
+  return ffMode === 'all' || isBotId(by) || isBotId(pid);
+}
 let reveal = true;      // others shown on the map and named through walls (the host's choice, per game)
 // co-op: net is null when playing alone. The host simulates; guests follow the host's snapshots.
 let net = null, myId = 0;
@@ -1187,7 +1198,11 @@ function openBag(from = null) {
   document.querySelector('.bagPanel').style.minHeight = '';
   drawBag();
 }
-function closeBag() { if (state !== 'bag') return; bagFrom = null; resume(); }
+function closeBag() {
+  if (state !== 'bag') return;
+  bagFrom = null; resume();
+  if (!TOUCH) setTimeout(() => { if (state === 'playing' && !input.locked) needClick = true; }, 400);
+}
 const nearPartner = () => [...remotes.values()].filter(r => !r.bot && !r.dead && Math.hypot(r.x - player.x, r.z - player.z) < 3)
   .sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z))[0];
 const kg = w => (Math.round(w * 10) / 10).toFixed(1);
@@ -2033,7 +2048,8 @@ function begin() {
   canvas.focus();
 }
 function pause() { if (state === 'playing') setState('paused'); }
-function resume() { if (!TOUCH) { input.lock(); pcFullscreen(); } setState('playing'); }
+let resumedAt = -1e9, needClick = false;
+function resume() { resumedAt = performance.now(); if (!TOUCH) { input.lock(); pcFullscreen(); } setState('playing'); }
 // on PC, play fullscreen with the keyboard locked (Chrome, Edge): then Ctrl+W, the crouch key plus forward,
 // reaches the game instead of closing the tab. Other browsers ask before leaving instead (see beforeunload).
 let pcFull = localStorage.getItem('cata.pcFull') !== '0';
@@ -2089,7 +2105,14 @@ function summary() {
   return dmSummary() + ex + `Time ${m}:${s}<br>Laid to rest ${ex ? stats.kills : stats.kills + ' of ' + skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
 }
 
-input.onLockChange = locked => { if (!locked && state === 'playing' && !TOUCH) pause(); };
+// losing the mouse pauses, except just after coming back from the bag (or a menu): the browser can refuse or drop
+// the capture while it switches (fullscreen, Esc), and that isn't you wanting a break. Then a click picks it up again.
+input.onLockChange = locked => {
+  if (locked) { needClick = false; return; }
+  if (state !== 'playing' || TOUCH) return;
+  if (performance.now() - resumedAt < 2000) { needClick = true; return; }
+  pause();
+};
 input.onKey = code => {
   if (code === 'F3') { perf.toggle(); $('perfBox').checked = perf.on; }
   if (code === 'KeyH') { showZones = !showZones; showHitboxes(skeletons, showZones); $('zonesBox').checked = showZones; }
@@ -2153,7 +2176,7 @@ function startRound() {
   setMode(party() ? $('modeSel').value : rushWanted ? 'rush' : 'coop');
   reveal = !party() || $('revealBox').checked;
   newGame();
-  if (net) net.send({ t: 'start', mode: modeName(), reveal, seed: run.seed });
+  if (net) net.send({ t: 'start', mode: modeName(), reveal, seed: run.seed, ff: ffMode });
   enterGame();
 }
 $('tPause').onclick = () => pause();
@@ -2413,7 +2436,7 @@ function render(dt, cmd) {
   partnerLights(dt);
   for (const rp of remotes.values()) if (rp.avatar) {
     rp.avatar.root.scaling.setAll(BODY);
-    rp.avatar.setHittable(!!dm && !rp.dead);
+    rp.avatar.setHittable(canHurt(myId, rp.id) && !rp.dead);
     rp.avatar.update(rp, dt, time);
     // name tag above their head
     const pos = Vector3.Project(new Vector3(rp.avatar.cur.x, rp.avatar.cur.h + 2.0, rp.avatar.cur.z), Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
@@ -2464,7 +2487,8 @@ function render(dt, cmd) {
   else if (rl) $('reload').firstElementChild.style.width = Math.max(0, 1 - player.reload / rl) * 100 + '%';
   if (popupT > 0 && (popupT -= dt) <= 0) $('popup').classList.remove('on');
   { // what F (USE) would do here
-    const t = state === 'playing' ? promptFor(inReach()) : '';
+    if (needClick && (input.locked || state !== 'playing')) needClick = false;
+    const t = state !== 'playing' ? '' : needClick ? 'Click to look around' : promptFor(inReach());
     if (t !== lastPrompt) { lastPrompt = t; $('prompt').textContent = t; $('prompt').hidden = !t; }
   }
   if (hitT > 0 && (hitT -= dt) <= 0) $('hitmark').classList.remove('on');
@@ -2594,14 +2618,14 @@ function drawScore() {
 }
 // you hit a partner: show it at once, then let the host decide
 function pvpHit(pid, w, list, dir, pt) {
-  if (!dm || !list.length) return;
+  if (!canHurt(myId, pid) || !list.length) return;
   blood.spray(pt, dir, "blood", 14); sound.fleshHit(pt, list.some(([z]) => z === 'head'));
   if (isHost()) authPvp(myId, pid, w, list, dir);
   else net.send({ t: 'phit', pid, w, list, dir: [dir.x, dir.y, dir.z] });
 }
 // host: the damage (zones as for the undead), the shield, a kill
 function authPvp(by, pid, w, list, dir) {
-  if (!dm || stats.over || by === pid) return;
+  if (!canHurt(by, pid) || stats.over || state === 'menu') return;
   const p = pid === myId ? player : remotes.get(pid), att = by === myId ? player : remotes.get(by);
   if (!p || p.dead || !att) return;
   const cap = { bow: BOLT.dmg, sword: SWORD.dmg, stab: STAB.dmg, gun: GUN.dmg }[w] ?? BOLT.dmg;
@@ -2615,18 +2639,18 @@ function authPvp(by, pid, w, list, dir) {
   }
   const blk = shieldBlocks(p, att);
   if (blk) dmg = blk.perfect ? 0 : dmg * SHIELD.chip;
+  if (!dm) dmg *= FF.k;              // friendly fire: a glancing share of it
   dmg = Math.round(dmg);
   p.hp -= dmg;
   const down = p.hp <= 0;
-  if (down) { p.hp = 0; p.dead = true; p.revive = 0; score(by).k++; }
-  const e = { k: 'phurt', id: pid, by, w, zone, dmg, down, blk: blk ? (blk.perfect ? 2 : 1) : 0, score: down ? scoreList() : undefined };
+  if (down) { p.hp = 0; p.dead = true; p.revive = 0; if (dm) score(by).k++; }
+  const e = { k: 'phurt', id: pid, by, w, zone, dmg, down, blk: blk ? (blk.perfect ? 2 : 1) : 0, score: down && dm ? scoreList() : undefined, ff: dm ? 0 : 1 };
   if (net) net.send({ t: 'ev', list: [e] });
   onPvp(e);
   checkOutcome();
 }
 // everyone: what a partner's blow did
 function onPvp(e) {
-  if (!dm) return;
   if (e.score) setScore(e.score);
   const victim = e.id === myId, mine = e.by === myId;
   if (victim) {
@@ -2634,16 +2658,18 @@ function onPvp(e) {
     if (e.down) player.killedBy = nameOf(e.by);
     if (e.blk) { woundAt('armL', e.dmg); blockedMe(e.blk === 2, e.dmg); }
     else { woundAt(e.zone, e.dmg); hurtMe(null, e.down); }
+    if (e.ff && !e.blk) { $('popup').innerHTML = `<span class="crit">${escapeHtml(nameOf(e.by))} hit you! −${e.dmg}</span>`; $('popup').classList.add('on'); popupT = 0.6; }
   } else if (e.blk) sound.block(e.blk === 2);
   if (mine && !victim) {
     stats.hits++;
     const what = e.blk === 2 ? 'perfect block' : e.blk ? `blocked −${e.dmg}` : `${ZONES[e.zone]?.label || ''} −${e.dmg}`;
-    $('popup').innerHTML = `<span class="${e.down ? 'kill' : e.zone === 'head' ? 'crit' : ''}">${escapeHtml(nameOf(e.id))} · ${what}${e.down ? ' · killed' : ''}</span>`;
+    $('popup').innerHTML = `<span class="${e.down ? 'kill' : e.zone === 'head' ? 'crit' : ''}">${e.ff ? 'Friendly fire! ' : ''}${escapeHtml(nameOf(e.id))} · ${what}${e.down ? (e.ff ? ' · down' : ' · killed') : ''}</span>`;
     $('popup').classList.add('on'); popupT = 0.05;
     const hm = $('hitmark'); hm.classList.add('on'); hm.classList.toggle('kill', e.down); hitT = 0.08;
   }
-  if (e.down) logLine(`${nameOf(e.by)} killed ${nameOf(e.id)}`, true);
-  drawScore();
+  if (e.down) logLine(e.ff ? `${nameOf(e.by)} knocked down ${nameOf(e.id)} — friendly fire!` : `${nameOf(e.by)} killed ${nameOf(e.id)}`, true);
+  else if (e.ff && !e.blk && !victim && !mine) logLine(`${nameOf(e.by)} hit ${nameOf(e.id)} — careful!`, true);
+  if (dm) drawScore();
 }
 // everyone: someone is back in the fight somewhere else
 function onRespawn(e) {
@@ -2755,6 +2781,8 @@ function updateModeRow() { $('modeRow').hidden = $('revealRow').hidden = isGuest
 $('botLess').onclick = $('pBotLess').onclick = () => setBotWant(botWant - 1);
 $('botMore').onclick = $('pBotMore').onclick = () => setBotWant(botWant + 1);
 $('botSkill').value = botSkill;
+$('ffSel').value = ffMode;
+$('ffSel').onchange = e => { ffMode = e.target.value; localStorage.setItem('cata.ff', ffMode); };
 $('botSkill').onchange = e => { botSkill = e.target.value; localStorage.setItem('cata.botSkill', botSkill); for (const b of bots()) b.bot.skill = botSkill; };
 
 // what the bots do with their hands (bots.js decides when)
@@ -2783,16 +2811,22 @@ function bodyHit(o, d, p, maxD) {
 function pvpFrom(by, pid, w, list, dir, pt) { blood.spray(pt, dir, "blood", 14); sound.fleshHit(pt, list.some(([z]) => z === 'head')); authPvp(by, pid, w, list, dir); }
 function botShoot(b, d) {
   const dir = new Vector3(d.x, d.y, d.z).normalize(), origin = botEye(b);
+  const pick = scene.pickWithRay(new Ray(origin, dir, BOLT.range), m => notMine(b)(m) && m.metadata.pick !== 'player');
+  const far = pick?.hit ? pick.distance : BOLT.range;
+  let body = null;
+  for (const p of allPlayers()) {
+    if (p === b || p.dead || !canHurt(b.id, p.id)) continue;
+    const h = bodyHit(origin, dir, p, far);
+    if (h) { const t = Math.hypot(h.pt.x - origin.x, h.pt.z - origin.z); if (!body || t < body.t) body = { ...h, p, t }; }
+  }
+  if (body && !dm && Math.random() < 0.85) return;          // a friend in the line of fire: hold it (mostly)
   b.firedT = time;
   sound.twang({ x: b.x, z: b.z });
   wakeNear(b.x, b.z);
   if (net) net.send({ t: 'fire', id: b.id, x: b.x, z: b.z });
-  const pick = scene.pickWithRay(new Ray(origin, dir, BOLT.range), notMine(b));
-  const me = dm && !player.dead ? bodyHit(origin, dir, player, pick?.hit ? pick.distance : BOLT.range) : null;
-  if (me) { pvpFrom(b.id, myId, 'bow', [[me.zone, BOLT.dmg]], dir, me.pt); return; }
+  if (body) { pvpFrom(b.id, body.p.id ?? myId, 'bow', [[body.zone, BOLT.dmg]], dir, body.pt); return; }
   if (!pick?.hit) return;
   const pt = pick.pickedPoint, md = pick.pickedMesh.metadata;
-  if (md.pick === 'player') { if (dm) pvpFrom(b.id, md.pid, 'bow', [[md.zone, BOLT.dmg]], dir, pt); return; }
   if (md.pick === 'zone') { authHit(b.id, md.sk, md.zone, dir, pt, BOLT.dmg); return; }
   stickBolt(pt, dir, true);
   if (net) net.send({ t: 'bolt', p: [pt.x, pt.y, pt.z], d: [dir.x, dir.y, dir.z] });
@@ -2808,13 +2842,20 @@ function botBlow(b) {
   const origin = new Vector3(b.x, b.h + 1.3, b.z), cy = Math.cos(b.yaw), sy = Math.sin(b.yaw);
   const look = (x, y, z) => new Vector3(x * cy + z * sy, y, z * cy - x * sy).normalize();
   const fwd = look(0, -Math.sin(b.pitch || 0), 1);
-  if (dm && !player.dead) {
-    const d = Math.hypot(player.x - b.x, player.z - b.z);
-    let a = Math.atan2(player.x - b.x, player.z - b.z) - b.yaw; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2;
-    if (d < SW.reach + 0.2 && Math.abs(a) < (stab ? 0.3 : 0.6) && Math.abs(player.h - b.h) < 1.2) {
-      pvpFrom(b.id, myId, w, [[Math.random() < 0.2 ? 'head' : 'torso', SW.dmg]], fwd, new Vector3(player.x, player.h + 1.1, player.z));
-      return;
-    }
+  // anyone it may hurt standing in the swing (the nearest)
+  let near = null;
+  for (const p of allPlayers()) {
+    if (p === b || p.dead || !canHurt(b.id, p.id)) continue;
+    const d = Math.hypot(p.x - b.x, p.z - b.z);
+    let a = Math.atan2(p.x - b.x, p.z - b.z) - b.yaw; while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2;
+    if (d < SW.reach + 0.2 && Math.abs(a) < (stab ? 0.3 : 0.6) && Math.abs(p.h - b.h) < 1.2 && (!near || d < near.d)) near = { p, d };
+  }
+  // in co-op a monster closer than the friend takes the blow instead
+  const foeCloser = !dm && near && skeletons.some(s => !s.body.dead && Math.hypot(s.x - b.x, s.z - b.z) < near.d);
+  if (near && !foeCloser) {
+    const p = near.p;
+    pvpFrom(b.id, p.id ?? myId, w, [[Math.random() < 0.2 ? 'head' : 'torso', SW.dmg]], fwd, new Vector3(p.x, p.h + 1.1, p.z));
+    return;
   }
   const fan = stab ? [[0, 0], [0, 0.3]] : [[0, 0], [-0.28, 0], [0.28, 0], [0, 0.35], [-0.5, 0.1], [0.5, 0.1]];
   let wall = null;
@@ -2823,7 +2864,7 @@ function botBlow(b) {
     const pick = scene.pickWithRay(new Ray(origin, d, SW.reach), notMine(b));
     if (!pick?.hit) continue;
     const md = pick.pickedMesh.metadata, pt = pick.pickedPoint;
-    if (md.pick === 'player') { if (dm) { pvpFrom(b.id, md.pid, w, [[md.zone, SW.dmg]], fwd, pt); return; } continue; }
+    if (md.pick === 'player') continue;
     if (md.pick === 'zone') { authHit(b.id, md.sk, md.zone, fwd, pt, SW.dmg); return; }
     if (dy === 0 && dp === 0) wall = pt;
   }
@@ -3023,7 +3064,7 @@ async function hostGame() {
     renderRoster();
     logLine(`${name} joined`, true);
     // joining a game already under way: bring them straight in
-    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), rush: rushWire() });
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), rush: rushWire(), ff: ffMode });
     sound.rattle(null);
     return rp;
   };
@@ -3127,6 +3168,7 @@ function onGuestMessage(m) {
   else if (m.t === 'roster') setRoster(m.roster);
   else if (m.t === 'start') {
     setMode(m.mode);
+    if (['bots', 'all', 'off'].includes(m.ff)) ffMode = m.ff;
     reveal = m.reveal !== false;
     newGame(m.seed ?? 0);
     if (m.depth > 1 || m.loot) { enterFloor(m.depth ?? 1, run.seed, m.loot); run.deepest = Math.max(1, m.depth ?? 1); }
@@ -3252,6 +3294,7 @@ window.__cata = {
   enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,
   takeItem, dropItem, giveItem, enterGame, get campPack() { return campPack; },
   // monsters, blood and the boss rush (tests)
+  botShoot, botBlow, canHurt, get ffMode() { return ffMode; }, setFF: m => { ffMode = m; },
   spawnMonster, blood, get rush() { return rush; }, get shots() { return shots; }, startRush: () => { rushWanted = true; startRound(); }, startRound, bossScale,
 };
 
