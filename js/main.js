@@ -4,7 +4,7 @@ import {
   TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion,
 } from '../vendor/babylon.js';
 import { lathe, loft, tube, deform } from './shapes.js';
-import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt, isWall, isOpen } from './map.js';
+import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt, isWall } from './map.js';
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame, setFlameQuality, forgetFlames } from './level.js';
@@ -108,7 +108,7 @@ hemi.intensity = 0.1; hemi.diffuse = new Color3(0.42, 0.45, 0.6); hemi.groundCol
 
 // the floor you are on: the map grid (one object, refilled for each new floor, so everything holding it sees the
 // new one), and the meshes, lights and flames built from it
-const level = parseMap(makeFloor(1, 1).rows);     // a district of the town behind the menu
+const level = parseMap();
 let built = null, builtBits = null;
 // what the scene holds now, to tell afterwards what a floor added
 const sceneSnap = () => ({ meshes: new Set(scene.meshes), lights: new Set(scene.lights), ps: new Set(scene.particleSystems), nodes: new Set(scene.transformNodes) });
@@ -128,7 +128,6 @@ function buildFloorMeshes() {
   };
 }
 buildFloorMeshes();
-setWeather();
 const glow = new GlowLayer('glow', scene, { mainTextureRatio: 0.4, blurKernelSize: 24 });
 glow.intensity = 1.1;
 
@@ -149,17 +148,7 @@ moonLight.diffuse = new Color3(0.55, 0.66, 0.95); moonLight.specular = new Color
 let ledgeAt = null;
 // how close to the open ledge you are (0 inside, 1 out on it): the wind, the echo and whether the sky is drawn
 // (only the first floor opens onto the mountain)
-const nearLedge = (x, z) => level.town ? (isOpen(charAt(level, Math.floor(x / CELL), Math.floor(z / CELL))) ? 1 : 0.35) : !ledgeAt ? 0 : Math.max(0, Math.min(1, 1 - (Math.hypot(x - ledgeAt.x, z - ledgeAt.z) - 6) / 14));
-// the town at night: moonlight over the streets (not into the rooms), a thinner blue-grey haze, the sky everywhere
-function setWeather() {
-  const town = level.town;
-  hemi.intensity = town ? 0.32 : 0.1;
-  hemi.diffuse = town ? new Color3(0.45, 0.55, 0.8) : new Color3(0.42, 0.45, 0.6);
-  hemi.excludedMeshes = town ? built.meshes.filter(m => /^(tile|plaster)-/.test(m.name)) : [];
-  scene.fogDensity = town ? 0.045 : 0.08;
-  const fc = town ? new Color3(0.035, 0.04, 0.055) : new Color3(0.018, 0.015, 0.012);
-  scene.fogColor = fc; scene.clearColor = new Color4(fc.r, fc.g, fc.b, 1);
-}
+const nearLedge = (x, z) => !ledgeAt ? 0 : Math.max(0, Math.min(1, 1 - (Math.hypot(x - ledgeAt.x, z - ledgeAt.z) - 6) / 14));
 function lightFloor() {
   const ledgeCells = [];
   for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (isLedge(charAt(level, c, r))) ledgeCells.push(cellCenter(c, r));
@@ -700,7 +689,7 @@ const mirrors = MIRRORS.map((m, i) => {
   return { pos, normal, glass, dull, tex, holder, on: null };
 });
 // only a mirror you are near and in front of renders its reflection; the rest show dull glass
-let mirrorsOn = false;     // the old mirrors hang only on the first floor
+let mirrorsOn = true;      // the old mirrors hang only on the first floor
 function updateMirrors() {
   for (const m of mirrors) {
     if (!mirrorsOn) { if (m.on !== false || m.holder.isEnabled()) { m.on = false; m.holder.setEnabled(false); } continue; }
@@ -991,7 +980,7 @@ function newGame(seed = null) {
 // ------------------------------------------------------------------ the expedition: floors, loot, the pack
 // (none of it in a deathmatch: there everyone has all they need)
 let run = { seed: 0, deepest: 1 };
-let floor = { key: '1:1', depth: 1, seed: 1, theme: 'town', name: 'The ruined town' };
+let floor = { key: 'first', depth: 1, seed: 0, theme: 'first', name: 'The old catacombs' };
 const exped = () => !dm;
 let loot = [];            // { id, x, z, h, kind, items: [[item, n]], opened, empty, c: the model }
 // build a floor (if it isn't the one standing) and fill it: the dead, the loot, everyone at its start
@@ -1000,7 +989,7 @@ function enterFloor(depth, seed, lootList = null) {
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
   for (const it of fireBolts) putOut(it);
-  const f = makeFloor(seed, depth), key = seed + ':' + depth;
+  const f = makeFloor(seed, depth), key = depth === 1 ? 'first' : seed + ':' + depth;
   if (floor.key !== key) {
     const fresh = parseMap(f.rows);
     for (const k of Object.keys(level)) delete level[k];
@@ -1010,8 +999,7 @@ function enterFloor(depth, seed, lootList = null) {
   }
   level.start = f.start;
   floor = { key, depth, seed, theme: f.theme, name: f.name, arena: f.arena };
-  mirrorsOn = false;                      // the mirrors hung in the old catacombs
-  setWeather();
+  mirrorsOn = depth <= 1;
   spawnCells = null; dmSpawnList = null;
   setLoot(lootList || f.loot.map((l, i) => { const cc = cellCenter(l.c, l.r), x = cc.x + l.dx, z = cc.z + l.dz; return [i, l.kind, x, z, heightAt(level, x, z), l.yaw, l.items, 0]; }));
   debris = new Debris(level);
@@ -1213,7 +1201,7 @@ const onDiff = () => diff === 'normal' ? '' : ` on ${D().name}`;
 function drawBest() {
   let b = null; try { b = JSON.parse(localStorage.getItem(recordKey('cata.best'))); } catch (e) { /* none */ }
   const r = +localStorage.getItem(recordKey('cata.rushBest')) || 0, parts = [];
-  if (b?.depth) parts.push(`furthest district ${b.depth} (${b.gold} gold)`);
+  if (b?.depth) parts.push(`deepest floor ${b.depth} (${b.gold} gold)`);
   if (r) parts.push(`boss rush ${r} round${r === 1 ? '' : 's'}`);
   $('diffBest').textContent = parts.length ? `Best on ${D().name}: ${parts.join(' · ')}` : `No record on ${D().name} yet`;
 }
@@ -1332,7 +1320,7 @@ const LOOT_NAMES = { chest: 'chest', urn: 'urn', remains: 'remains', pack: 'pack
 function promptFor(r) {
   if (!r) return '';
   const key = TOUCH ? 'USE' : 'F';
-  if (r.kind === 'stairs') return `${key} · Take the subway to district ${floor.depth + 1} (everyone together)`;
+  if (r.kind === 'stairs') return `${key} · Go down to floor ${floor.depth + 1} (everyone together)`;
   if (r.kind === 'bolt') return `${key} · Pull the bolt out`;
   const l = r.l, what = { chest: l.opened ? 'the chest' : 'Open the chest', urn: 'Search the urn', remains: 'Search the remains', pack: 'Look in the pack' }[l.kind];
   return `${key} · ${l.kind === 'chest' && !l.opened ? what : (l.empty ? 'Empty: ' : '') + (l.kind === 'chest' ? 'Look in the chest' : what)}`;
@@ -1370,8 +1358,8 @@ function goDeeper() {
 }
 function arrived() {
   sound.rattle?.(null);
-  logLine(`District ${floor.depth} · ${floor.name}`);
-  $('popup').innerHTML = `<span class="floor">District ${floor.depth} — ${escapeHtml(floor.name)}</span>`; $('popup').classList.add('on'); popupT = 2.5;
+  logLine(`Floor ${floor.depth} · ${floor.name}`);
+  $('popup').innerHTML = `<span class="floor">Floor ${floor.depth} — ${escapeHtml(floor.name)}</span>`; $('popup').classList.add('on'); popupT = 2.5;
   updateHUD();
 }
 
@@ -2007,7 +1995,7 @@ function updateHUD() {
   if (!ex) { $('count').innerHTML = `<span id="left">${skeletons.filter(s => !s.body.dead).length}</span> restless dead`; return; }
   const pk = player.pack, w = pk.weight();
   const dn = diff === 'normal' ? '' : ` · <b class="diff">${D().name}</b>`;
-  $('count').innerHTML = (rushMode ? `Boss rush · round ${Math.max(1, rush?.round || 1)} · <b class="gold">${pk.value()} gold</b>` : `District ${floor.depth} · ${escapeHtml(floor.name)} · <b class="gold">${pk.value()} gold</b>`) + dn;
+  $('count').innerHTML = (rushMode ? `Boss rush · round ${Math.max(1, rush?.round || 1)} · <b class="gold">${pk.value()} gold</b>` : `Floor ${floor.depth} · ${escapeHtml(floor.name)} · <b class="gold">${pk.value()} gold</b>`) + dn;
   $('foodBar').style.width = Math.max(0, player.food) + '%';
   $('foodBar').parentElement.classList.toggle('low', player.food < HUNGER.hungry);
   $('torchBar').style.width = Math.max(0, player.torchFuel / TORCH_BURN * 100) + '%';
@@ -2408,7 +2396,7 @@ function expSummary() {
   let best; try { best = JSON.parse(localStorage.getItem(key)) || { depth: 0, gold: 0 }; } catch (e) { best = { depth: 0, gold: 0 }; }
   const rec = run.deepest > best.depth || (run.deepest === best.depth && gold > best.gold);
   if (rec) localStorage.setItem(key, JSON.stringify({ depth: run.deepest, gold }));
-  return `Reached district ${run.deepest} · ${escapeHtml(floor.name)}<br>Valuables carried: ${gold} gold${rec ? ` · <b>a new best${onDiff()}!</b>` : `<br>Best${onDiff()}: district ${best.depth}, ${best.gold} gold`}<br>`;
+  return `Reached floor ${run.deepest} · ${escapeHtml(floor.name)}<br>Treasure carried: ${gold} gold${rec ? ` · <b>a new best${onDiff()}!</b>` : `<br>Best${onDiff()}: floor ${best.depth}, ${best.gold} gold`}<br>`;
 }
 function endButtons() {
   for (const id of ['retry', 'again']) $(id).hidden = isGuest();
@@ -2770,11 +2758,9 @@ function render(dt, cmd) {
   const tipLit = player.boltKind === 'fire' && player.weapon === 'bow' && loadedBolt.isVisible && !view3 && !player.dead && player.swap <= 0;
   if (tipLit !== fireTipOn) { fireTipOn = tipLit; if (tipLit) { fireTip.ps.start(); fireTip.sp.start(); } else { fireTip.ps.stop(); fireTip.sp.stop(); } }
   // flicker
-  // a dying strip light: on, then a stutter of off and on now and then
-  const tube = s => { const k = Math.sin(time * 0.7 + s) + Math.sin(time * 1.9 + s * 3); return k > 1.2 ? (Math.sin(time * 47 + s) > 0 ? 1 : 0.05) : k < -1.6 ? 0.05 : 1; };
   const fl = (s) => 0.82 + 0.1 * Math.sin(time * 11 + s) + 0.06 * Math.sin(time * 23.7 + s * 2.1) + 0.04 * Math.sin(time * 41 + s);
   torchLight.intensity = (TORCH.glow + (1.1 - TORCH.glow) * tk) * fl(0.3); heldLight.intensity = (0.45 + 0.65 * tk) * fl(0.3);
-  for (const t of built.torches) t.light.intensity = t.moon || t.steady ? t.base : t.head ? t.base * tube(t.seed) : t.base * fl(t.seed);
+  for (const t of built.torches) t.light.intensity = t.moon ? t.base : t.base * fl(t.seed);
   partnerLights(dt);
   for (const rp of remotes.values()) if (rp.avatar) {
     rp.avatar.root.scaling.setAll(BODY);
@@ -2817,8 +2803,8 @@ function render(dt, cmd) {
   sound.setListener(player.x, player.z, input.yaw);
   // the open night beyond the ledge (only drawn when you are near it) and the water's slow ripples
   const outK = nearLedge(player.x, player.z);
-  outside.root.setEnabled(outK > 0 || level.town);
-  if (outK > 0 || level.town) outside.follow(camera.position);
+  outside.root.setEnabled(outK > 0);
+  if (outK > 0) outside.follow(camera.position);
   sound.setPlace(outK, waterDepth(level, player.x, player.z) > 0 || player.h < -3.5 ? 1 : 0);
   if (built.M.water.bumpTexture) { built.M.water.bumpTexture.uOffset += dt * 0.012; built.M.water.bumpTexture.vOffset += dt * 0.007; }
   sound.update(dt);
@@ -2930,7 +2916,7 @@ function dmSpawns() {
   const cells = [];
   for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
     const ch = charAt(level, c, r);
-    if (('.Prkiy'.includes(ch)) && !level.skeletons.some(k => Math.abs(k.c - c) + Math.abs(k.r - r) < 3)) cells.push({ c, r });
+    if ((ch === '.' || ch === 'P') && !level.skeletons.some(k => Math.abs(k.c - c) + Math.abs(k.r - r) < 3)) cells.push({ c, r });
   }
   const pick = [cells.find(q => q.c === level.start.c && q.r === level.start.r) || cells[0]];
   while (pick.length < 8 && pick.length < cells.length) {

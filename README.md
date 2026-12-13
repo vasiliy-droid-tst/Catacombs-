@@ -1,9 +1,7 @@
 # Catacombs
 
-A first-person survival game in a ruined town at night. Pack your gear, then **scavenge the streets and buildings,
-survive, and push on to the next district**: every district is bigger and more crowded with zombies and worse than the one before.
-*(The game is moving from a catacomb crawl to a modern zombie survivor. Stage 1, the town, is in; modern gear and a
-growing horde come next. Some names below still date from the catacombs.)* Food, bolts,
+A first-person expedition into torch-lit catacombs. Pack your gear at camp, go down, **collect treasure, survive and
+go deeper**: every floor is bigger, darker and more crowded with the restless dead than the one above. Food, bolts,
 shells and torches run out, so spend them carefully. Fight with a crossbow, a sword and shield, a double-barrelled or a pump shotgun, an AK-74 or a pistol:
 **where you hit matters**: every skeleton and zombie tracks damage per body part.
 
@@ -178,14 +176,10 @@ shells, rifle and pistol rounds, rations, torches, bandages and tonics. Everythi
 slow down (at 40 kg you are down to 70% speed, and can carry no more). Your last outfit is remembered. A weapon left
 at camp cannot be used below, and its ammo counts only if you packed it.
 
-**Districts.** Every district is a block of a ruined town, new for each expedition: roads strewn with wrecked cars,
-pavements, parks of dead grass and bare trees, car parks, and buildings to search: whole blocks, narrow shops off an
-alley, small houses, each with rooms and doors onto the street. Street lamps light it here and there; some are dead,
-some stutter like a failing strip light, and the moon does the rest outside (the rooms stay dark). Districts grow
-from 3×3 blocks up to 5×5, with more and tougher monsters. You start by a subway entrance in one corner; the way on is
-the subway entrance in the far corner, marked with glowing cyan signs (also cyan on the map). Stand at it and press
-F. In co-op nobody leaves alone: everyone still standing must be within 7 m of the entrance. Boss rush still takes
-place in the old hall.
+**Floors.** Floor 1 is the old catacombs. Every floor below it is new for each expedition: burial tunnels, crypts with
+tombs and pillars, flooded caverns, repeating ever larger, with more and tougher dead and fewer wall torches. Each
+floor has a stairway down marked with glowing cyan runes (also cyan on the map). Stand at it and press F. In co-op
+nobody goes down alone: everyone still standing must be within 7 m of the stairs.
 
 **Treasure and supplies.** Chests, urns and the remains of earlier adventurers hold coins, gems, rings, goblets,
 crowns, idols, and supplies: food, bolts, shells, torches, bandages. The dead drop things too. Walk up and press F to
@@ -360,6 +354,25 @@ whom, and the end screen shows everyone's kills and deaths. Your wounds figure s
 Connections use WebRTC through [PeerJS](https://peerjs.com/) (MIT): its free public server only
 introduces the players, then the game data goes directly between devices (or through PeerJS's relay
 when a home router blocks direct connections).
+
+## The depths
+
+At the far end of the crypt a third stair goes down again, to a flooded cavern 4 m under the crypt floor.
+Its middle is a black lake: knee-deep at the edges, waist-deep in the middle. Wading slows you down
+(and in deep water you can't run), every step splashes, and the dead are slowed by the water too. Torchlight
+glints off the ripples. Zombies stand in the water; a brute keeps the far shore.
+
+Past the lake a passage leads out of the mountain onto an open **ledge** on the cliff face: a night sky
+with stars and a moon, ridge after ridge of mountains, mist in the valley far below and a few village lights.
+Cold moonlight falls on the ledge, the wind picks up and the echo of the halls fades as you step out.
+A broken lip of rocks runs along the edge, and you can't walk off it. Goblins wait out there.
+
+## Mirrors
+
+Three old gilt mirrors hang in open rooms: one where you start, one in the room with a skeleton in the middle,
+and a great one in the crypt. They reflect the room, the dead, your partners and you: your own body is drawn
+only in reflections, never in your view. A mirror only renders its reflection while you stand in front of it
+and nearby, so it costs nothing elsewhere.
 
 ## Third person
 
