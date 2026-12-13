@@ -2,7 +2,7 @@
 
 A first-person expedition into torch-lit catacombs. Pack your gear at camp, go down, **collect treasure, survive and
 go deeper**: every floor is bigger, darker and more crowded with the restless dead than the one above. Food, bolts,
-shells and torches run out, so spend them carefully. Fight with a crossbow, a sword and shield or a shotgun, where
+shells and torches run out, so spend them carefully. Fight with a crossbow, a sword and shield, a double-barrelled or a pump shotgun:
 **where you hit matters**: every skeleton and zombie tracks damage per body part.
 
 Runs in the browser on PC and phone, with no install needed. Built with [Babylon.js](https://www.babylonjs.com/) (Apache 2.0).
@@ -103,7 +103,7 @@ It leaves a hoard of gold when it falls.
 ### Boss rush
 
 **Boss rush** on the start screen (or the *Boss rush* mode in a co-op lobby, for everyone together) drops you in the
-Proving Ground with a fixed kit (crossbow, sword, shotgun, plenty of ammunition, bandages and tonics) and sends the great foes
+Proving Ground with a fixed kit (crossbow, sword, shotgun, pump shotgun, plenty of ammunition, bandages and tonics) and sends the great foes
 at you one after another. Each round it is quicker, hits harder and has 30% more health. Between rounds anyone who fell gets
 back up and, from the second round on, a sack of supplies lands in the arena. No hunger or torch fuel to worry about.
 It ends when everyone is down; the end screen shows how many rounds you won and your best on this device.
@@ -124,6 +124,13 @@ For now the Golden Knight is the only great foe, so every round is him, a little
   then reload: press R any time a barrel is spent, or it reloads by itself when both are. The reload takes 1.5 s:
   the gun breaks open, the empties fly out, your hand brings in two shells and it snaps shut. The boom wakes the
   dead in a wide radius, and the flash shows where you are.
+- **Pump shotgun** (4): one long barrel over a tube of 6 shells (the same shells as the double). Each shot is
+  7 pellets of 10 damage in a tighter spread, so it reaches a little further (full damage to 7 m, range 27 m) but
+  hits a bit softer than a double blast (about −42 against −62 at 5 m). After every shot you rack the fore-end back
+  and forward on your own (about 0.6 s between shots) and the empty flies out of the port. Reload one shell at a
+  time through the bottom: press R, or it starts by itself when the tube is empty. Each shell takes 0.5 s, and a click
+  stops loading so you can shoot what's in. It always takes **both hands**: the torch goes out while it's held, and
+  it's lit again when you change weapons, so you fight in the dark with it.
 - **Shield**: hold right click (phone: BLOCK). It stops blows from the front: only a fifth of the damage gets through,
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
   no damage, and the attacker reels back, open to a counter-blow. You can strike while holding it up: the shield
@@ -150,7 +157,7 @@ closing or reloading the tab mid-game, and browser shortcuts like Ctrl+S or Ctrl
 
 ## The expedition
 
-**Camp.** Before going down, choose what to carry: the crossbow, sword and shield, shotgun, bolts, fire bolts,
+**Camp.** Before going down, choose what to carry: the crossbow, sword and shield, shotgun, pump shotgun, bolts, fire bolts,
 shells, rations, torches, bandages and tonics. Everything has a weight. Up to 28 kg you move freely; above that you
 slow down (at 40 kg you are down to 70% speed, and can carry no more). Your last outfit is remembered. A weapon left
 at camp cannot be used below, and its ammo counts only if you packed it.
@@ -203,12 +210,12 @@ switches either way by hand.
 | Run | Shift | |
 | Look | Mouse | Drag on the right |
 | Shoot / swing | Left click | FIRE / SWING (drag it to aim) |
-| Crossbow / sword & shield / shotgun | 1, 2, 3 or mouse wheel | ⇄ button |
+| Crossbow / sword & shield / shotgun / pump shotgun | 1, 2, 3, 4 or mouse wheel | ⇄ button |
 | Aim (crossbow, shotgun) / raise shield (sword) | Hold right click | Hold AIM / BLOCK |
 | Peek round a corner | Hold Q / E | Hold ◁ / ▷ |
 | Jump / climb a ledge | Space | JUMP |
 | Crouch | Hold Ctrl (or C) | CROUCH (tap on / off) |
-| Reload the shotgun | R (or fire when empty) | RELOAD |
+| Reload the shotgun (the pump: a shell at a time, fire stops it) | R (or fire when empty) | RELOAD |
 | Torch away / light it | T | TORCH (tap) |
 | Fire bolts / plain bolts | Mouse wheel while aiming the crossbow, or B | BOLT |
 | Sword: slash / stab | Mouse wheel while holding the shield up, or B | SLASH |

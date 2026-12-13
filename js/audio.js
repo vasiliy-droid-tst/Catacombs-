@@ -109,6 +109,10 @@ export class Sound {
   breakOpen() { this.noise(0.06, 1500, 0.3, { q: 3, decay: 4 }); this.tone(520, 380, 0.08, 0.08, { type: 'square', delay: 0.05 }); setTimeout(() => this.noise(0.1, 700, 0.15, { decay: 3 }), 120); }
   shellsOut(n = 2) { for (let i = 0; i < n; i++) { const d = 0.35 + i * 0.09; this.tone(2300 + i * 300, 2100, 0.06, 0.05, { type: 'triangle', delay: d }); this.tone(1800, 1700, 0.05, 0.03, { type: 'triangle', delay: d + 0.08 }); } }
   snapShut() { this.noise(0.05, 1100, 0.6, { q: 2, decay: 5 }); this.tone(300, 180, 0.07, 0.2, { type: 'square' }); setTimeout(() => this.noise(0.04, 2600, 0.2, { decay: 5 }), 50); }
+  // pump action: the fore-end back (the empty thrown out), then forward and locked; a shell thumbed into the tube
+  rackBack() { this.noise(0.05, 1400, 0.45, { q: 3, decay: 5 }); this.tone(420, 260, 0.06, 0.12, { type: 'square' }); }
+  rackFwd() { this.noise(0.04, 1900, 0.5, { q: 3, decay: 6 }); this.tone(520, 300, 0.05, 0.14, { type: 'square' }); setTimeout(() => this.tone(2200, 2000, 0.05, 0.03, { type: 'triangle' }), 140); }
+  shellIn() { this.noise(0.04, 900, 0.22, { q: 2, decay: 5 }); this.tone(700, 500, 0.04, 0.07, { type: 'square', delay: 0.03 }); }
   reload() { this.noise(0.05, 1200, 0.15, { decay: 4 }); this.tone(900, 700, 0.04, 0.06, { type: 'square', delay: 0.06 }); }
   stoneHit(pos) { this.noise(0.08, 2600, 0.55, { pos, decay: 4 }); this.noise(0.15, 500, 0.3, { pos, type: 'lowpass' }); }
   boneHit(pos, crit) {

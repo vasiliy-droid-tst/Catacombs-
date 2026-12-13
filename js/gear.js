@@ -309,6 +309,36 @@ export function buildGunStock(scene, add, par) {
   const plate = b.put(turn(cyl(scene, 0.012, 1, 1, 18), Math.PI / 2), 'horn'); plate.scaling.set(0.05, 0.134, 1); plate.position.set(0, -0.068, -0.43);
   return b.done(add, par, 'gstock');
 }
+// ---- pump shotgun, in the same frame as the double (bore along +z from the receiver's front at z 0, the eye along
+// the top at y 0.05): one long barrel over a magazine tube, a square steel receiver with the port on the right.
+// The sliding fore-end is apart (buildPumpSlide), so the first person can rack it.
+export const PUMPG = { slide: 0.24, travel: 0.085, muzzle: 0.66, port: [0.03, 0.036, -0.045], load: [0, -0.012, -0.06] };
+export function buildPump(scene, add, par) {
+  const b = bin(scene);
+  b.put(turn(cyl(scene, 0.62, 0.03, 0.027, 14), Math.PI / 2), 'blued').position.set(0, 0.036, 0.35);
+  b.put(turn(cyl(scene, 0.018, 0.033, 0.033, 14), Math.PI / 2), 'steel').position.set(0, 0.036, 0.655);
+  b.put(turn(cyl(scene, 0.5, 0.026, 0.026, 12), Math.PI / 2), 'blued').position.set(0, 0.004, 0.31);
+  b.put(turn(cyl(scene, 0.016, 0.029, 0.029, 12), Math.PI / 2), 'steel').position.set(0, 0.004, 0.565);   // the tube's cap
+  const band = b.put(turn(cyl(scene, 0.02, 1, 1, 14), Math.PI / 2), 'steel'); band.scaling.set(0.034, 0.068, 1); band.position.set(0, 0.02, 0.535);
+  b.put(ball(scene, 0.009, 8), 'brass').position.set(0, 0.054, 0.652);
+  // the receiver: a long flat-sided box running back into the wrist
+  b.put(loft(scene, 'pRecv', [[-0.13, 0.052, 0.058], [-0.12, 0.056, 0.062], [0.04, 0.056, 0.062], [0.05, 0.048, 0.054]].map(([t, w, h]) => ({ t, c: [0, 0.02], pts: sq(w, h, { p: 0.32 }) }))), 'blued');
+  const port = b.put(MeshBuilder.CreateBox('pPort', { width: 0.004, height: 0.022, depth: 0.05 }, scene), 'iron'); port.position.set(0.0285, 0.036, -0.045);
+  const load = b.put(MeshBuilder.CreateBox('pLoad', { width: 0.024, height: 0.004, depth: 0.07 }, scene), 'iron'); load.position.set(0, -0.0185, -0.055);
+  const guard = b.put(ring(scene, 0.055, 0.006, 14), 'blued'); guard.rotation.z = Math.PI / 2; guard.position.set(0, -0.034, -0.1); guard.scaling.set(1, 1.2, 1);
+  b.put(turn(cyl(scene, 0.03, 0.006, 0.004, 6), 0.4), 'steel').position.set(0, -0.03, -0.096);
+  const out = b.done(add, par, 'pump');
+  buildGunStock(scene, (m, k, p) => add(m, k, p), par);
+  return out;
+}
+// the fore-end that slides: ribbed walnut round the tube, two action bars running back into the receiver
+export function buildPumpSlide(scene, add, par) {
+  const b = bin(scene);
+  const f = b.put(turn(cyl(scene, 0.17, 0.056, 0.052, 16), Math.PI / 2), 'walnut'); f.scaling.set(0.92, 0.82, 1);
+  for (let i = 0; i < 6; i++) { const g = b.put(turn(cyl(scene, 0.006, 0.058, 0.058, 16), Math.PI / 2), 'iron'); g.scaling.set(0.93, 0.83, 1); g.position.z = -0.06 + i * 0.024; }
+  for (const sx of [-1, 1]) b.put(MeshBuilder.CreateBox('pBar', { width: 0.004, height: 0.008, depth: 0.2 }, scene), 'steel').position.set(sx * 0.016, 0.006, -0.16);
+  return b.done(add, par, 'pslide');
+}
 // a whole shotgun for the avatars (the first-person one is built in main.js, with its moving parts)
 export function buildShotgun(scene, add, par) {
   const b = bin(scene);

@@ -7,7 +7,7 @@ import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, PointLig
 import { makeFlame } from './level.js';
 import { makeSurface } from './textures.js';
 import { V, deform, limb, lathe, tube, curve, bump, smooth, bake, loft } from './shapes.js';
-import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildShotgun, buildFist, XBOW } from './gear.js';
+import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildShotgun, buildPump, buildPumpSlide, PUMPG, buildFist, XBOW } from './gear.js';
 
 export const COLORS = ['#3fb6a8', '#e6a03c', '#9a7ff0', '#e0607a', '#6cbf45', '#4f8fe6', '#d9cc4a', '#d9d4c8'];   // up to 8 players
 
@@ -517,6 +517,13 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   gunG.position.set(0, -0.205 * 0.9, -0.036 * -0.9);
   buildShotgun(scene, gadd, gunG);
   const gunFore = node('agunfore', gunG, V(0, -0.045, 0.17));   // where the left palm cups the fore-end (just under it)
+  // the pump shotgun, held the same way; the left palm on its sliding fore-end
+  const pmp = node('apump', elR, gripR);
+  const pmpG = node('apumpg', pmp); pmpG.rotation.x = Math.PI / 2; pmpG.scaling.setAll(0.9);
+  pmpG.position.set(0, -0.205 * 0.9, -0.036 * -0.9);
+  buildPump(scene, (m, k, p) => gadd(m, k === 'blued' ? 'iron' : k, p), pmpG);
+  buildPumpSlide(scene, gadd, node('apslide', pmpG, V(0, 0.004, PUMPG.slide)));
+  const pmpFore = node('apumpfore', pmpG, V(0, -0.04, PUMPG.slide));
 
   // hit zones for deathmatch: invisible boxes on the joints (the same zones as the undead), off unless enabled
   const hitboxes = [];
@@ -560,7 +567,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // the torch shows (and burns) while it's lit: in the free left hand, or with the shield's grip in the same fist
   const ARM = { upper: 0.28, fore: 0.27 };
   function reachL(tn) {
-    for (const n of [root, body, hips, torso, shR, elR, gun, gunG, tn]) n.computeWorldMatrix(true);
+    for (const n of [root, body, hips, torso, shR, elR, gun, gunG, pmp, pmpG, tn]) n.computeWorldMatrix(true);
     const inv = torso.getWorldMatrix().clone().invert();
     const t = Vector3.TransformCoordinates(tn.getAbsolutePosition(), inv).subtractInPlace(shL.position);
     const L1 = ARM.upper, L2 = ARM.fore, D = Math.max(0.05, Math.min(L1 + L2 - 1e-3, t.length()));
@@ -587,7 +594,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     if (w === curW) return;
     curW = w;
     setSword(w === 1);
-    bow.setEnabled(w === 0); gun.setEnabled(w === 2);
+    bow.setEnabled(w === 0); gun.setEnabled(w === 2); pmp.setEnabled(w === 3);
     slung.setEnabled(w !== 0);       // the crossbow goes on the back whenever it isn't in hand
   };
   setWeapon(0);
@@ -733,15 +740,15 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           // crossbow / shotgun: carried low, swinging a little as they walk; raised along the look when aiming
           const carryX = -0.42 + s * 0.06 * w, carryE = -0.8 - rk * 0.25;
           shR.rotation.set(lerp(carryX, -1.5 + pitch, ak), 0, lerp(0.18, 0.12, ak)); elR.rotation.x = lerp(carryE, -0.1, ak);   // aimed along the look: pitch + is looking down, and a larger x lowers the arm
-          if (target.w === 2 && !torchShown) {
+          if (target.w === 3 || (target.w === 2 && !torchShown)) {   // the pump always takes both hands
             // shotgun in both hands: the right elbow tucked in and the gun brought in front of the chest (the shoulder
             // rolls the arm inwards, which leaves the forearm, and so the gun, pointing ahead), so the left hand reaches
             // the fore-end; raised to the eye when aiming. Pitch + is looking down.
             shR.rotation.set(lerp(-0.25 + s * 0.05 * w, -0.5, ak), 0, lerp(-0.62, -0.66, ak)); elR.rotation.x = lerp(-0.9 - rk * 0.2, -1.07 + pitch, ak);
           }
           const sA = Math.sin(a.phase - 0.35);     // the free arm swings against its leg, trailing it a little
-          if (torchShown) { shL.rotation.set(-0.85 - sA * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55 - breath * 0.02; }
-          else if (target.w === 2) reachL(gunFore);   // both hands on the shotgun: the left one on the fore-end, wherever it points
+          if (torchShown && target.w !== 3) { shL.rotation.set(-0.85 - sA * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55 - breath * 0.02; }
+          else if (target.w === 2 || target.w === 3) reachL(target.w === 3 ? pmpFore : gunFore);   // both hands on the shotgun: the left one on the fore-end, wherever it points
           else { shL.rotation.set(-0.1 - sA * (0.3 + 0.35 * rk) * w, 0, -0.08 - air * 0.3 - (F ? 0.02 : 0)); elL.rotation.x = -0.2 - rk * 0.9 * w - 0.3 * Math.max(0, sA) * w; }   // torch put away
           // reloading the crossbow (seconds since the shot): it comes down across the chest, the left hand draws the
           // string back, reaches over the shoulder to the quiver and lays a new bolt in

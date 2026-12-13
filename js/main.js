@@ -16,7 +16,7 @@ import { bossParried, BOSS } from './boss.js';
 import { Blood } from './blood.js';
 import { ZONES } from './zones.js';
 import { makeSprite, makeSurface } from './textures.js';
-import { gearMats, sq, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildShield, buildTorch, buildFist, buildGunStock, XBOW, SHIELD_GRIP } from './gear.js';
+import { gearMats, sq, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildShield, buildTorch, buildFist, buildGunStock, buildPump, buildPumpSlide, PUMPG, XBOW, SHIELD_GRIP } from './gear.js';
 import { Input, isTouchDevice } from './input.js';
 import { Sound } from './audio.js';
 import { Automap } from './automap.js';
@@ -45,16 +45,19 @@ const SHIELD = { arc: 1.25, chip: 0.2, perfect: 0.3, slow: 0.55 };
 // two barrels, one shell each: fire both, then break it open and reload (R, or on its own when both are spent)
 const GUN = { pellets: 8, dmg: 11, spread: 0.065, range: 24, full: 6, fade: 14, shells: 2, between: 0.3, reload: 1.5 };
 // the reload, in seconds from its start: break open, throw out the empties, bring two shells in, push them home, snap shut
+// pump shotgun: a tighter, slightly lighter blast, but six shells in the tube. Rack after every shot (on its own),
+// and load one shell at a time through the bottom (R, or on its own when empty); fire to stop loading and shoot
+const PUMP = { pellets: 7, dmg: 10, spread: 0.048, range: 27, full: 7, fade: 16, tube: 6, between: 0.12, rack: 0.48, load: 0.5 };
 const GR = { open: 0.25, eject: 0.3, reach: [0.45, 0.75], seat: [0.75, 1.02], away: [1.02, 1.2], close: [1.2, 1.32] };
-const DMG = { bow: BOLT.dmg, sword: SWORD.dmg, stab: STAB.dmg, gun: GUN.dmg };
-const WEAPONS = ['bow', 'sword', 'gun'];
+const DMG = { bow: BOLT.dmg, sword: SWORD.dmg, stab: STAB.dmg, gun: GUN.dmg, pump: PUMP.dmg };
+const WEAPONS = ['bow', 'sword', 'gun', 'pump'];
 const RELOAD = { bow: BOLT.reload };
 const LEAN = { dist: 1.0, roll: 0.2 };
 // aiming down the sights (hold right click with the crossbow or shotgun): zoom in, steadier look, slower feet,
 // a tighter shotgun spread, and the weapon brought up to the eye
 // third person: the camera rides behind and over the right shoulder; aiming pulls it in close over the shoulder
 const TP = { dist: 3.4, side: 0.5, height: 1.85, aimDist: 1.6, aimSide: 0.72, aimHeight: 1.72, turn: 11, near: 0.55 };
-const AIM = { zoom: { bow: 0.62, gun: 0.75 }, sens: 0.55, speed: 0.6, spread: 0.6, free: { x: 0.1, y: 0.06 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
+const AIM = { zoom: { bow: 0.62, gun: 0.75, pump: 0.72 }, sens: 0.55, speed: 0.6, spread: 0.6, free: { x: 0.1, y: 0.06 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
 const FOV = 1.15;
 // crouching: lower eye, slower, and blows land less squarely
 const CROUCH = { eye: 1.02, speed: 0.5, dmg: 0.6 };
@@ -469,6 +472,48 @@ const flashLight = new PointLight('muzzleLight', new Vector3(0.15, -0.1, 1.0), s
 flashLight.parent = camera; flashLight.diffuse = new Color3(1, 0.7, 0.35); flashLight.specular = new Color3(0.4, 0.3, 0.15);
 flashLight.intensity = 3; flashLight.range = 14; flashLight.setEnabled(false);
 let flashT = 0;
+// the pump shotgun in the right hand; the left hand works the fore-end once the torch is put away
+const pump = new TransformNode('pumpgun', scene); pump.parent = aimPivot; pump.position.set(0.075, -0.2, 0.47); pump.scaling.setAll(0.8);
+const padd = (m, k, p) => k === 'blued' ? heldMesh(m, blued, p) : k === 'brass' ? heldMesh(m, brass, p) : gadd(m, k, p);
+buildPump(scene, padd, pump);
+const slide = new TransformNode('pumpSlide', scene); slide.parent = pump; slide.position.set(0, 0.004, PUMPG.slide);
+buildPumpSlide(scene, padd, slide);
+fpArm(pump, new Vector3(0, -0.036, -0.205), new Vector3(0.2, -0.45, -0.85), { axis: new Vector3(0, 0.91, 0.42), r: 0.021 });
+const pumpHand = new TransformNode('pumpHand', scene); pumpHand.parent = slide;
+fpArm(pumpHand, new Vector3(0, -0.002, 0), new Vector3(-0.45, -0.5, -0.74), { axis: new Vector3(0, 0, 1), fwd: new Vector3(1, 0.35, 0), right: false, r: 0.031 });
+pumpHand.setEnabled(false);
+const pumpHull = makeShell(pump); pumpHull.setEnabled(false);              // the empty kicked out of the port
+const pumpLoader = new TransformNode('pumpLoader', scene); pumpLoader.parent = pump; pumpLoader.setEnabled(false);
+const pumpFresh = makeShell(pumpLoader);
+fpArm(pumpLoader, new Vector3(0, -0.024, 0.0), new Vector3(-0.25, -0.85, -0.45), { axis: new Vector3(0, 0, 1), right: false, r: 0.012 });
+const pflash = fpMesh(MeshBuilder.CreateSphere('pflash', { diameter: 0.15, segments: 6 }, scene), flashMat, pump);
+pflash.position.set(0, 0.036, PUMPG.muzzle + 0.08); pflash.scaling.set(1, 1, 2.2); pflash.isVisible = false;
+let pumpEject = 9, pumpDip = 0;
+function posePump(dt) {
+  const on = player.weapon === 'pump', ak = player.aimK || 0;
+  const r = player.rackT > 0 ? 1 - player.rackT / PUMP.rack : 1;
+  const back = smooth(0, 0.42, r) * (1 - smooth(0.55, 0.95, r));
+  slide.position.z = PUMPG.slide - PUMPG.travel * back;
+  // loading: the gun rolls over to show its belly, and the left hand feeds a shell up into the port
+  const ld = player.loading ? 1 : 0;
+  player.loadK = (player.loadK || 0) + (ld - (player.loadK || 0)) * Math.min(1, dt * 10);
+  const lk = player.loadK;
+  pump.rotation.set(-player.recoil * 0.28 - 0.18 * lk - 0.05 * back, -0.03 * (1 - ak) - 0.1 * lk, -0.55 * lk + 0.06 * back);
+  pump.position.set(0.075 * (1 - ak) - 0.03 * lk, -0.2 + 0.13 * ak + 0.07 * lk, 0.47 - 0.06 * ak + 0.06 * lk);
+  const q = player.loading ? 1 - player.loadT / PUMP.load : 0;
+  pumpLoader.setEnabled(on && player.loading && q < 0.85);
+  if (player.loading) {
+    const a = smooth(0, 0.45, q), push = smooth(0.45, 0.75, q);
+    pumpLoader.position.set(-0.06 * (1 - a), -0.024 - 0.07 * (1 - a), -0.08 + 0.01 * a + 0.08 * push);
+    pumpFresh.setEnabled(q < 0.72);
+  }
+  pumpDip = on ? lk : 0;
+  // the empty: out of the port to the right, tumbling
+  pumpEject += dt;
+  const t = pumpEject / 0.35;
+  pumpHull.setEnabled(on && t < 1);
+  if (t < 1) { const [px, py, pz] = PUMPG.port; pumpHull.position.set(px + 0.25 * t, py + 0.12 * t - 0.35 * t * t, pz - 0.05 * t); pumpHull.rotation.set(-3 * t, 1.4 + 6 * t, 0); }
+}
 
 torchLight.excludedMeshes = heldMeshes;
 const keepHeldFromTorches = () => { for (const t of built.torches) t.light.excludedMeshes.push(...heldMeshes); };
@@ -802,7 +847,7 @@ function newGame(seed = null) {
   run = { seed: seed ?? (Math.random() * 2 ** 31) >>> 0, deepest: 1 };
   const s = { x: 0, z: 0 };
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
-    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])),
+    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: player?.weapon !== 'pump', torchBack: player?.weapon === 'pump', torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0, pumpN: PUMP.tube, chambered: true, rackT: 0, rackDue: 0, loading: false, loadT: 0, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])),
     pack: new Pack(dm ? {} : rushMode ? { ...RUSH_KIT } : savedOutfit()), food: 100, torchFuel: TORCH_BURN, regen: 0, hungerSaid: 0 };
   woundHp = P.hp; drawMe();
   for (const rp of remotes.values()) {
@@ -1013,7 +1058,7 @@ function bossBarTick(dt) {
 // ------------------------------------------------------------------ the boss rush
 // The Proving Ground: one great foe after another, each round quicker, harder hitting and tougher. Between
 // rounds the fallen get up and a sack of supplies lands. The host runs the count; guests are told.
-const RUSH_KIT = { crossbow: 1, sword: 1, shotgun: 1, bolt: 60, fire: 12, shell: 24, ration: 2, torch: 3, bandage: 6, tonic: 3 };
+const RUSH_KIT = { crossbow: 1, sword: 1, shotgun: 1, pumpgun: 1, bolt: 60, fire: 12, shell: 24, ration: 2, torch: 3, bandage: 6, tonic: 3 };
 const RUSH_FOES = ['knight'];             // more great foes join this list as they are made
 const rushWire = () => rush ? { round: rush.round, wait: rush.wait, cleared: rush.cleared } : null;
 function rushTick(dt) {
@@ -1081,6 +1126,7 @@ function readyWeapon() {
   if (!hasWeapon(player.weapon)) player.weapon = WEAPONS.find(hasWeapon) || player.weapon;
   // the shotgun goes down the tunnel loaded, from the shells you packed
   if (exped() && player.pack.has('shotgun')) player.shells = player.pack.take('shell', GUN.shells);
+  if (exped() && player.pack.has('pumpgun')) { player.pumpN = player.pack.take('shell', PUMP.tube); player.chambered = player.pumpN > 0; }
   if (exped() && player.boltKind === 'fire' && !player.pack.has('fire')) player.boltKind = 'bolt';
   showWeapon();
 }
@@ -1320,7 +1366,7 @@ function drawCamp() {
   $('campWeight').textContent = `${kg(w)} kg packed · walk freely up to ${PACK.cap} kg (treasure needs room too) · at most ${PACK.max} kg`;
   const bar = $('campBar'); bar.style.width = Math.min(100, w / PACK.max * 100) + '%'; bar.classList.toggle('heavy', w > PACK.cap);
   $('campCap').style.left = (PACK.cap / PACK.max * 100) + '%';
-  const armed = ['crossbow', 'sword', 'shotgun'].some(k => campPack[k]);
+  const armed = ['crossbow', 'sword', 'shotgun', 'pumpgun'].some(k => campPack[k]);
   $('campGo').disabled = !armed || w > PACK.max;
   $('campGo').textContent = armed ? (floor.depth > 1 ? 'Go on' : 'Descend into the catacombs') : 'Take a weapon';
 }
@@ -1375,6 +1421,7 @@ function shotFrom(dir, range) {
 }
 function fire() {
   if (player.weapon === 'gun') { fireGun(); return; }
+  if (player.weapon === 'pump') { firePump(); return; }
   if (player.reload > 0 || player.dead) return;
   if (exped()) {
     // each shot takes a bolt from the pack; out of fire bolts, the plain ones
@@ -1424,30 +1471,67 @@ function fireGun() {
   if (player.reload > 0 || player.dead || player.gunReload > 0 || player.swap > 0) return;
   if (player.shells <= 0) { startReload(); return; }
   player.shells--; showShells();
-  player.firedT = time;
-  player.reload = GUN.between; player.recoil = 1.6; player.shake = Math.max(player.shake, 0.22); stats.shots++;
+  player.reload = GUN.between;
+  blast(GUN, flash);
+}
+// the pump: shoot what's chambered, then rack the next one in; fire while loading stops the loading
+function firePump() {
+  if (player.dead || player.swap > 0) return;
+  if (player.loading) { player.loading = false; player.loadT = 0; if (!player.chambered && player.pumpN > 0) startRack(); return; }
+  if (player.reload > 0 || player.rackT > 0 || player.rackDue > 0) return;
+  if (!player.chambered) { if (player.pumpN > 0) startRack(); else startPumpLoad(); return; }
+  player.pumpN--; player.chambered = false; showShells();
+  player.reload = PUMP.between; player.rackDue = 0.16;
+  blast(PUMP, pflash);
+}
+function startRack() { player.rackT = PUMP.rack; player.rackDue = 0; player.ejected = false; sound.rackBack?.(); }
+function startPumpLoad() {
+  if (player.weapon !== 'pump' || player.dead || player.loading || player.pumpN >= PUMP.tube || player.rackT > 0 || player.rackDue > 0 || player.swap > 0) return;
+  if (exped() && !player.pack.has('shell')) { if (time - (player.dryT || -9) > 1) { player.dryT = time; logLine('No shells left!'); } return; }
+  player.loading = true; player.loadT = PUMP.load;
+}
+// racking and loading as time goes by
+function pumpTick(dt) {
+  if (player.rackDue > 0 && (player.rackDue -= dt) <= 0) { player.rackDue = 0; if (player.weapon === 'pump' && !player.dead) startRack(); }
+  if (player.rackT > 0) {
+    player.rackT = Math.max(0, player.rackT - dt);
+    const r = 1 - player.rackT / PUMP.rack;
+    if (!player.ejected && r >= 0.42) { player.ejected = true; if (player.spentIn !== false) pumpEject = 0; player.spentIn = false; }
+    if (player.rackT === 0) { player.chambered = player.pumpN > 0; sound.rackFwd?.(); }
+  }
+  if (player.loading && (player.loadT -= dt) <= 0) {
+    const got = exped() ? player.pack.take('shell', 1) : 1;
+    if (got) { player.pumpN++; sound.shellIn?.(); showShells(); updateHUD(); }
+    if (got && player.pumpN < PUMP.tube && (!exped() || player.pack.has('shell'))) player.loadT = PUMP.load;
+    else { player.loading = false; player.loadT = 0; if (!player.chambered && player.pumpN > 0) startRack(); }
+  }
+}
+// one blast: the flash, the noise, and every pellet on its own path to its own zone
+function blast(G, fl) {
+  player.firedT = time; player.spentIn = true;
+  player.recoil = 1.6; player.shake = Math.max(player.shake, 0.22); stats.shots++;
   player.litT = stats.t + TORCH.blastShow;
   sound.boom();
-  flashT = 0.06; flash.isVisible = true; flashLight.setEnabled(true);
+  flashT = 0.06; fl.isVisible = true; flashLight.setEnabled(true);
   const cdir = aimDir();
-  const { origin, dir: fwd } = shotFrom(cdir, GUN.range);
+  const { origin, dir: fwd } = shotFrom(cdir, G.range);
   const pred = shotPred;
   const hits = [], pvp = new Map();
   let chipped = 0;
-  for (let i = 0; i < GUN.pellets; i++) {
-    const a = Math.random() * Math.PI * 2, r = GUN.spread * (player.aiming ? AIM.spread : 1) * Math.sqrt(Math.random());
+  for (let i = 0; i < G.pellets; i++) {
+    const a = Math.random() * Math.PI * 2, r = G.spread * (player.aiming ? AIM.spread : 1) * Math.sqrt(Math.random());
     const d = aimDir(Math.cos(a) * r, Math.sin(a) * r, 1).subtract(cdir).addInPlace(fwd).normalize();   // the same spread round the true line
-    const pick = scene.pickWithRay(new Ray(origin, d, GUN.range), pred);
+    const pick = scene.pickWithRay(new Ray(origin, d, G.range), pred);
     if (!pick?.hit) continue;
     const pt = pick.pickedPoint;
-    const fallOf = () => pick.distance <= GUN.full ? 1 : Math.max(0.3, 1 - (pick.distance - GUN.full) / GUN.fade);
+    const fallOf = () => pick.distance <= G.full ? 1 : Math.max(0.3, 1 - (pick.distance - G.full) / G.fade);
     if (pick.pickedMesh.metadata.pick === 'player') {
       const { pid, zone } = pick.pickedMesh.metadata, t = pvp.get(pid) || { list: [], pt, d };
-      t.list.push([zone, Math.round(GUN.dmg * fallOf() * 10) / 10]); pvp.set(pid, t);
+      t.list.push([zone, Math.round(G.dmg * fallOf() * 10) / 10]); pvp.set(pid, t);
     } else if (pick.pickedMesh.metadata.pick === 'zone') {
       const { zone, sk } = pick.pickedMesh.metadata;
-      const fall = pick.distance <= GUN.full ? 1 : Math.max(0.3, 1 - (pick.distance - GUN.full) / GUN.fade);
-      hits.push({ sk, zone, d, pt, dmg: Math.round(GUN.dmg * fall * 10) / 10 });
+      const fall = pick.distance <= G.full ? 1 : Math.max(0.3, 1 - (pick.distance - G.full) / G.fade);
+      hits.push({ sk, zone, d, pt, dmg: Math.round(G.dmg * fall * 10) / 10 });
     } else if (chipped++ < 5) stoneChips(pt, 4);
   }
   if (chipped) sound.stoneHit(origin.add(fwd.scale(4)));
@@ -1566,7 +1650,12 @@ function setWeapon(w) {
   if (player.dead || player.weapon === w) return;
   if (!hasWeapon(w)) { logLine(`You left the ${ITEMS[WEAPON_ITEM[w]].name.toLowerCase()} behind`); return; }
   if (player.gunReload > 0) player.gunReload = 0;      // putting the gun away mid-reload: the shells stay as they were
+  if (player.loading || player.rackT > 0 || player.rackDue > 0) { player.loading = false; player.loadT = 0; player.rackT = 0; player.rackDue = 0; player.chambered = false; }   // a half-worked pump: fire racks it
+  // the pump takes both hands: the torch is put out while it's held, and lit again when it goes away
+  if (w === 'pump' && player.torch) { toggleTorch(false, true); player.torchBack = true; logLine('Torch put away: the pump shotgun takes both hands', true); }
+  const back = player.weapon === 'pump' && player.torchBack;
   player.weapon = w; player.swing = 0; player.swap = 0.3; player.blocking = false;
+  if (back) { player.torchBack = false; toggleTorch(true, true); }
   sound.draw();
   showWeapon();
 }
@@ -1574,8 +1663,8 @@ function showWeapon() {
   for (const el of document.querySelectorAll('#weapon span')) el.classList.toggle('on', el.dataset.w === player.weapon);
   $('tBlock').textContent = player.weapon === 'sword' ? 'BLOCK' : 'AIM';     // hold: shield up, or aim down the sights
   $('tFire').textContent = player.weapon === 'sword' ? 'SWING' : 'FIRE';
-  $('tSwap').textContent = { bow: '⇄ 1', sword: '⇄ 2', gun: '⇄ 3' }[player.weapon];
-  $('tReload').hidden = player.weapon !== 'gun';
+  $('tSwap').textContent = { bow: '⇄ 1', sword: '⇄ 2', gun: '⇄ 3', pump: '⇄ 4' }[player.weapon];
+  $('tReload').hidden = player.weapon !== 'gun' && player.weapon !== 'pump';
   $('tBolt').hidden = player.weapon !== 'bow' && player.weapon !== 'sword';
   const fireB = player.boltKind === 'fire', stabS = player.swordMode === 'stab';
   if (player.weapon === 'sword') { $('tBolt').textContent = stabS ? 'STAB' : 'SLASH'; $('tBolt').classList.toggle('down', stabS); }
@@ -1587,6 +1676,8 @@ function showWeapon() {
 function showShells() {
   const n = player.shells ?? GUN.shells;
   $('shells').textContent = '●'.repeat(n) + '○'.repeat(GUN.shells - n);
+  const m = player.pumpN ?? PUMP.tube;
+  $('pshells').textContent = '●'.repeat(m) + '○'.repeat(PUMP.tube - m);
 }
 // is this player holding the shield up towards the attacker?
 function shieldBlocks(p, sk) {
@@ -1643,15 +1734,16 @@ function isLit(p) {
   for (const t of built.torches) { const tp = t.light.position; if (Math.hypot(tp.x - p.x, tp.z - p.z) < TORCH.wallNear) return true; }
   return false;
 }
-function toggleTorch(want = !player.torch) {
+function toggleTorch(want = !player.torch, quiet = false) {
   if (player.dead || want === player.torch) return;
+  if (want && player.weapon === 'pump') { logLine('Both hands are on the pump shotgun: no torch with it'); return; }
   if (want && exped() && player.torchFuel <= 0) {
     if (!player.pack.take('torch')) { logLine('No torches left'); return; }
     player.torchFuel = TORCH_BURN; updateHUD();
   }
   player.torch = want;
   sound.swing();
-  logLine(player.torch ? 'Torch lit' : 'Torch put away — the dead won\'t see you unless you get close', true);
+  if (!quiet) logLine(player.torch ? 'Torch lit' : 'Torch put away — the dead won\'t see you unless you get close', true);
   $('tTorch').classList.toggle('down', !player.torch);
 }
 function wakeNear(x, z, cells = 4) {
@@ -1727,6 +1819,7 @@ function updateHUD() {
     + `<span title="Spare torches">🔦${pk.count('torch')}</span><span class="${w > PACK.cap ? 'heavy' : ''}" title="Pack weight (I opens it)">${kg(w)}/${PACK.cap} kg</span>`;
   $('ammoBow').textContent = ` ${pk.count('bolt')}${pk.count('fire') ? ' · 🔥' + pk.count('fire') : ''}`;
   $('ammoGun').textContent = ` +${pk.count('shell')}`;
+  $('ammoPump').textContent = ` +${pk.count('shell')}`;
   for (const el of document.querySelectorAll('#weapon span')) el.classList.toggle('gone', !hasWeapon(el.dataset.w));
 }
 let popupT = 0, hitT = 0, lastPrompt = '';
@@ -2151,9 +2244,10 @@ input.onKey = code => {
     if (code === 'Digit1') setWeapon('bow');
     else if (code === 'Digit2') setWeapon('sword');
     else if (code === 'Digit3') setWeapon('gun');
+    else if (code === 'Digit4') setWeapon('pump');
     else if (code === 'Swap') cycleWeapon(1);
     else if (code === 'KeyT' || code === 'Torch') toggleTorch();
-    else if (code === 'KeyR' || code === 'Reload') startReload();
+    else if (code === 'KeyR' || code === 'Reload') { if (player.weapon === 'pump') startPumpLoad(); else startReload(); }
     else if (code === 'KeyV' || code === 'View') setView(!view3);
     else if (code === 'KeyB' || code === 'Bolt') { if (player.weapon === 'sword') cycleSword(); else cycleBolt(); }
     else if (code === 'Enter' || code === 'NumpadEnter') openChat();
@@ -2323,6 +2417,8 @@ function tick(dt) {
   player.shieldKick = Math.max(0, player.shieldKick - dt * 4);
   player.reload = Math.max(0, player.reload - dt);
   reloadTick(dt);
+  pumpTick(dt);
+  if (player.weapon === 'pump' && player.pumpN <= 0 && player.reload <= 0 && player.rackT <= 0 && player.rackDue <= 0 && !player.loading && (!exped() || player.pack.has('shell'))) startPumpLoad();   // empty: load by itself
   if (player.weapon === 'gun' && player.shells <= 0 && player.reload <= 0 && (!exped() || player.pack.has('shell'))) startReload();   // both barrels spent: reload by itself
   player.recoil = Math.max(0, player.recoil - dt * 5);
   player.shake = Math.max(0, player.shake - dt);
@@ -2424,20 +2520,24 @@ function render(dt, cmd) {
   poseReload();
   poseBowReload(unzoom);
   gun.position.scaleInPlace(unzoom);
-  if (flashT > 0 && (flashT -= dt) <= 0) { flash.isVisible = false; flashLight.setEnabled(false); }
+  if (flashT > 0 && (flashT -= dt) <= 0) { flash.isVisible = false; pflash.isVisible = false; flashLight.setEnabled(false); }
   if (flash.isVisible) flash.rotation.z = Math.random() * 6;
+  if (pflash.isVisible) pflash.rotation.z = Math.random() * 6;
+  posePump(dt);
+  pump.position.scaleInPlace(unzoom);
   held.setEnabled(!player.dead && !view3);
   const swordOut = player.weapon === 'sword';
-  const gunOut = player.weapon === 'gun';
+  const gunOut = player.weapon === 'gun', pumpOut = player.weapon === 'pump';
   const tk = player.torchK = player.torchK + ((player.torch ? 1 : 0) - player.torchK) * Math.min(1, dt * 7);
   const torchUp = !swordOut && tk > 0.03 && !view3;
   const shieldTorch = swordOut && tk > 0.5 && !view3;
   shTorch.setEnabled(shieldTorch);
   const flameHolder = shieldTorch ? shTorch : torchHand;
   if (flameEmitter.parent !== flameHolder) { flameEmitter.parent = flameHolder; flameEmitter.position.y = shieldTorch ? SHIELD_FLAME : HAND_FLAME; }
-  bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
-  torchHand.position.set(-0.36 * unzoom, (-0.27 - (1 - tk) * 0.55 - reloadDip * 0.45 - ak * 0.12) * unzoom, 0.62 * unzoom); torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
+  bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); pump.setEnabled(pumpOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
+  torchHand.position.set(-0.36 * unzoom, (-0.27 - (1 - tk) * 0.55 - Math.max(reloadDip, pumpDip) * 0.45 - ak * 0.12) * unzoom, 0.62 * unzoom); torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
   gunHand.setEnabled(gunOut && tk < 0.5 && player.gunReload <= 0);
+  pumpHand.setEnabled(pumpOut && !player.loading);
   swordCuff.setEnabled(swordOut); swordArm.setEnabled(swordOut);
   const flameUp = torchUp || shieldTorch;
   if (flameUp !== handFlameOn) { handFlameOn = flameUp; if (!flameUp) { handFlame.ps.stop(); handFlame.sp.stop(); } else { handFlame.ps.start(); handFlame.sp.start(); } }
@@ -2512,6 +2612,7 @@ function render(dt, cmd) {
   const rl = RELOAD[player.weapon], gr = player.weapon === 'gun' && player.gunReload > 0;
   $('reload').classList.toggle('on', gr || (player.reload > 0 && !!rl));
   if (gr) $('reload').firstElementChild.style.width = (1 - player.gunReload / GUN.reload) * 100 + '%';
+  if (player.weapon === 'pump' && player.loading) { $('reload').classList.add('on'); $('reload').firstElementChild.style.width = player.pumpN / PUMP.tube * 100 + '%'; }
   else if (rl) $('reload').firstElementChild.style.width = Math.max(0, 1 - player.reload / rl) * 100 + '%';
   if (popupT > 0 && (popupT -= dt) <= 0) $('popup').classList.remove('on');
   { // what F (USE) would do here
@@ -3313,7 +3414,7 @@ window.__cata = {
   // point the camera at a world position (for tests)
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
   put(x, z, h = null) { player.x = x; player.z = z; if (h !== null) player.h = h; },
-  clear: (x0, z0, x1, z1) => lineOfSight(level, x0, z0, x1, z1), toggleTorch, isLit: p => isLit(p), startReload, get selfAv() { return selfAv; },
+  clear: (x0, z0, x1, z1) => lineOfSight(level, x0, z0, x1, z1), toggleTorch, isLit: p => isLit(p), startReload, setWeapon, startPumpLoad, get selfAv() { return selfAv; },
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
   setWeapon, attack, camera, get stats() { return stats; },

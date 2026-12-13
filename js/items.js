@@ -6,6 +6,7 @@ export const ITEMS = {
   crossbow: { name: 'Crossbow', w: 3.5, kind: 'weapon', weapon: 'bow', icon: '🏹' },
   sword: { name: 'Sword & shield', w: 6, kind: 'weapon', weapon: 'sword', icon: '🗡' },
   shotgun: { name: 'Shotgun', w: 4, kind: 'weapon', weapon: 'gun', icon: '🔫' },
+  pumpgun: { name: 'Pump shotgun', w: 4.5, kind: 'weapon', weapon: 'pump', icon: '🔫' },
   bolt: { name: 'Bolts', w: 0.08, kind: 'ammo', icon: '➶' },
   fire: { name: 'Fire bolts', w: 0.15, kind: 'ammo', icon: '🔥' },
   shell: { name: 'Shells', w: 0.06, kind: 'ammo', icon: '●' },
@@ -21,7 +22,7 @@ export const ITEMS = {
   idol: { name: 'Golden idols', w: 3, kind: 'treasure', value: 300, icon: '🗿' },
 };
 export const KINDS = ['weapon', 'ammo', 'food', 'heal', 'supply', 'treasure'];
-export const WEAPON_ITEM = { bow: 'crossbow', sword: 'sword', gun: 'shotgun' };
+export const WEAPON_ITEM = { bow: 'crossbow', sword: 'sword', gun: 'shotgun', pump: 'pumpgun' };
 
 // carrying more than cap slows you down, up to max, which you cannot go past
 export const PACK = { cap: 28, max: 40, slowest: 0.7 };
@@ -33,7 +34,7 @@ export const HUNGER = { per: 100 / 720, run: 1.8, regenAbove: 55, regen: 0.3, hu
 
 // at camp: what you can take, how much at most, and a sensible first pack
 export const OUTFIT = {
-  limits: { crossbow: 1, sword: 1, shotgun: 1, bolt: 80, fire: 16, shell: 48, ration: 12, torch: 8, bandage: 12, tonic: 0 },
+  limits: { crossbow: 1, sword: 1, shotgun: 1, pumpgun: 1, bolt: 80, fire: 16, shell: 48, ration: 12, torch: 8, bandage: 12, tonic: 0 },
   start: { crossbow: 1, sword: 1, bolt: 30, fire: 4, ration: 4, torch: 3, bandage: 4 },
 };
 
