@@ -115,8 +115,8 @@ For now the Golden Knight is the only great foe, so every round is him, a little
 
 - **Crossbow** (1): 25 damage, long range, one bolt every 2.5 s: after each shot your free hand draws the string back to the catch and lays in a new bolt. The twang wakes the dead nearby.
   **Fire bolts**: while aiming (hold right click), turn the mouse wheel to switch between plain and fire bolts
-  (or press B; phone: the BOLT button). A fire bolt burns on the crossbow, flies where you can see it lighting the
-  walls as it passes, and burns where it lands: about 8 s in a wall, a few seconds on one of the dead (it follows them).
+  (or press B; phone: the BOLT button). A fire bolt burns on the crossbow, flies slowly enough to follow, brightly lighting the
+  walls as it passes, and burns where it lands: about 12 s in a wall, about 5 s on one of the dead (it follows them).
   It hits as hard as a plain bolt, when it gets there. Partners see your fire bolts too. Handy for lighting up a dark
   hall before you walk into it.
 - **Sword and shield** (2): 34 damage per blow, about 2.4 m reach, one swing every 0.5 s. The blade hits whatever
