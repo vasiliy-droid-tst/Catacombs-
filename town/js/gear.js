@@ -111,7 +111,7 @@ const revolve = (scene, pts, t = 24) => MeshBuilder.CreateLathe('grev', { shape:
 // person animation needs (where the prod's tips are, where the string is caught, where the bolt lies, where the
 // hand grips) are exported with it.
 export const XBOW = {
-  tip: new Vector3(0.256, 0.01, 0.256),     // the prod's right tip (the left one mirrors it)
+  tip: new Vector3(0.256, 0.01, 0.15),      // the prod's right tip (the left one mirrors it)
   nut: { y: 0.036, drawn: -0.02 },           // the string's height, and where the nut holds it drawn back
   seat: new Vector3(0, 0.042, 0.16),         // the loaded bolt's middle, lying in the groove against the string
   grip: new Vector3(0, -0.08, -0.14),        // the middle of the pistol grip
@@ -126,9 +126,9 @@ export function buildCrossbow(scene, add, par) {
   // pistol grip under it, raked back a little
   const GR = [[0.0, 0.034, 0.05, -0.128], [-0.05, 0.032, 0.045, -0.136], [-0.11, 0.035, 0.048, -0.148], [-0.145, 0.041, 0.054, -0.155], [-0.158, 0.03, 0.038, -0.158]];
   b.put(loft(scene, 'xbGrip', GR.map(([t, w, d, cz]) => ({ t, c: [0, cz], pts: oval(w, d, 16) })), { axis: 'y' }), 'wood');
-  // the prod: a flat steel bow, thick at the middle and thinning to the tips, swept forward with a little recurve
+  // the prod: a flat steel bow, thick at the middle and thinning to the tips, its limbs bent back towards the shooter
   const path = [];
-  for (let i = 0; i <= 24; i++) { const x = -XBOW.tip.x + (i / 24) * 2 * XBOW.tip.x, a = Math.abs(x) / XBOW.tip.x; path.push(V(x, XBOW.tip.y, 0.214 + 0.03 * a * a + 0.012 * a ** 6)); }
+  for (let i = 0; i <= 24; i++) { const x = -XBOW.tip.x + (i / 24) * 2 * XBOW.tip.x, a = Math.abs(x) / XBOW.tip.x; path.push(V(x, XBOW.tip.y, 0.214 - 0.045 * a * a - 0.019 * a ** 6)); }
   const prod = tube(scene, 'xbProd', path, t => 0.0064 - 0.0024 * Math.abs(t * 2 - 1) ** 1.4, 10);
   deform(prod, (x, y, z) => [x, XBOW.tip.y + (y - XBOW.tip.y) * 1.75, z]);      // taller than it is thick
   b.put(prod, 'steel');
