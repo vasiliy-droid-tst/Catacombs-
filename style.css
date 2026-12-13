@@ -286,3 +286,4 @@ button.alt { background: rgba(60,30,12,0.75); border-color: #c08a3a; }
 #count b.diff { color: #e0603a; font-weight: 600; }
 body[data-diff="ultra"] #count b.diff { color: #ff3020; text-shadow: 0 0 8px rgba(255,40,20,0.6); }
 #diffRow, #ffRow { gap: 8px; }
+#diffBest { margin: -4px 0 6px; font-size: 13px; color: var(--dim, #a89880); text-align: center; min-height: 1em; }

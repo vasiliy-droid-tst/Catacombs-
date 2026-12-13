@@ -268,7 +268,8 @@ Chosen on the start screen (in co-op the host's choice counts for everyone):
 
 Health covers every part, so limbs take longer to cut off too, and it applies to the great foes as well (the
 Golden Knight has 7,200 health on Ultra Nightmare, before the extra for more players). Armour is unchanged.
-The difficulty shows at the top right during play and on the end screen.
+The difficulty shows at the top right during play and on the end screen. Best records (deepest floor and treasure,
+boss-rush rounds) are kept separately for each difficulty, and the start screen shows the ones for the difficulty you pick.
 
 **Friendly fire** (start screen, chosen by the host) decides whether your own side can be hurt in co-op:
 **Bots** (the default: a bot's bolt or sword hurts you if you step into it, and yours hurt them), **Everyone**

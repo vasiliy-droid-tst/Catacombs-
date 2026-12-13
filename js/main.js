@@ -1040,10 +1040,21 @@ function rushTick(dt) {
   if (net) net.send({ t: 'rush', ...rushWire() });
   updateHUD();
 }
+// best records are kept for each difficulty (Normal keeps the keys from before there were difficulties)
+const recordKey = base => diff === 'normal' ? base : `${base}.${diff}`;
+const onDiff = () => diff === 'normal' ? '' : ` on ${D().name}`;
+// the records for the chosen difficulty, under its menu
+function drawBest() {
+  let b = null; try { b = JSON.parse(localStorage.getItem(recordKey('cata.best'))); } catch (e) { /* none */ }
+  const r = +localStorage.getItem(recordKey('cata.rushBest')) || 0, parts = [];
+  if (b?.depth) parts.push(`deepest floor ${b.depth} (${b.gold} gold)`);
+  if (r) parts.push(`boss rush ${r} round${r === 1 ? '' : 's'}`);
+  $('diffBest').textContent = parts.length ? `Best on ${D().name}: ${parts.join(' · ')}` : `No record on ${D().name} yet`;
+}
 function rushSummary() {
-  const n = rush?.cleared || 0, best = +localStorage.getItem('cata.rushBest') || 0;
-  if (n > best) localStorage.setItem('cata.rushBest', n);
-  return `Boss rush: ${n} round${n === 1 ? '' : 's'} won${n > best ? ' · <b>a new best!</b>' : best ? ` · best ${best}` : ''}<br>`;
+  const key = recordKey('cata.rushBest'), n = rush?.cleared || 0, best = +localStorage.getItem(key) || 0;
+  if (n > best) localStorage.setItem(key, n);
+  return `Boss rush: ${n} round${n === 1 ? '' : 's'} won${n > best ? ` · <b>a new best${onDiff()}!</b>` : best ? ` · best${onDiff()} ${best}` : ''}<br>`;
 }
 
 // the dead leave something now and then (host): a moment after they fall
@@ -2102,10 +2113,11 @@ function win() {
 }
 // the expedition's end: how deep, how rich, and the best this device has seen
 function expSummary() {
-  const gold = player.pack?.value() || 0, best = JSON.parse(localStorage.getItem('cata.best') || '{"depth":0,"gold":0}');
+  const key = recordKey('cata.best'), gold = player.pack?.value() || 0;
+  let best; try { best = JSON.parse(localStorage.getItem(key)) || { depth: 0, gold: 0 }; } catch (e) { best = { depth: 0, gold: 0 }; }
   const rec = run.deepest > best.depth || (run.deepest === best.depth && gold > best.gold);
-  if (rec) localStorage.setItem('cata.best', JSON.stringify({ depth: run.deepest, gold }));
-  return `Reached floor ${run.deepest} · ${escapeHtml(floor.name)}<br>Treasure carried: ${gold} gold${rec ? ' · <b>a new best!</b>' : `<br>Best: floor ${best.depth}, ${best.gold} gold`}<br>`;
+  if (rec) localStorage.setItem(key, JSON.stringify({ depth: run.deepest, gold }));
+  return `Reached floor ${run.deepest} · ${escapeHtml(floor.name)}<br>Treasure carried: ${gold} gold${rec ? ` · <b>a new best${onDiff()}!</b>` : `<br>Best${onDiff()}: floor ${best.depth}, ${best.gold} gold`}<br>`;
 }
 function endButtons() {
   for (const id of ['retry', 'again']) $(id).hidden = isGuest();
@@ -2116,6 +2128,7 @@ function summary() {
   const acc = tries ? Math.round(stats.hits / tries * 100) : 0;
   const m = Math.floor(stats.t / 60), s = Math.floor(stats.t % 60).toString().padStart(2, '0');
   const ex = rushMode ? rushSummary() : exped() ? expSummary() : '';
+  drawBest();
   return dmSummary() + (dm ? '' : `Difficulty: ${D().name}<br>`) + ex + `Time ${m}:${s}<br>Laid to rest ${ex ? stats.kills : stats.kills + ' of ' + skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
 }
 
@@ -2798,7 +2811,8 @@ $('botMore').onclick = $('pBotMore').onclick = () => setBotWant(botWant + 1);
 $('botSkill').value = botSkill;
 $('ffSel').value = ffMode;
 $('diffSel').value = diff;
-$('diffSel').onchange = e => { setDiff(e.target.value); localStorage.setItem('cata.diff', diff); };
+$('diffSel').onchange = e => { setDiff(e.target.value); localStorage.setItem('cata.diff', diff); drawBest(); };
+drawBest();
 $('ffSel').onchange = e => { ffMode = e.target.value; localStorage.setItem('cata.ff', ffMode); };
 $('botSkill').onchange = e => { botSkill = e.target.value; localStorage.setItem('cata.botSkill', botSkill); for (const b of bots()) b.bot.skill = botSkill; };
 
