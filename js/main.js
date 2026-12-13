@@ -764,7 +764,7 @@ const stuck = [];
 // A few are kept ready, each with its own light. An unused one lights nothing at all (it must not take one of the
 // few light slots small props have); when one is lit, the meshes near its path put it near the front of their list.
 const fireNone = MeshBuilder.CreateBox('fireNone', { size: 0.01 }, scene); fireNone.isVisible = false; fireNone.isPickable = false; fireNone.setEnabled(false);
-const FIRE = { speed: 40, burn: 8, burnFlesh: 3.5, fade: 1.5, light: 1.9, range: 9 };
+const FIRE = { speed: 28, burn: 12, burnFlesh: 5.5, fade: 2.5, light: 2.6, range: 11 };
 const fireBolts = [0, 1, 2].map(i => {
   const node = new TransformNode('fbolt' + i, scene);
   const mesh = boltTpl.clone('fboltMesh' + i); mesh.parent = node; mesh.position.z = -0.12; mesh.setEnabled(false);
@@ -823,7 +823,7 @@ function fireTick(dt) {
         else Vector3.TransformCoordinatesToRef(it.follow.at, m.getWorldMatrix(), it.node.position);
       }
       const left = it.restFor - it.t;
-      it.light.intensity = FIRE.light * 0.8 * fl * Math.min(1, left / FIRE.fade);
+      it.light.intensity = FIRE.light * fl * Math.min(1, left / FIRE.fade);
       if (left < 0.6 && it.flame.ps.isStarted()) { it.flame.ps.stop(); it.flame.sp.stop(); }
       if (left <= 0) putOut(it);
     }
