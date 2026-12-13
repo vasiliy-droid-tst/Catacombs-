@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0907">
+<title>Catacombs: the town</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Catacombs game view"></canvas>
+<div id="perf" hidden><canvas id="perfGraph" width="360" height="70"></canvas><pre id="perfText">measuring…</pre></div>
+
+<div id="hud" hidden>
+  <div id="vignette"></div>
+  <canvas id="automap" hidden aria-label="Map of explored tunnels"></canvas>
+  <div id="crosshair"><i></i><b class="t"></b><b class="r"></b><b class="bt"></b><b class="l"></b></div>
+  <div id="hitmark" aria-hidden="true">✕</div>
+  <div id="reload"><span></span></div>
+  <div id="popup" aria-live="polite"></div>
+  <div id="bossBar" hidden><div class="bname"></div><div class="bhp"><span class="lag"></span><span class="hp"></span><i class="mark"></i></div><div class="bpoise" title="Poise: parries and hits fill it; when full its guard breaks"><span></span></div></div>
+  <div id="banner" aria-live="polite"></div>
+
+  <div id="target" hidden>
+    <div class="tname">Skeleton</div>
+    <div class="tbody">
+      <svg viewBox="0 0 60 118" width="54" height="106" aria-hidden="true">
+        <circle id="z-head" cx="30" cy="12" r="10"/>
+        <rect id="z-torso" x="19" y="25" width="22" height="38" rx="5"/>
+        <rect id="z-armL" x="7" y="26" width="9" height="40" rx="4"/>
+        <rect id="z-armR" x="44" y="26" width="9" height="40" rx="4"/>
+        <rect id="z-legL" x="19" y="66" width="9.5" height="48" rx="4"/>
+        <rect id="z-legR" x="31.5" y="66" width="9.5" height="48" rx="4"/>
+      </svg>
+      <ul id="zlist"></ul>
+    </div>
+  </div>
+  <ol id="log"></ol>
+
+  <div id="downMsg" hidden>You are down. Your partner can revive you by standing next to you.</div>
+  <div id="revive" hidden></div>
+  <div id="hp">
+    <svg class="me" viewBox="0 0 60 118" width="44" height="86" aria-hidden="true">
+      <circle id="mz-head" cx="30" cy="12" r="10"/>
+      <rect id="mz-torso" x="19" y="25" width="22" height="38" rx="5"/>
+      <rect id="mz-armL" x="7" y="26" width="9" height="40" rx="4"/>
+      <rect id="mz-armR" x="44" y="26" width="9" height="40" rx="4"/>
+      <rect id="mz-legL" x="19" y="66" width="9.5" height="48" rx="4"/>
+      <rect id="mz-legR" x="31.5" y="66" width="9.5" height="48" rx="4"/>
+    </svg>
+    <div class="col"><ul id="mzlist"></ul><label>Vitality</label><div class="bar"><span></span></div>
+      <label class="ex">Food</label><div class="bar food ex"><span id="foodBar"></span></div>
+      <label class="ex">Torch</label><div class="bar torchB ex"><span id="torchBar"></span></div>
+      <div id="supplies" class="ex"></div></div>
+  </div>
+  <div id="count"><span id="left">17</span> restless dead</div>
+  <div id="scoreBoard" hidden></div>
+  <div id="prompt" hidden></div>
+  <button id="tPause" class="tbtn" aria-label="Pause">❚❚</button>
+  <button id="tMap" class="tbtn" aria-label="Toggle map">MAP</button>
+  <button id="tChat" class="tbtn" aria-label="Say something">💬</button>
+  <form id="chatForm" hidden><input id="chatIn" maxlength="140" autocomplete="off" placeholder="Say something… (Enter sends, Esc cancels)" aria-label="Chat message"></form>
+
+  <div id="touch">
+    <div id="stickZone"></div>
+    <div id="lookZone"></div>
+    <div id="stickBase"><div id="stickKnob"></div></div>
+    <button id="tFire" aria-label="Attack">FIRE</button>
+    <button id="tBlock" aria-label="Hold to raise the shield or aim">BLOCK</button>
+    <button id="tSwap" aria-label="Switch weapon">⇄</button>
+    <button id="tReload" aria-label="Reload the shotgun" hidden>RELOAD</button>
+    <button id="tBolt" aria-label="Plain or fire bolts; slash or stab" hidden>BOLT</button>
+    <button id="tJump" aria-label="Jump (and climb a ledge)">JUMP</button>
+    <button id="tLeanL" class="lean" aria-label="Peek left (hold)">◁</button>
+    <button id="tLeanR" class="lean" aria-label="Peek right (hold)">▷</button>
+    <button id="tCrouch" aria-label="Crouch (tap to toggle)">CROUCH</button>
+    <button id="tTorch" aria-label="Put the torch away or light it">TORCH</button>
+    <button id="tView" aria-label="Switch between first and third person">3RD</button>
+    <button id="tUse" class="ex" aria-label="Open, search, pull out a bolt or go down the stairs">USE</button>
+    <button id="tBag" class="ex" aria-label="Open your pack">BAG</button>
+  </div>
+  <div id="weapon"><span data-w="bow">1 · Crossbow<b id="boltKind"></b><i id="ammoBow" class="ex"></i></span><span data-w="sword">2 · Sword &amp; shield<b id="swordKind"></b></span><span data-w="gun">3 · Shotgun <b id="shells">●●</b><i id="ammoGun" class="ex"></i></span><span data-w="pump">4 · Pump <b id="pshells">●●●●●●</b><i id="ammoPump" class="ex"></i></span><span data-w="rifle">5 · AK-74 <b id="rounds">30/30</b><i id="ammoRifle" class="ex"></i></span><span data-w="pistol">6 · Pistol <b id="prounds">12/12</b><i id="ammoPistol" class="ex"></i></span></div>
+</div>
+
+<div id="start" class="screen">
+  <div class="panel">
+    <h1>Catacombs</h1>
+    <p class="lore">Below the chapel the dead do not lie still. Take the torch, the crossbow and the sword, and put them back to rest: bare skeletons, slow hard-to-kill zombies, quick little goblins and their huge brutes.</p>
+    <table class="keys desk">
+      <tr><td>Move</td><td><kbd>W A S D</kbd></td></tr>
+      <tr><td>Run</td><td><kbd>Shift</kbd></td></tr>
+      <tr><td>Look</td><td>Mouse</td></tr>
+      <tr><td>Shoot / swing</td><td>Left click</td></tr>
+      <tr><td>Crossbow / sword &amp; shield / shotgun / pump shotgun / AK-74 / pistol</td><td><kbd>1</kbd> – <kbd>6</kbd> or mouse wheel</td></tr>
+      <tr><td>Aim down the sights (crossbow, shotgun)</td><td>Hold right click</td></tr>
+      <tr><td>Jump (into a ledge to climb up)</td><td><kbd>Space</kbd></td></tr>
+      <tr><td>Crouch (less damage)</td><td>Hold <kbd>Ctrl</kbd> (or <kbd>C</kbd>)</td></tr>
+      <tr><td>Reload (the pump loads a shell at a time: fire to stop; the AK-74 and pistol swap magazines)</td><td><kbd>R</kbd> (or fire when empty)</td></tr>
+      <tr><td>Put torch away / light it (hide in the dark)</td><td><kbd>T</kbd></td></tr>
+      <tr><td>Raise shield</td><td>Hold right click</td></tr>
+      <tr><td>Peek round a corner</td><td>Hold <kbd>Q</kbd> / <kbd>E</kbd></td></tr>
+      <tr><td>Fire bolts / plain bolts</td><td>Mouse wheel while aiming the crossbow (or <kbd>B</kbd>)</td></tr>
+      <tr><td>Sword: slash / stab</td><td>Mouse wheel while holding the shield up (or <kbd>B</kbd>)</td></tr>
+      <tr><td>First / third person view</td><td><kbd>V</kbd></td></tr>
+      <tr><td>Map on / off</td><td><kbd>Tab</kbd> or <kbd>M</kbd></td></tr>
+      <tr><td>Show hit zones</td><td><kbd>H</kbd></td></tr>
+      <tr><td>Chat (bots take orders: "bots follow me")</td><td><kbd>Enter</kbd></td></tr>
+      <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
+    </table>
+    <table class="keys mob">
+      <tr><td>Move</td><td>Left thumb (push far to run)</td></tr>
+      <tr><td>Look</td><td>Drag on the right</td></tr>
+      <tr><td>Shoot / swing</td><td>FIRE (drag it to aim)</td></tr>
+      <tr><td>Switch weapon</td><td>⇄ button</td></tr>
+      <tr><td>Crouch (less damage)</td><td>CROUCH (tap on / off)</td></tr>
+      <tr><td>Aim down the sights</td><td>Hold AIM</td></tr>
+      <tr><td>Jump / climb a ledge</td><td>JUMP</td></tr>
+      <tr><td>Hide in the dark</td><td>TORCH (tap on / off)</td></tr>
+      <tr><td>Reload the shotgun</td><td>RELOAD (or fire when empty)</td></tr>
+      <tr><td>Raise shield</td><td>Hold BLOCK</td></tr>
+      <tr><td>Peek</td><td>Hold ◁ / ▷</td></tr>
+      <tr><td>Map</td><td>MAP button</td></tr>
+      <tr><td>Chat (bots take orders)</td><td>💬 button</td></tr>
+      <tr><td>First / third person</td><td>3RD / 1ST button</td></tr>
+      <tr><td>Fire bolts</td><td>BOLT button (crossbow)</td></tr>
+      <tr><td>Slash / stab</td><td>SLASH button (sword)</td></tr>
+    </table>
+    <p class="tip">Aim matters: the head kills in one bolt, legs make them crawl, arms make them drop their attacks.</p>
+    <div class="row lookRow">Your character
+      <button id="lookM" class="look" aria-pressed="true">Man</button>
+      <button id="lookF" class="look" aria-pressed="false">Woman</button>
+    </div>
+    <div class="row lookRow">Controls
+      <button id="ctlMouse" class="look">Mouse &amp; keyboard</button>
+      <button id="ctlTouch" class="look">Touch</button>
+    </div>
+    <div class="row lookRow" id="botRow">Bots
+      <button id="botLess" class="look" aria-label="One bot fewer">−</button><b id="botN" class="botN">0</b><button id="botMore" class="look" aria-label="One bot more">+</button>
+      <select id="botSkill" aria-label="How well the bots play"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select>
+      <button id="aiBtn" class="look">AI brain…</button>
+    </div>
+    <label class="row" id="diffRow" title="How tough the dead are and how hard they hit (the host's choice in co-op)">Difficulty
+      <select id="diffSel">
+        <option value="easy">Easy: weaker, gentler blows</option>
+        <option value="normal">Normal</option>
+        <option value="hard">Hard: 1.5× health, 1.3× damage</option>
+        <option value="nightmare">Nightmare: 2× health, 1.6× damage</option>
+        <option value="ultra">Ultra Nightmare: 3× health, 2× damage</option>
+      </select>
+    </label>
+    <p id="diffBest"></p>
+    <label class="row" id="ffRow" title="In co-op: can shots and sword blows hurt your own side?">Friendly fire
+      <select id="ffSel"><option value="bots">Bots (they hit you, you hit them)</option><option value="all">Everyone</option><option value="off">Off</option></select>
+    </label>
+    <div id="aiBox" hidden>
+      <p class="aiHelp">Bots can take their orders from an AI model running on <b>this computer</b> (the host's), and talk in chat.
+        Install <b>Ollama</b> from ollama.com, get a model (in a terminal: <code>ollama pull llama3.2</code>), then let this page use it:
+        on Windows run <code>setx OLLAMA_ORIGINS "<span id="aiOrigin"></span>"</code> once and restart Ollama.
+        LM Studio works too: start its server, turn on "Enable CORS", and use the address <code>http://localhost:1234/v1</code>.
+        Use Chrome or Edge, and allow access when the browser asks about apps on this device.</p>
+      <label class="row">Address <input id="aiUrl" spellcheck="false" autocomplete="off"></label>
+      <div class="row"><button id="aiConnect">Connect</button> <select id="aiModel" aria-label="Model"></select></div>
+      <label class="row"><input id="aiOn" type="checkbox"> The AI commands the bots</label>
+      <p id="aiStatus"></p>
+    </div>
+    <label id="modeRow" hidden>Game
+      <select id="modeSel">
+        <option value="coop">Co-op: together against the dead</option>
+        <option value="respawn">Deathmatch: respawn, first to 10 kills</option>
+        <option value="last">Deathmatch: last one standing</option>
+        <option value="rush">Boss rush: the great foes, one after another</option>
+      </select>
+    </label>
+    <label id="revealRow" class="revealRow" hidden><input id="revealBox" type="checkbox"> Show where the others are (on the map, and their names through walls)</label>
+    <button id="go" class="big" disabled>Loading…</button>
+    <button id="rushBtn" class="big alt" disabled title="Fight the great foes one after another, each round harder">Boss rush</button>
+    <div id="coop">
+      <div class="coopTitle">Play online with family or friends (up to 8)</div>
+      <label class="row">Your name <input id="nameIn" maxlength="16" placeholder="e.g. Dad" autocomplete="nickname"></label>
+      <div class="row">
+        <button id="hostBtn" disabled>Host a game</button>
+        <span class="or">or</span>
+        <input id="codeIn" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Room code">
+        <button id="joinBtn" disabled>Join</button>
+      </div>
+      <div id="lobby" hidden>
+        <div id="roomCode" aria-label="Room code"></div>
+        <ul id="roster"></ul>
+        <p id="netStatus"></p>
+        <button id="startCoop" class="big" hidden>Start together</button>
+        <button id="enterBtn" class="big" hidden>Enter the catacombs</button>
+        <button id="leaveBtn">Leave</button>
+      </div>
+    </div>
+    <p id="loading">Carving the tunnels… (about 2 MB the first time)</p>
+    <pre id="err" hidden></pre>
+  </div>
+</div>
+
+<div id="pause" class="screen" hidden>
+  <div class="panel">
+    <h2>Paused</h2>
+    <label class="row">Graphics <select id="qualitySel">
+      <option value="low">Low: fastest (blurrier, rough edges, thinner flames)</option>
+      <option value="medium">Medium: balanced</option>
+      <option value="high">High: sharpest (needs a strong graphics chip)</option>
+    </select> <span id="qualityNote" hidden>Edge smoothing changes the next time the game is opened.</span></label>
+    <div class="row" id="pBotRow">Bots <button id="pBotLess" aria-label="One bot fewer">−</button><b id="pBotN" class="botN">0</b><button id="pBotMore" aria-label="One bot more">+</button></div>
+    <label class="row">Look speed <input id="sens" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
+    <label class="row"><input id="zonesBox" type="checkbox"> Show hit zones</label>
+    <label class="row"><input id="perfBox" type="checkbox"> Show performance (F3)</label>
+    <label class="row"><input id="mapRot" type="checkbox"> Map turns with you</label>
+    <label class="row"><input id="view3Box" type="checkbox"> Third-person view (the camera follows behind you; <kbd>V</kbd> switches)</label>
+    <label class="row"><input id="freeAim" type="checkbox"> Free aim (when aiming, the weapon moves a little before the view turns)</label>
+    <label class="row desk"><input id="pcFull" type="checkbox"> Fullscreen (so Ctrl+W can't close the tab)</label>
+    <button id="resume" class="big">Resume</button>
+    <button id="restart1">Restart</button>
+    <p class="coopNote">In co-op the game keeps going while you are paused.</p>
+  </div>
+</div>
+
+<div id="dead" class="screen" hidden>
+  <div class="panel">
+    <h2>You joined the dead</h2>
+    <p class="stats"></p>
+    <button id="retry" class="big">Rise again</button>
+    <p class="waitHost" hidden>Waiting for the host to start again…</p>
+  </div>
+</div>
+
+<div id="won" class="screen" hidden>
+  <div class="panel">
+    <h2>The catacombs are quiet</h2>
+    <p class="stats"></p>
+    <button id="again" class="big">Play again</button>
+    <p class="waitHost" hidden>Waiting for the host to start again…</p>
+  </div>
+</div>
+
+<div id="bag" class="screen" hidden>
+  <div class="panel bagPanel">
+    <div class="bagCols">
+      <section id="bagFrom" hidden><h3><span id="bagFromName">Chest</span><button id="takeAll" title="Take everything that fits (R)">Take all <kbd class="desk">R</kbd></button></h3><ul id="fromList" class="items"></ul></section>
+      <section><h3>Your pack <span id="bagWeight"></span></h3><ul id="packList" class="items"></ul><p id="bagGold"></p><p id="bagNote"></p></section>
+    </div>
+    <button id="bagClose" class="big">Close <kbd class="desk">I</kbd></button>
+  </div>
+</div>
+
+<div id="camp" class="screen" hidden>
+  <div class="panel campPanel">
+    <h2>The camp at the cave mouth</h2>
+    <p>Pack what you will carry down. Everything weighs something, food and torches run out, and every bolt and
+      shell you fire is gone. Leave room for the treasure below.</p>
+    <ul id="campList" class="items"></ul>
+    <div class="weight"><span id="campBar"></span><i id="campCap"></i></div>
+    <p id="campWeight"></p>
+    <button id="campGo" class="big">Descend into the catacombs</button>
+  </div>
+</div>
+
+<div id="rotate" class="screen" hidden><div class="panel"><p>Turn your phone sideways</p></div></div>
+
+<script>
+// show any start-up problem on screen instead of failing silently
+(function () {
+  var box = document.getElementById('err'), shown = {};
+  window.__showErr = function (msg) {
+    msg = String(msg).slice(0, 400);
+    if (shown[msg]) return; shown[msg] = 1;
+    box.hidden = false; box.textContent += (box.textContent ? '\n' : '') + msg;
+    var st = document.getElementById('start'); if (st && !document.body.classList.contains('playing')) st.hidden = false;
+  };
+  addEventListener('error', function (e) { __showErr('Error: ' + (e.message || (e.target && e.target.src) || e)); }, true);
+  addEventListener('unhandledrejection', function (e) { var r = e.reason; if (r && /pointer ?lock|fullscreen|orientation|play\(\)/i.test(String(r.message || r))) return; __showErr('Error: ' + (r && r.message || r)); });
+  var ce = console.error; console.error = function () { try { __showErr([].slice.call(arguments).join(' ')); } catch (_) {} return ce.apply(console, arguments); };
+  setTimeout(function () { if (!window.__cata) __showErr('The game has not started after 20 seconds. Check your connection and reload the page.'); }, 20000);
+})();
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

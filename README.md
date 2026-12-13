@@ -5,7 +5,9 @@ go deeper**: every floor is bigger, darker and more crowded with the restless de
 shells and torches run out, so spend them carefully. Fight with a crossbow, a sword and shield, a double-barrelled or a pump shotgun, an AK-74 or a pistol:
 **where you hit matters**: every skeleton and zombie tracks damage per body part.
 
-Runs in the browser on PC and phone, with no install needed. Built with [Babylon.js](https://www.babylonjs.com/) (Apache 2.0).
+Runs in the browser on PC and phone, with no install needed. An experimental version set in a ruined modern town at night
+is playable at [/town/](https://vasiliy-droid-tst.github.io/Catacombs-/town/) (source: the `survivor-town` branch; the copy in `town/`
+shares `vendor/` with the main game and keeps its own records and co-op rooms). Built with [Babylon.js](https://www.babylonjs.com/) (Apache 2.0).
 All textures and sounds are generated in code, so the game ships no image or audio files.
 
 ## Hit zones

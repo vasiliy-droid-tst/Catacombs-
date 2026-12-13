@@ -1,10 +1,10 @@
 // Offline cache. Bump VERSION whenever a file changes so phones pick up the new build.
-const VERSION = 'catacombs-v61';
+const VERSION = 'catacombs-v62';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg', 'vendor/babylon.js',
   'js/main.js', 'js/map.js', 'js/physics.js', 'js/zones.js', 'js/level.js', 'js/textures.js', 'js/skeleton.js', 'js/input.js', 'js/audio.js', 'js/automap.js', 'js/net.js', 'js/avatar.js', 'js/outside.js', 'js/shapes.js', 'js/gear.js', 'js/models.js', 'js/bots.js', 'js/brain.js', 'js/items.js', 'js/floors.js', 'js/loot.js', 'js/perf.js', 'js/bestiary.js', 'js/boss.js', 'js/blood.js', 'js/ragdoll.js', 'vendor/peerjs.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('catacombs-') && k !== VERSION).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 self.addEventListener('fetch', e => {
