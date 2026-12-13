@@ -37,6 +37,7 @@ export function gearMats(scene) {
     cord: mk('gCord', 'cloth', new Color3(0.62, 0.52, 0.38), { spec: 0.03, tile: 2 }),
     pitch: mk('gPitch', 'pitch', new Color3(1, 0.95, 0.9), { spec: 0.2, power: 10, strength: 3 }),
     horn: mk('gHorn', null, new Color3(0.8, 0.74, 0.6), { spec: 0.35, power: 30 }),
+    mag: mk('gMag', null, new Color3(0.5, 0.2, 0.1), { spec: 0.25, power: 20 }),   // the rifle's rust-brown magazine
     planks: mk('gPlanks', null, new Color3(0.62, 0.6, 0.58), { spec: 0.05 }),
   };
   // embers glow in the rags whether or not a light falls on them
@@ -338,6 +339,55 @@ export function buildPumpSlide(scene, add, par) {
   for (let i = 0; i < 6; i++) { const g = b.put(turn(cyl(scene, 0.006, 0.058, 0.058, 16), Math.PI / 2), 'iron'); g.scaling.set(0.93, 0.83, 1); g.position.z = -0.06 + i * 0.024; }
   for (const sx of [-1, 1]) b.put(MeshBuilder.CreateBox('pBar', { width: 0.004, height: 0.008, depth: 0.2 }, scene), 'steel').position.set(sx * 0.016, 0.006, -0.16);
   return b.done(add, par, 'pslide');
+}
+// ---- an AK-74 style rifle, in the shotgun's frame (bore along +z, the eye along the top at y 0.05): a stamped
+// receiver, a laminated wooden stock, handguard and pistol grip, a gas tube over the barrel, a slanted muzzle brake.
+// The curved magazine (buildMag) and the charging handle (buildChargeHandle) are apart, so they can move.
+export const RIFLEG = { grip: new Vector3(0, -0.075, -0.1), fore: new Vector3(0, 0.0, 0.22), well: new Vector3(0, -0.012, 0.03), muzzle: 0.6, handle: new Vector3(0.03, 0.03, 0.02) };
+export function buildRifle(scene, add, par) {
+  const b = bin(scene);
+  // receiver, with the top cover's rounded ridge, and the rear trunnion block
+  b.put(loft(scene, 'rRecv', [[-0.17, 0.046, 0.05], [-0.16, 0.05, 0.056], [0.09, 0.05, 0.056], [0.1, 0.046, 0.05]].map(([t, w, h]) => ({ t, c: [0, 0.012], pts: sq(w, h, { p: 0.3 }) }))), 'blued');
+  b.put(loft(scene, 'rCover', [[-0.165, 0.044, 0.02], [0.06, 0.046, 0.02], [0.08, 0.03, 0.012]].map(([t, w, h]) => ({ t, c: [0, 0.042], pts: sq(w, h, { p: 0.7 }) }))), 'blued');
+  b.put(MeshBuilder.CreateBox('rSel', { width: 0.004, height: 0.012, depth: 0.1 }, scene), 'steel').position.set(0.026, 0.02, -0.04);   // the safety lever
+  // barrel, front sight, muzzle brake
+  b.put(turn(cyl(scene, 0.42, 0.017, 0.016, 12), Math.PI / 2), 'blued').position.set(0, 0.022, 0.31);
+  const fs = b.put(MeshBuilder.CreateBox('rFS', { width: 0.016, height: 0.05, depth: 0.025 }, scene), 'blued'); fs.position.set(0, 0.035, 0.47);
+  b.put(turn(cyl(scene, 0.016, 0.004, 0.003, 6), 0), 'steel').position.set(0, 0.068, 0.47);
+  const br = b.put(turn(cyl(scene, 0.075, 0.024, 0.022, 12), Math.PI / 2), 'steel'); br.position.set(0, 0.022, 0.555);
+  b.put(turn(cyl(scene, 0.004, 0.025, 0.025, 12), Math.PI / 2), 'iron').position.set(0, 0.022, 0.593);
+  // gas tube with its wooden top guard, and the lower handguard round the barrel
+  b.put(turn(cyl(scene, 0.25, 0.018, 0.018, 10), Math.PI / 2), 'blued').position.set(0, 0.05, 0.225);
+  b.put(loft(scene, 'rTopG', [[0.105, 0.028, 0.022], [0.29, 0.03, 0.024]].map(([t, w, h]) => ({ t, c: [0, 0.054], pts: sq(w, h, { p: 0.8 }) }))), 'walnut');
+  b.put(loft(scene, 'rFore', [[0.1, 0.05, 0.05], [0.12, 0.054, 0.056], [0.29, 0.05, 0.05], [0.3, 0.044, 0.044]].map(([t, w, h]) => ({ t, c: [0, 0.014], pts: sq(w, h, { p: 0.6 }) }))), 'walnut');
+  // rear sight block and leaf
+  const rs = b.put(MeshBuilder.CreateBox('rRS', { width: 0.03, height: 0.022, depth: 0.04 }, scene), 'blued'); rs.position.set(0, 0.05, 0.085);
+  b.put(MeshBuilder.CreateBox('rLeaf', { width: 0.022, height: 0.006, depth: 0.05 }, scene), 'steel').position.set(0, 0.063, 0.065);
+  // trigger guard, trigger, pistol grip
+  const guard = b.put(MeshBuilder.CreateBox('rGuard', { width: 0.01, height: 0.004, depth: 0.075 }, scene), 'blued'); guard.position.set(0, -0.042, -0.04);
+  const gf = b.put(MeshBuilder.CreateBox('rGuardF', { width: 0.01, height: 0.03, depth: 0.004 }, scene), 'blued'); gf.position.set(0, -0.028, -0.003);
+  b.put(turn(cyl(scene, 0.026, 0.006, 0.004, 6), 0.3), 'steel').position.set(0, -0.026, -0.035);
+  const P = [[-0.012, 0.03, 0.044, -0.082], [-0.05, 0.032, 0.046, -0.093], [-0.1, 0.03, 0.044, -0.108], [-0.112, 0.026, 0.036, -0.112]];
+  b.put(loft(scene, 'rGrip', P.map(([t, w, d, cz]) => ({ t, c: [0, cz], pts: oval(w, d, 14) })), { axis: 'y' }), 'walnut');
+  // the stock: straight, dropping a little, the comb along the top, a steel butt plate
+  const S = [[-0.165, 0.04, 0.048, 0.008], [-0.2, 0.038, 0.05, 0.0], [-0.3, 0.04, 0.08, -0.018], [-0.42, 0.044, 0.11, -0.034], [-0.44, 0.044, 0.112, -0.036]];
+  b.put(loft(scene, 'rStock', S.map(([t, w, h, cy]) => ({ t, c: [0, cy], pts: sq(w, h, { p: 0.5 }) }))), 'walnut');
+  const plate = b.put(turn(cyl(scene, 0.008, 1, 1, 16), Math.PI / 2), 'steel'); plate.scaling.set(0.046, 0.114, 1); plate.position.set(0, -0.036, -0.444);
+  return b.done(add, par, 'rifle');
+}
+// the curved magazine, from the top of the well (its origin) down and forward
+export function buildMag(scene, add, par) {
+  const b = bin(scene);
+  const M = [[0.004, 0.022, 0.07, 0.0], [-0.04, 0.024, 0.074, 0.012], [-0.09, 0.024, 0.076, 0.034], [-0.14, 0.024, 0.078, 0.066], [-0.17, 0.026, 0.082, 0.09]];
+  b.put(loft(scene, 'rMag', M.map(([t, w, d, cz]) => ({ t, c: [0, cz], pts: sq(w, d, { p: 0.4 }) })), { axis: 'y' }), 'mag');
+  return b.done(add, par, 'mag');
+}
+// the charging handle on the right of the receiver
+export function buildChargeHandle(scene, add, par) {
+  const b = bin(scene);
+  b.put(MeshBuilder.CreateBox('rRod', { width: 0.012, height: 0.008, depth: 0.03 }, scene), 'steel').position.set(0.006, 0, 0);
+  b.put(ball(scene, 0.014, 8), 'steel').position.set(0.016, 0, 0.004);
+  return b.done(add, par, 'handle');
 }
 // a whole shotgun for the avatars (the first-person one is built in main.js, with its moving parts)
 export function buildShotgun(scene, add, par) {

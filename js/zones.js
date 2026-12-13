@@ -33,12 +33,12 @@ export const KINDS = {
   necro:    { label: 'Necromancer',     body: 90,  hp: { head: 40, torso: 90, armL: 22, armR: 22, legL: 25, legR: 25 }, damage: 10, bite: 6, orb: 14 },
   // the first great foe: gilded plate that no blow can sever, a blade as long as a man is tall
   knight:   { label: 'The Golden Knight', body: 2400, hp: { head: 1e6, torso: 1e6, armL: 1e6, armR: 1e6, legL: 1e6, legR: 1e6 }, damage: 28, bite: 28, reach: 2.6, boss: true,
-              plate: { bow: 0.55, fire: 0.5, sword: 0.8, stab: 1, gun: 0.6 } },
+              plate: { bow: 0.55, fire: 0.5, sword: 0.8, stab: 1, gun: 0.6, rifle: 0.75 } },
 };
 // armoured versions: a helmet and a breastplate that take most of a blow until they are battered off (arms and legs are bare)
 export const ARMOR = { skeleton: [45, 90], zombie: [60, 120], goblin: [30, 60], brute: [90, 180], archer: [40, 80], ghoul: [45, 90] };
 // how much of a blow gets through plate, by weapon: a stab finds the gaps, a bolt glances off
-export const PIERCE = { bow: 0.3, fire: 0.25, sword: 0.4, stab: 0.75, gun: 0.45, blast: 0.6 };
+export const PIERCE = { bow: 0.3, fire: 0.25, sword: 0.4, stab: 0.75, gun: 0.45, rifle: 0.6, blast: 0.6 };
 
 export function newBody(kind = 'skeleton', armored = false) {
   const K = KINDS[kind] || KINDS.skeleton;

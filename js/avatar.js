@@ -7,7 +7,7 @@ import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, PointLig
 import { makeFlame } from './level.js';
 import { makeSurface } from './textures.js';
 import { V, deform, limb, lathe, tube, curve, bump, smooth, bake, loft } from './shapes.js';
-import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildShotgun, buildPump, buildPumpSlide, PUMPG, buildFist, XBOW } from './gear.js';
+import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildShotgun, buildPump, buildPumpSlide, PUMPG, buildRifle, buildMag, RIFLEG, buildFist, XBOW } from './gear.js';
 
 export const COLORS = ['#3fb6a8', '#e6a03c', '#9a7ff0', '#e0607a', '#6cbf45', '#4f8fe6', '#d9cc4a', '#d9d4c8'];   // up to 8 players
 
@@ -524,6 +524,14 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   buildPump(scene, (m, k, p) => gadd(m, k === 'blued' ? 'iron' : k, p), pmpG);
   buildPumpSlide(scene, gadd, node('apslide', pmpG, V(0, 0.004, PUMPG.slide)));
   const pmpFore = node('apumpfore', pmpG, V(0, -0.04, PUMPG.slide));
+  // the AK-74, its pistol grip in the fist; the left palm under the handguard
+  const rfl = node('arifle', elR, gripR);
+  const rflG = node('arifleg', rfl); rflG.rotation.x = Math.PI / 2; rflG.scaling.setAll(0.9);
+  rflG.position.set(0, RIFLEG.grip.z * 0.9, -RIFLEG.grip.y * 0.9);
+  const radd = (m, k, p) => gadd(m, k === 'blued' ? 'iron' : k, p);
+  buildRifle(scene, radd, rflG);
+  buildMag(scene, radd, node('amag', rflG, RIFLEG.well.clone()));
+  const rflFore = node('arflfore', rflG, V(0, -0.035, RIFLEG.fore.z));
 
   // hit zones for deathmatch: invisible boxes on the joints (the same zones as the undead), off unless enabled
   const hitboxes = [];
@@ -567,7 +575,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // the torch shows (and burns) while it's lit: in the free left hand, or with the shield's grip in the same fist
   const ARM = { upper: 0.28, fore: 0.27 };
   function reachL(tn) {
-    for (const n of [root, body, hips, torso, shR, elR, gun, gunG, pmp, pmpG, tn]) n.computeWorldMatrix(true);
+    for (const n of [root, body, hips, torso, shR, elR, gun, gunG, pmp, pmpG, rfl, rflG, tn]) n.computeWorldMatrix(true);
     const inv = torso.getWorldMatrix().clone().invert();
     const t = Vector3.TransformCoordinates(tn.getAbsolutePosition(), inv).subtractInPlace(shL.position);
     const L1 = ARM.upper, L2 = ARM.fore, D = Math.max(0.05, Math.min(L1 + L2 - 1e-3, t.length()));
@@ -594,7 +602,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     if (w === curW) return;
     curW = w;
     setSword(w === 1);
-    bow.setEnabled(w === 0); gun.setEnabled(w === 2); pmp.setEnabled(w === 3);
+    bow.setEnabled(w === 0); gun.setEnabled(w === 2); pmp.setEnabled(w === 3); rfl.setEnabled(w === 4);
     slung.setEnabled(w !== 0);       // the crossbow goes on the back whenever it isn't in hand
   };
   setWeapon(0);
@@ -639,7 +647,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       const down = target.down ?? target.dead;
       const sw = target.w === 1;
       setWeapon(target.w || 0);
-      setTorch(target.torch !== false && target.w !== 3);   // never a torch with the pump: it takes both hands
+      setTorch(target.torch !== false && target.w < 3);   // never a torch with the pump or rifle: they take both hands
       a.crouchK = lerp(a.crouchK || 0, target.crouch && !down ? 1 : 0, Math.min(1, dt * 10));
       a.air = lerp(a.air || 0, !down && Math.abs(a.vh) > 1.3 ? 1 : 0, Math.min(1, dt * 9));
       // weapon raised while aiming or just after a shot; otherwise carried low
@@ -740,15 +748,15 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           // crossbow / shotgun: carried low, swinging a little as they walk; raised along the look when aiming
           const carryX = -0.42 + s * 0.06 * w, carryE = -0.8 - rk * 0.25;
           shR.rotation.set(lerp(carryX, -1.5 + pitch, ak), 0, lerp(0.18, 0.12, ak)); elR.rotation.x = lerp(carryE, -0.1, ak);   // aimed along the look: pitch + is looking down, and a larger x lowers the arm
-          if (target.w === 3 || (target.w === 2 && !torchShown)) {   // the pump always takes both hands
+          if (target.w >= 3 || (target.w === 2 && !torchShown)) {   // the pump and the rifle always take both hands
             // shotgun in both hands: the right elbow tucked in and the gun brought in front of the chest (the shoulder
             // rolls the arm inwards, which leaves the forearm, and so the gun, pointing ahead), so the left hand reaches
             // the fore-end; raised to the eye when aiming. Pitch + is looking down.
             shR.rotation.set(lerp(-0.25 + s * 0.05 * w, -0.5, ak), 0, lerp(-0.62, -0.66, ak)); elR.rotation.x = lerp(-0.9 - rk * 0.2, -1.07 + pitch, ak);
           }
           const sA = Math.sin(a.phase - 0.35);     // the free arm swings against its leg, trailing it a little
-          if (torchShown && target.w !== 3) { shL.rotation.set(-0.85 - sA * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55 - breath * 0.02; }
-          else if (target.w === 2 || target.w === 3) reachL(target.w === 3 ? pmpFore : gunFore);   // both hands on the shotgun: the left one on the fore-end, wherever it points
+          if (torchShown && target.w < 3) { shL.rotation.set(-0.85 - sA * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55 - breath * 0.02; }
+          else if (target.w >= 2) reachL(target.w === 4 ? rflFore : target.w === 3 ? pmpFore : gunFore);   // both hands on the shotgun: the left one on the fore-end, wherever it points
           else { shL.rotation.set(-0.1 - sA * (0.3 + 0.35 * rk) * w, 0, -0.08 - air * 0.3 - (F ? 0.02 : 0)); elL.rotation.x = -0.2 - rk * 0.9 * w - 0.3 * Math.max(0, sA) * w; }   // torch put away
           // reloading the crossbow (seconds since the shot): it comes down across the chest, the left hand draws the
           // string back, reaches over the shoulder to the quiver and lays a new bolt in
