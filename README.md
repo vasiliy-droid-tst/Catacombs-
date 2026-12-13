@@ -254,6 +254,22 @@ Computer-played adventurers who fight beside you, or against you in a deathmatch
 **Normal** or **Hard** (quick, accurate, aims for heads, blocks most blows). They join a solo game (then **Game** chooses
 co-op or a deathmatch against them) or a hosted one (guests see them like any other partner).
 
+## Difficulty
+
+Chosen on the start screen (in co-op the host's choice counts for everyone):
+
+| | Health of the dead | Damage they do |
+| --- | --- | --- |
+| Easy | ×0.7 | ×0.6 |
+| Normal | ×1 | ×1 |
+| Hard | ×1.5 | ×1.3 |
+| Nightmare | ×2 | ×1.6 |
+| **Ultra Nightmare** | **×3** | **×2** |
+
+Health covers every part, so limbs take longer to cut off too, and it applies to the great foes as well (the
+Golden Knight has 7,200 health on Ultra Nightmare, before the extra for more players). Armour is unchanged.
+The difficulty shows at the top right during play and on the end screen.
+
 **Friendly fire** (start screen, chosen by the host) decides whether your own side can be hurt in co-op:
 **Bots** (the default: a bot's bolt or sword hurts you if you step into it, and yours hurt them), **Everyone**
 (players can hurt each other too) or **Off**. A friendly hit does 60% of its damage, never counts as a kill, and

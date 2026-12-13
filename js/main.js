@@ -11,7 +11,7 @@ import { buildLevel, makeFlame, setFlameQuality, forgetFlames } from './level.js
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
 import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, WEAPON_ITEM, loadSpeed, rollLoot, weightOf, valueOf } from './items.js';
 import { buildContainer } from './loot.js';
-import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch, BONES, BLEEDS, breakPlate, kickCorpses } from './skeleton.js';
+import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch, BONES, BLEEDS, breakPlate, kickCorpses, setHealthScale } from './skeleton.js';
 import { bossParried, BOSS } from './boss.js';
 import { Blood } from './blood.js';
 import { ZONES } from './zones.js';
@@ -741,6 +741,18 @@ let rush = null;           // its rounds: { round, wait, cleared }
 // 'all' (anyone hurts anyone on their side), 'off'. A friendly blow does part of its damage and counts no kill.
 let ffMode = ['bots', 'all', 'off'].includes(localStorage.getItem('cata.ff')) ? localStorage.getItem('cata.ff') : 'bots';
 const FF = { k: 0.6 };
+// difficulty (the host's choice): the dead's health and the damage they do
+const DIFFS = {
+  easy:      { name: 'Easy', hp: 0.7, dmg: 0.6 },
+  normal:    { name: 'Normal', hp: 1, dmg: 1 },
+  hard:      { name: 'Hard', hp: 1.5, dmg: 1.3 },
+  nightmare: { name: 'Nightmare', hp: 2, dmg: 1.6 },
+  ultra:     { name: 'Ultra Nightmare', hp: 3, dmg: 2 },
+};
+let diff = DIFFS[localStorage.getItem('cata.diff')] ? localStorage.getItem('cata.diff') : 'normal';
+const D = () => DIFFS[diff] || DIFFS.normal;
+function setDiff(k) { if (!DIFFS[k]) return; diff = k; setHealthScale(D().hp); document.body.dataset.diff = k; }
+setDiff(diff);
 const isBotId = id => !!(id === myId ? null : remotes.get(id))?.isBot;
 function canHurt(by, pid) {
   if (by === pid) return false;
@@ -1695,7 +1707,8 @@ function updateHUD() {
   document.body.classList.toggle('exped', !!ex);
   if (!ex) { $('count').innerHTML = `<span id="left">${skeletons.filter(s => !s.body.dead).length}</span> restless dead`; return; }
   const pk = player.pack, w = pk.weight();
-  $('count').innerHTML = rushMode ? `Boss rush · round ${Math.max(1, rush?.round || 1)} · <b class="gold">${pk.value()} gold</b>` : `Floor ${floor.depth} · ${escapeHtml(floor.name)} · <b class="gold">${pk.value()} gold</b>`;
+  const dn = diff === 'normal' ? '' : ` · <b class="diff">${D().name}</b>`;
+  $('count').innerHTML = (rushMode ? `Boss rush · round ${Math.max(1, rush?.round || 1)} · <b class="gold">${pk.value()} gold</b>` : `Floor ${floor.depth} · ${escapeHtml(floor.name)} · <b class="gold">${pk.value()} gold</b>`) + dn;
   $('foodBar').style.width = Math.max(0, player.food) + '%';
   $('foodBar').parentElement.classList.toggle('low', player.food < HUNGER.hungry);
   $('torchBar').style.width = Math.max(0, player.torchFuel / TORCH_BURN * 100) + '%';
@@ -1750,6 +1763,7 @@ function flushEvents() {
     if (e.type === 'hurtPlayer') {
       const p = e.target || player;
       if (p.dead) continue;
+      e.dmg = Math.max(1, Math.round(e.dmg * D().dmg));        // the difficulty
       const blk = e.unblockable ? null : shieldBlocks(p, e.at || e.from);
       if (blk) {
         // the shield takes it: a little gets through, unless it was timed perfectly (then the attacker reels;
@@ -2102,7 +2116,7 @@ function summary() {
   const acc = tries ? Math.round(stats.hits / tries * 100) : 0;
   const m = Math.floor(stats.t / 60), s = Math.floor(stats.t % 60).toString().padStart(2, '0');
   const ex = rushMode ? rushSummary() : exped() ? expSummary() : '';
-  return dmSummary() + ex + `Time ${m}:${s}<br>Laid to rest ${ex ? stats.kills : stats.kills + ' of ' + skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
+  return dmSummary() + (dm ? '' : `Difficulty: ${D().name}<br>`) + ex + `Time ${m}:${s}<br>Laid to rest ${ex ? stats.kills : stats.kills + ' of ' + skeletons.length}<br>Bolts ${stats.shots} · sword blows ${stats.swings} · hits ${stats.hits} (${acc}%)<br>Headshots ${stats.heads} · limbs severed ${stats.severed} · blocks ${stats.blocks}`;
 }
 
 // losing the mouse pauses, except just after coming back from the bag (or a menu): the browser can refuse or drop
@@ -2173,10 +2187,11 @@ $('again').onclick = () => startRound();
 // solo or host: start a fresh round (and bring guests along)
 let rushWanted = false;
 function startRound() {
+  setDiff($('diffSel').value);
   setMode(party() ? $('modeSel').value : rushWanted ? 'rush' : 'coop');
   reveal = !party() || $('revealBox').checked;
   newGame();
-  if (net) net.send({ t: 'start', mode: modeName(), reveal, seed: run.seed, ff: ffMode });
+  if (net) net.send({ t: 'start', mode: modeName(), reveal, seed: run.seed, ff: ffMode, diff });
   enterGame();
 }
 $('tPause').onclick = () => pause();
@@ -2782,6 +2797,8 @@ $('botLess').onclick = $('pBotLess').onclick = () => setBotWant(botWant - 1);
 $('botMore').onclick = $('pBotMore').onclick = () => setBotWant(botWant + 1);
 $('botSkill').value = botSkill;
 $('ffSel').value = ffMode;
+$('diffSel').value = diff;
+$('diffSel').onchange = e => { setDiff(e.target.value); localStorage.setItem('cata.diff', diff); };
 $('ffSel').onchange = e => { ffMode = e.target.value; localStorage.setItem('cata.ff', ffMode); };
 $('botSkill').onchange = e => { botSkill = e.target.value; localStorage.setItem('cata.botSkill', botSkill); for (const b of bots()) b.bot.skill = botSkill; };
 
@@ -3064,7 +3081,7 @@ async function hostGame() {
     renderRoster();
     logLine(`${name} joined`, true);
     // joining a game already under way: bring them straight in
-    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), rush: rushWire(), ff: ffMode });
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), rush: rushWire(), ff: ffMode, diff });
     sound.rattle(null);
     return rp;
   };
@@ -3169,6 +3186,7 @@ function onGuestMessage(m) {
   else if (m.t === 'start') {
     setMode(m.mode);
     if (['bots', 'all', 'off'].includes(m.ff)) ffMode = m.ff;
+    setDiff(DIFFS[m.diff] ? m.diff : 'normal');
     reveal = m.reveal !== false;
     newGame(m.seed ?? 0);
     if (m.depth > 1 || m.loot) { enterFloor(m.depth ?? 1, run.seed, m.loot); run.deepest = Math.max(1, m.depth ?? 1); }
@@ -3288,7 +3306,7 @@ window.__cata = {
   setQuality, get quality() { return quality; },
   bots, setBotWant, say, get brain() { return brain; }, get dm() { return dm; }, get chatOpen() { return chatOpen; },
   // a blow on you from this one, as if it struck (tests)
-  hurt: (dmg, sk = skeletons[0]) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target: player }); flushEvents(); },
+  hurt: (dmg, sk = skeletons[0], target = player) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target }); flushEvents(); },
   // the expedition (tests)
   get floor() { return floor; }, get loot() { return loot; }, get run() { return run; }, get built() { return built; },
   enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,

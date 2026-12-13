@@ -59,6 +59,9 @@ function hitbox(scene, name, parent, size, pos, zone, sk) {
   return m;
 }
 
+// the difficulty's health multiplier for everything created from now on (main.js sets it at the start of a game)
+let hpMul = 1;
+export const setHealthScale = k => { hpMul = k > 0 ? k : 1; };
 export function createSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}) {
   if (!eyeMat) {
     eyeMat = new StandardMaterial('eyeMat', scene);
@@ -73,6 +76,13 @@ export function createSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', o
     state: 'dormant', t: 0, phase: Math.random() * 6, wake: 0, hitFlash: 0, eyes: [], hitboxes: {}, nodes: {},
     vy: 0, home: { x, z }, deadT: 0, armored: !!opts.armored, boss: !!st.boss, act: 'melee', cd: 0, cd2: 4 + Math.random() * 4, surf: 0, pose: { roll: 0, lift: 0, off: 0 }, hop: 0,
   };
+  if (hpMul !== 1) {
+    // tougher everywhere: the body, and each part (so limbs take longer to come off too); not a great foe's
+    // unbreakable parts, nor armour
+    const B = sk.body;
+    B.hp = B.max.body = Math.round(B.hp * hpMul);
+    if (!st.boss) for (const z of Object.keys(B.parts)) { B.max[z] = Math.round(B.max[z] * hpMul); B.parts[z].hp = B.max[z]; }
+  }
   if (st.boss) { sk.poise = 0; sk.phase2 = false; sk.tier = opts.tier || 0; sk.body.hp = sk.body.max.body = Math.round(sk.body.hp * (opts.hpScale || 1)); }
   const root = new TransformNode('sk' + id, scene);
   sk.root = root;

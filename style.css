@@ -183,7 +183,7 @@ button.look.on { opacity: 1; border-color: var(--ember); color: var(--ember); }
 .botN { min-width: 1.4em; text-align: center; font-size: 16px; }
 #botRow button.look { opacity: 1; }
 #botRow #botLess, #botRow #botMore { padding: 5px 12px; font-size: 16px; }
-#botSkill, #aiModel { font: inherit; background: var(--panel); color: var(--bone); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
+#botSkill, #aiModel, #diffSel, #ffSel { font: inherit; background: var(--panel); color: var(--bone); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
 #aiBox { text-align: left; margin: 4px 0 10px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 8px; font-size: 13px; color: var(--bone-dim); }
 #aiBox code { font-size: 12px; color: var(--bone); overflow-wrap: anywhere; }
 #aiUrl { flex: 1; min-width: 0; font: 13px ui-monospace, Menlo, monospace; background: var(--panel); color: var(--bone); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 7px; }
@@ -282,3 +282,7 @@ body.mapOn #bossBar { width: min(520px, 50vw); left: calc(50% - 80px); }
 #banner.dead { color: #e8c070; }
 #banner.round { color: #ff8c4a; }
 button.alt { background: rgba(60,30,12,0.75); border-color: #c08a3a; }
+
+#count b.diff { color: #e0603a; font-weight: 600; }
+body[data-diff="ultra"] #count b.diff { color: #ff3020; text-shadow: 0 0 8px rgba(255,40,20,0.6); }
+#diffRow, #ffRow { gap: 8px; }
