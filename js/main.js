@@ -3,13 +3,15 @@ import {
   Engine, Scene, Color3, Color4, Vector3, Matrix, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
   TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion,
 } from '../vendor/babylon.js';
+import { lathe, loft, tube, deform } from './shapes.js';
 import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt } from './map.js';
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame, setFlameQuality } from './level.js';
 import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch } from './skeleton.js';
 import { ZONES } from './zones.js';
-import { makeSprite } from './textures.js';
+import { makeSprite, makeSurface } from './textures.js';
+import { gearMats, sq, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildShield, buildTorch, buildFist, buildGunStock, XBOW, SHIELD_GRIP } from './gear.js';
 import { Input, isTouchDevice } from './input.js';
 import { Sound } from './audio.js';
 import { Automap } from './automap.js';
@@ -131,20 +133,48 @@ function heldMat(src) {
   if (!heldMats[src.name]) {
     // copy colours and share the texture (cloning a DynamicTexture gives a blank one that never becomes ready)
     const m = new StandardMaterial(src.name + '-held', scene);
-    m.diffuseColor = src.diffuseColor.clone(); m.specularColor = src.specularColor.clone();
-    m.diffuseTexture = src.diffuseTexture || null;
-    m.emissiveColor = src.diffuseColor.scale(0.22);     // faces turned from the hand light still read
+    m.diffuseColor = src.diffuseColor.clone(); m.specularColor = src.specularColor.clone(); m.specularPower = src.specularPower;
+    m.diffuseTexture = src.diffuseTexture || null; m.bumpTexture = src.bumpTexture || null;
+    m.emissiveTexture = src.emissiveTexture || null; m.useEmissiveAsIllumination = src.useEmissiveAsIllumination;
+    // faces turned from the hand light still read (a glow of its own, like embers, stays as it is)
+    m.emissiveColor = src.useEmissiveAsIllumination ? src.emissiveColor.clone() : src.diffuseColor.scale(0.22);
     m.fogEnabled = false; m.maxSimultaneousLights = 2; heldMats[src.name] = m;
   }
   return heldMats[src.name];
 }
 const heldMeshes = [];
 function heldMesh(m, mat, parent = held) { m.parent = parent; m.material = heldMat(mat); m.renderingGroupId = 1; m.isPickable = false; heldMeshes.push(m); return m; }
+// what you hold is built by gear.js; add() gives each merged piece its held material
+const GM = gearMats(scene);
+// your own hands: gloved fists closed round what they hold, and sleeved forearms reaching back out of view
+const clothS = makeSurface(scene, 'cloth', { tile: 3 });
+const gloveMat = new StandardMaterial('fpGlove', scene);
+gloveMat.diffuseColor = new Color3(0.4, 0.26, 0.14); gloveMat.specularColor = new Color3(0.14, 0.12, 0.1); gloveMat.specularPower = 18;
+gloveMat.diffuseTexture = GM.leather.diffuseTexture; gloveMat.bumpTexture = GM.leather.bumpTexture;
+gloveMat.fogEnabled = false; gloveMat.maxSimultaneousLights = 2; gloveMat.emissiveColor = new Color3(0.08, 0.05, 0.03);   // so the back of a fist isn't black
+const sleeveMat = new StandardMaterial('fpSleeve', scene);
+sleeveMat.diffuseColor = Color3.FromHexString(COLORS[0]).scale(0.3).add(new Color3(0.12, 0.1, 0.08)).scale(1.3); sleeveMat.specularColor = Color3.Black();
+sleeveMat.diffuseTexture = clothS.diffuse; sleeveMat.bumpTexture = clothS.normal;
+sleeveMat.fogEnabled = false; sleeveMat.maxSimultaneousLights = 2;
+const fpLocal = { glove: gloveMat, face: heldMat(shieldFaceMat(scene, COLORS[0])) };    // first-person-only materials by key
+function fpMesh(m, mat, parent) { m.parent = parent; m.material = mat; m.renderingGroupId = 1; m.isPickable = false; heldMeshes.push(m); return m; }
+function gadd(m, k, p) { return fpLocal[k] ? fpMesh(m, fpLocal[k], p) : heldMesh(m, GM[k], p); }
+// a flared glove cuff and a sleeve, along +y (turned to run from the wrist towards the elbow)
+const gauntlet = () => lathe(scene, 'fpCuff', 0.1, t => 0.05 - 0.017 * t + 0.003 * Math.exp(-((t / 0.08) ** 2)), { tess: 14, steps: 6, round: 0.05 });
+const sleeve = len => lathe(scene, 'fpForearm', len, t => 0.052 - 0.01 * t + 0.004 * Math.sin(t * Math.PI), { tess: 14, steps: 6, round: 0.05 });
+// a fist on a grip (at, axis: the way the thumb end of the fist points, r: the grip's radius), the forearm running
+// off towards dir (towards the camera)
+function fpArm(parent, at, dir, { len = 0.5, axis = Vector3.Up(), r = 0.02, right = true, fwd = null } = {}) {
+  const d = dir.normalizeToNew();
+  const { wrist } = buildFist(scene, gadd, parent, { at, axis, toElbow: d, fwd, right, r });
+  const q = new Quaternion(); Quaternion.FromUnitVectorsToRef(Vector3.Up(), d, q);
+  const cuff = fpMesh(gauntlet(), gloveMat, parent); cuff.rotationQuaternion = q.clone(); cuff.position.copyFrom(wrist.add(d.scale(0.045)));
+  const arm = fpMesh(sleeve(len), sleeveMat, parent); arm.rotationQuaternion = q.clone(); arm.position.copyFrom(wrist.add(d.scale(0.08 + len / 2)));
+}
 // torch in the left hand
 const torchHand = new TransformNode('torchHand', scene); torchHand.parent = held; torchHand.position.set(-0.36, -0.27, 0.62); torchHand.rotation.set(-0.2, 0, 0.22);
-heldMesh(MeshBuilder.CreateCylinder('hstick', { height: 0.5, diameterTop: 0.045, diameterBottom: 0.035, tessellation: 8 }, scene), M.wood, torchHand);
-const wrap = heldMesh(MeshBuilder.CreateCylinder('hwrap', { height: 0.09, diameter: 0.06, tessellation: 8 }, scene), M.iron, torchHand); wrap.position.y = 0.25;
-const flameEmitter = MeshBuilder.CreateBox('flameEm', { size: 0.01 }, scene); flameEmitter.parent = torchHand; flameEmitter.position.y = 0.33; flameEmitter.isVisible = false; flameEmitter.isPickable = false;
+const HAND_FLAME = buildTorch(scene, gadd, torchHand, { bottom: -0.25, head: 0.25 });
+const flameEmitter = MeshBuilder.CreateBox('flameEm', { size: 0.01 }, scene); flameEmitter.parent = torchHand; flameEmitter.position.y = HAND_FLAME; flameEmitter.isVisible = false; flameEmitter.isPickable = false;
 const handFlame = makeFlame(scene, flameEmitter, 0.45);
 handFlame.ps.renderingGroupId = 1; handFlame.sp.renderingGroupId = 1;
 let handFlameOn = true;     // our own flag: a stopped particle system still reports isStarted()
@@ -152,15 +182,14 @@ let handFlameOn = true;     // our own flag: a stopped particle system still rep
 // the ranged weapons hang from a pivot at the eye, which turns with free aim so the sights stay lined up
 const aimPivot = new TransformNode('aimPivot', scene); aimPivot.parent = held;
 const bow = new TransformNode('crossbow', scene); bow.parent = aimPivot; bow.position.set(0.2, -0.24, 0.56); bow.scaling.setAll(0.8);
-const wood = M.wood, iron = M.iron;
-heldMesh(MeshBuilder.CreateBox('stock', { width: 0.05, height: 0.06, depth: 0.5 }, scene), wood, bow).position.z = -0.02;
-heldMesh(MeshBuilder.CreateBox('grip', { width: 0.045, height: 0.13, depth: 0.05 }, scene), wood, bow).position.set(0, -0.08, -0.14);
-const limbL = heldMesh(MeshBuilder.CreateBox('limbL', { width: 0.26, height: 0.02, depth: 0.025 }, scene), iron, bow); limbL.position.set(-0.13, 0.01, 0.22); limbL.rotation.y = 0.28;
-const limbR = heldMesh(MeshBuilder.CreateBox('limbR', { width: 0.26, height: 0.02, depth: 0.025 }, scene), iron, bow); limbR.position.set(0.13, 0.01, 0.22); limbR.rotation.y = -0.28;
-// the string runs from each limb tip back to the catch: a V when drawn, straight across once loosed
-const BOW_TIP = { x: 0.13 + 0.13 * Math.cos(0.28), y: 0.01, z: 0.22 + 0.13 * Math.sin(0.28) };
-const BOW_NUT = { y: 0.036, drawn: -0.02 };      // the catch the string is pulled back to (on top of the stock)
-const strings = [-1, 1].map(sx => { const m = heldMesh(MeshBuilder.CreateBox('string', { width: 0.006, height: 0.006, depth: 1 }, scene), M.bone, bow); m.sx = sx; return m; });
+buildCrossbow(scene, gadd, bow);
+// the string runs from each prod tip back to the nut: a V when drawn, straight across once loosed
+const BOW_TIP = XBOW.tip, BOW_NUT = XBOW.nut;
+const strings = [-1, 1].map(sx => {
+  const m = MeshBuilder.CreateCylinder('string', { height: 1, diameter: 0.0055, tessellation: 6 }, scene);
+  m.rotation.x = Math.PI / 2; m.bakeCurrentTransformIntoVertices();      // along z, a metre long (scaled to fit)
+  heldMesh(m, GM.cord, bow); m.sx = sx; return m;
+});
 function drawString(nz) {
   for (const m of strings) {
     const dx = -m.sx * BOW_TIP.x, dy = BOW_NUT.y - BOW_TIP.y, dz = nz - BOW_TIP.z, len = Math.hypot(dx, dy, dz);
@@ -171,30 +200,22 @@ function drawString(nz) {
 }
 drawString(BOW_NUT.drawn);
 // the loaded bolt lies in the groove with its back end on the string
-const loadedBolt = heldMesh(MeshBuilder.CreateCylinder('lbolt', { height: 0.36, diameter: 0.012, tessellation: 6 }, scene), wood, bow);
-loadedBolt.rotation.x = Math.PI / 2; loadedBolt.position.set(0, 0.042, BOW_NUT.drawn + 0.18);
+const loadedBolt = buildBolt(scene, gadd, bow);
+loadedBolt.rotation.x = Math.PI / 2; loadedBolt.position.set(0, XBOW.seat.y, BOW_NUT.drawn + 0.18);
+const boltParts = [loadedBolt, ...loadedBolt.getChildMeshes()];
+const showBolt = on => { for (const m of boltParts) m.isVisible = on; };
 // a fire bolt's head burns while it sits loaded
-const fireTipEm = MeshBuilder.CreateBox('fireTipEm', { size: 0.005 }, scene); fireTipEm.parent = loadedBolt; fireTipEm.position.y = 0.15; fireTipEm.isVisible = false; fireTipEm.isPickable = false;
+const fireTipEm = MeshBuilder.CreateBox('fireTipEm', { size: 0.005 }, scene); fireTipEm.parent = loadedBolt; fireTipEm.position.y = 0.17; fireTipEm.isVisible = false; fireTipEm.isPickable = false;
 const fireTip = makeFlame(scene, fireTipEm, 0.28); fireTip.ps.stop(); fireTip.sp.stop();
 let fireTipOn = false;
-const tip = heldMesh(MeshBuilder.CreateCylinder('ltip', { height: 0.05, diameterTop: 0, diameterBottom: 0.025, tessellation: 6 }, scene), iron, loadedBolt); tip.position.y = 0.2;
 
 // sword in the right hand
-const steel = new StandardMaterial('steelMat', scene);
-steel.diffuseColor = new Color3(0.5, 0.52, 0.55); steel.specularColor = new Color3(0.9, 0.85, 0.75);
+const steel = GM.steel;
 const sword = new TransformNode('sword', scene); sword.parent = held; sword.scaling.setAll(0.85);
-heldMesh(MeshBuilder.CreateCylinder('sgrip', { height: 0.15, diameter: 0.032, tessellation: 8 }, scene), wood, sword);
-heldMesh(MeshBuilder.CreateSphere('spommel', { diameter: 0.05, segments: 6 }, scene), iron, sword).position.y = -0.09;
-heldMesh(MeshBuilder.CreateBox('sguard', { width: 0.2, height: 0.03, depth: 0.04 }, scene), iron, sword).position.y = 0.09;
-const blade = heldMesh(MeshBuilder.CreateBox('sblade', { width: 0.05, height: 0.62, depth: 0.012 }, scene), steel, sword); blade.position.y = 0.41;
-heldMesh(MeshBuilder.CreateCylinder('stip', { height: 0.08, diameterTop: 0, diameterBottom: 0.05, tessellation: 4 }, scene), steel, sword).position.y = 0.76;
-heldMesh(MeshBuilder.CreateBox('sfuller', { width: 0.012, height: 0.5, depth: 0.014 }, scene), iron, sword).position.y = 0.38;
-// round wooden shield on the left arm
+buildSword(scene, gadd, sword);
+// round wooden shield on the left arm, painted in your colour on the side the others see
 const shield = new TransformNode('shield', scene); shield.parent = held;
-const disc = heldMesh(MeshBuilder.CreateCylinder('shdisc', { height: 0.035, diameter: 0.52, tessellation: 20 }, scene), wood, shield); disc.rotation.x = Math.PI / 2;
-const rim = heldMesh(MeshBuilder.CreateTorus('shrim', { diameter: 0.52, thickness: 0.03, tessellation: 24 }, scene), iron, shield); rim.rotation.x = Math.PI / 2;
-heldMesh(MeshBuilder.CreateSphere('shboss', { diameter: 0.12, segments: 8 }, scene), iron, shield).position.z = 0.03;
-for (const a of [0, Math.PI / 2]) { const band = heldMesh(MeshBuilder.CreateBox('shband', { width: 0.5, height: 0.03, depth: 0.04 }, scene), iron, shield); band.rotation.z = a; }
+const shieldParts = buildShield(scene, gadd, shield, { R: 0.26 });
 // keyframes for the swing: [progress, x, y, z, rotX, rotZ]
 const SWING_KEYS = [
   [0, 0.3, -0.32, 0.55, 0.35, 0.3],
@@ -219,52 +240,45 @@ function swingPose(s, keys = SWING_KEYS) {
   return a.map((v, j) => v + (b[j] - v) * k);
 }
 
-// your own hands: a gloved fist on each thing you hold, and a sleeved forearm reaching back out of view
-const gloveMat = new StandardMaterial('fpGlove', scene);
-gloveMat.diffuseColor = new Color3(0.3, 0.19, 0.1); gloveMat.specularColor = new Color3(0.12, 0.1, 0.08); gloveMat.fogEnabled = false; gloveMat.maxSimultaneousLights = 2; gloveMat.emissiveColor = new Color3(0.07, 0.045, 0.025);   // so the back of a fist isn't a black block
-const sleeveMat = new StandardMaterial('fpSleeve', scene);
-sleeveMat.diffuseColor = Color3.FromHexString(COLORS[0]).scale(0.3).add(new Color3(0.12, 0.1, 0.08)); sleeveMat.specularColor = Color3.Black(); sleeveMat.fogEnabled = false; sleeveMat.maxSimultaneousLights = 2;
-function fpMesh(m, mat, parent) { m.parent = parent; m.material = mat; m.renderingGroupId = 1; m.isPickable = false; heldMeshes.push(m); return m; }
-// grip: where the fist closes (parent's local space); dir: the way the forearm runs from the fist, towards the camera
-function fpArm(parent, grip, dir, { len = 0.5, fist = [0.08, 0.1, 0.085] } = {}) {
-  const d = dir.normalizeToNew();
-  const q = new Quaternion(); Quaternion.FromUnitVectorsToRef(Vector3.Up(), d, q);
-  fpMesh(MeshBuilder.CreateBox('fpFist', { width: fist[0], height: fist[1], depth: fist[2] }, scene), gloveMat, parent).position.copyFrom(grip);
-  const cuff = fpMesh(MeshBuilder.CreateCylinder('fpCuff', { height: 0.11, diameterTop: 0.085, diameterBottom: 0.1, tessellation: 10 }, scene), gloveMat, parent);
-  cuff.rotationQuaternion = q.clone(); cuff.position.copyFrom(grip.add(d.scale(0.09)));
-  const arm = fpMesh(MeshBuilder.CreateCylinder('fpForearm', { height: len, diameterTop: 0.08, diameterBottom: 0.1, tessellation: 10 }, scene), sleeveMat, parent);
-  arm.rotationQuaternion = q.clone(); arm.position.copyFrom(grip.add(d.scale(0.12 + len / 2)));
-}
-// sword hand: the fist rides on the grip; the forearm runs from it back to a fixed elbow, so it follows every swing
-fpMesh(MeshBuilder.CreateBox('fpFist', { width: 0.075, height: 0.11, depth: 0.08 }, scene), gloveMat, sword);
-const swordCuff = fpMesh(MeshBuilder.CreateCylinder('fpCuff', { height: 0.11, diameterTop: 0.085, diameterBottom: 0.1, tessellation: 10 }, scene), gloveMat, held);
-const swordArm = fpMesh(MeshBuilder.CreateCylinder('fpForearm', { height: 1, diameterTop: 0.08, diameterBottom: 0.1, tessellation: 10 }, scene), sleeveMat, held);
-swordCuff.rotationQuaternion = new Quaternion(); swordArm.rotationQuaternion = new Quaternion();
+// sword hand: the fist rides on the grip; the forearm runs from its wrist back to a fixed elbow, so it follows every
+// swing. The fist is shaped for the way the forearm leaves the grip at rest.
 const SWORD_ELBOW = new Vector3(0.36, -0.78, 0.12);
-const tmpV = new Vector3();
+const SW_REST = SWING_KEYS[0];
+const swordFist = buildFist(scene, gadd, sword, {
+  axis: Vector3.Up(), right: true, r: 0.0172,
+  toElbow: Vector3.TransformNormal(SWORD_ELBOW.subtract(new Vector3(SW_REST[1], SW_REST[2], SW_REST[3])), Matrix.RotationYawPitchRoll(0, SW_REST[4], SW_REST[5]).transpose()),
+});
+const swordCuff = fpMesh(gauntlet(), gloveMat, held);
+const swordArm = fpMesh(sleeve(1), sleeveMat, held);
+swordCuff.rotationQuaternion = new Quaternion(); swordArm.rotationQuaternion = new Quaternion();
+const tmpV = new Vector3(), tmpM = new Matrix(), tmpQ = new Quaternion(), wristV = new Vector3();
 function poseSwordArm() {
-  const grip = sword.position;                         // the grip is the sword's origin
-  SWORD_ELBOW.subtractToRef(grip, tmpV);
+  // the wrist where the sword's pose puts it
+  Quaternion.RotationYawPitchRollToRef(sword.rotation.y, sword.rotation.x, sword.rotation.z, tmpQ);
+  Matrix.ComposeToRef(sword.scaling, tmpQ, sword.position, tmpM);
+  Vector3.TransformCoordinatesToRef(swordFist.wrist, tmpM, wristV);
+  SWORD_ELBOW.subtractToRef(wristV, tmpV);
   const len = tmpV.length(); tmpV.scaleInPlace(1 / len);
   Quaternion.FromUnitVectorsToRef(Vector3.Up(), tmpV, swordArm.rotationQuaternion);
   swordCuff.rotationQuaternion.copyFrom(swordArm.rotationQuaternion);
-  swordCuff.position.set(grip.x + tmpV.x * 0.08, grip.y + tmpV.y * 0.08, grip.z + tmpV.z * 0.08);
-  const a = 0.12, b = len + 0.15;                      // forearm from just past the cuff to beyond the elbow
-  swordArm.scaling.y = b - a;
-  swordArm.position.set(grip.x + tmpV.x * (a + b) / 2, grip.y + tmpV.y * (a + b) / 2, grip.z + tmpV.z * (a + b) / 2);
+  const c = 0.045 * 0.85;
+  swordCuff.position.set(wristV.x + tmpV.x * c, wristV.y + tmpV.y * c, wristV.z + tmpV.z * c);
+  swordCuff.scaling.setAll(0.85);
+  const a = 0.07, b = len + 0.15;                      // forearm from inside the cuff to beyond the elbow
+  swordArm.scaling.set(0.85, b - a, 0.85);
+  swordArm.position.set(wristV.x + tmpV.x * (a + b) / 2, wristV.y + tmpV.y * (a + b) / 2, wristV.z + tmpV.z * (a + b) / 2);
 }
-fpArm(shield, new Vector3(0.02, -0.02, -0.07), new Vector3(-0.25, -0.35, -0.9), { fist: [0.1, 0.08, 0.06] }); // behind the shield
+fpArm(shield, SHIELD_GRIP.add(new Vector3(0.012, 0, 0)), new Vector3(-0.25, -0.35, -0.9), { axis: new Vector3(1, 0, 0), right: false, r: 0.0135 }); // on the grip behind the boss
 // the torch gripped with the shield's handle in the same fist, rising past the shield's upper left rim (the flame
 // moves over to it while the sword is out)
-const shTorch = new TransformNode('shTorch', scene); shTorch.parent = shield; shTorch.position.set(0.05, -0.02, -0.1); shTorch.rotation.set(-0.25, 0, -0.22);
-heldMesh(MeshBuilder.CreateCylinder('shstick', { height: 0.52, diameterTop: 0.045, diameterBottom: 0.035, tessellation: 8 }, scene), M.wood, shTorch).position.y = 0.2;
-heldMesh(MeshBuilder.CreateCylinder('shwrap', { height: 0.09, diameter: 0.06, tessellation: 8 }, scene), M.iron, shTorch).position.y = 0.45;
-fpArm(bow, new Vector3(0, -0.1, -0.14), new Vector3(0.2, -0.45, -0.85));                                // crossbow grip
+const shTorch = new TransformNode('shTorch', scene); shTorch.parent = shield; shTorch.position.set(0.04, -0.01, -0.062); shTorch.rotation.set(-0.25, 0, -0.22);
+const SHIELD_FLAME = buildTorch(scene, gadd, shTorch, { bottom: -0.06, head: 0.45 });
+fpArm(bow, XBOW.grip, new Vector3(0.2, -0.45, -0.85), { axis: XBOW.gripAxis, r: 0.021 });              // crossbow grip
 // crossbow reload (seconds after the shot): the bow turns to show its top, the left hand hooks the string back to
 // the catch, fetches a new bolt and lays it in the groove, then goes back to the torch
 const XR = { present: [0, 0.3], reach: [0.15, 0.55], draw: [0.55, 1.25], fetch: [1.25, 1.6], lay: [1.6, 2.05], away: [2.05, 2.4], back: [2.15, 2.5] };
 const xbHand = new TransformNode('xbHand', scene); xbHand.parent = bow;
-fpArm(xbHand, Vector3.Zero(), new Vector3(-0.5, -0.65, -0.35), { fist: [0.075, 0.06, 0.08] });
+fpArm(xbHand, Vector3.Zero(), new Vector3(-0.5, -0.65, -0.35), { axis: new Vector3(0.3, 0.2, 1), right: false, r: 0.006 });
 xbHand.setEnabled(false);
 const XB_OUT = new Vector3(-0.42, -0.3, -0.2), XB_PICK = new Vector3(-0.26, 0.02, -0.12), XB_CARRY = new Vector3(0, -0.035, 0.07);   // hand → bolt
 function poseBowReload(unzoom) {
@@ -293,13 +307,13 @@ function poseBowReload(unzoom) {
   xbHand.setEnabled(!!hand && !view3);
   if (hand) { xbHand.position.copyFrom(hand); xbHand.rotation.set(0, 0, 0); }
   // the new bolt: in the hand from the fetch, laid in the groove
-  loadedBolt.isVisible = !on || e >= XR.fetch[1];
+  showBolt(!on || e >= XR.fetch[1]);
   if (on && e >= XR.fetch[1] && e < XR.lay[1] && hand) { loadedBolt.position.copyFrom(hand.add(XB_CARRY)); loadedBolt.rotation.set(Math.PI / 2 - 0.25 * (1 - k(XR.lay)), 0.4 * (1 - k(XR.lay)), 0); }
   else { loadedBolt.position.copyFrom(seat); loadedBolt.rotation.set(Math.PI / 2, 0, 0); }
   // the torch hand drops out of the way meanwhile
   if (on) reloadDip = Math.max(reloadDip, smooth(0, 0.25, e) * (1 - smooth(XR.away[0], XR.back[1], e)));
 }
-fpArm(torchHand, new Vector3(0, -0.02, 0), new Vector3(-0.2, -0.55, -0.8), { fist: [0.09, 0.11, 0.09] }); // torch hand
+fpArm(torchHand, new Vector3(0, -0.02, 0), new Vector3(-0.2, -0.55, -0.8), { right: false, r: 0.019 }); // torch hand
 
 // double-barrelled shotgun in the right hand; the left hand joins it on the fore-end once the torch is put away.
 // The barrels hang on a hinge at the front of the action, so the gun can break open to reload.
@@ -308,7 +322,8 @@ const gunBarrels = new TransformNode('shotgunBarrels', scene); gunBarrels.parent
 const boreMat = new StandardMaterial('gunBore', scene); boreMat.diffuseColor = new Color3(0.02, 0.02, 0.02); boreMat.specularColor = Color3.Black();
 const brass = new StandardMaterial('gunBrass', scene); brass.diffuseColor = new Color3(0.62, 0.48, 0.22); brass.specularColor = new Color3(0.8, 0.65, 0.35); brass.emissiveColor = new Color3(0.12, 0.09, 0.04);
 const blued = new StandardMaterial('gunBlued', scene); blued.diffuseColor = new Color3(0.2, 0.22, 0.26); blued.specularColor = new Color3(0.7, 0.72, 0.8); blued.specularPower = 48;
-const walnut = new StandardMaterial('gunWalnut', scene); walnut.diffuseColor = new Color3(0.42, 0.22, 0.1); walnut.specularColor = new Color3(0.3, 0.2, 0.12); walnut.specularPower = 24;
+blued.bumpTexture = GM.steel.bumpTexture;
+const walnut = GM.walnut;
 const hullMat = new StandardMaterial('shellHull', scene); hullMat.diffuseColor = new Color3(0.6, 0.09, 0.07); hullMat.specularColor = new Color3(0.25, 0.1, 0.1);
 // parts along z (cylinders are turned so their top points down the barrel)
 const gcyl = (n, h, d, mat, x, y, z, { t = 12, top = d, par = gun } = {}) => {
@@ -324,8 +339,10 @@ for (const sx of [-1, 1]) {
   gcyl('gbore', 0.006, 0.02, boreMat, sx * 0.0165, 0.032, 0.622, { t: 10, par: gunBarrels });
   gcyl('gchamber', 0.004, 0.024, boreMat, sx * 0.0165, 0.032, -0.001, { t: 10, par: gunBarrels });   // seen when broken open
 }
-gbox('grib', 0.012, 0.009, 0.6, steel, 0, 0.05, 0.31, 0, gunBarrels);
-gbox('gribLow', 0.01, 0.012, 0.5, blued, 0, 0.012, 0.33, 0, gunBarrels);
+// the ribs: a sighting rib along the top, rounded, and a filler rib underneath
+const rib = (n, w, h, y, z0, z1, mat) => heldMesh(loft(scene, n, [{ t: z0, c: [0, y], pts: sq(w, h, { p: 0.55, n: 12 }) }, { t: z1, c: [0, y], pts: sq(w * 0.85, h, { p: 0.55, n: 12 }) }]), mat, gunBarrels);
+rib('grib', 0.012, 0.009, 0.05, 0.01, 0.61, steel);
+rib('gribLow', 0.01, 0.012, 0.012, 0.08, 0.58, blued);
 gball('gbead', 0.011, brass, 0, 0.058, 0.6, gunBarrels);
 gball('gbeadMid', 0.007, brass, 0, 0.056, 0.36, gunBarrels);
 const swivel = heldMesh(MeshBuilder.CreateTorus('gswivel', { diameter: 0.022, thickness: 0.004, tessellation: 10 }, scene), steel, gunBarrels);
@@ -334,29 +351,28 @@ gbox('glump', 0.026, 0.022, 0.06, steel, 0, 0.008, 0.035, 0, gunBarrels);       
 // fore-end: rounded walnut with a steel latch at its tip
 const fore = gcyl('gfore', 0.22, 0.07, walnut, 0, 0.002, 0.17, { top: 0.062, par: gunBarrels, t: 16 }); fore.scaling.set(0.95, 1, 0.6);
 gbox('gforeTip', 0.03, 0.016, 0.02, steel, 0, -0.008, 0.285, 0, gunBarrels);
-// the action: a steel body with a rounded belly, a standing breech with ball fences, engraved brass side plates
-gbox('greceiver', 0.064, 0.05, 0.125, steel, 0, 0.03, -0.063);
+// the action: a steel body with a rounded belly, a standing breech with ball fences, engraved brass side plates;
+// the stock: a slim wrist into a pistol grip, a raised comb, a butt dropping into the shoulder (gear.js)
+buildGunStock(scene, (m, k, p) => k === 'blued' ? heldMesh(m, blued, p) : gadd(m, k, p), gun);
 const belly = gcyl('gbelly', 0.125, 0.064, steel, 0, 0.006, -0.063, { t: 16 }); belly.scaling.set(1, 1, 0.55);
 gbox('gbreech', 0.064, 0.05, 0.014, steel, 0, 0.028, -0.12);
 for (const sx of [-1, 1]) {
   gball('gfence', 0.024, steel, sx * 0.022, 0.044, -0.118);
-  gbox('gplate', 0.004, 0.05, 0.1, brass, sx * 0.0335, 0.022, -0.065);
+  const plate = heldMesh(MeshBuilder.CreateCylinder('gplate', { height: 0.004, diameter: 1, tessellation: 18 }, scene), brass, gun);
+  plate.rotation.z = Math.PI / 2; plate.scaling.set(0.046, 1, 0.1); plate.position.set(sx * 0.0335, 0.024, -0.065);
   gball('gscrew', 0.008, steel, sx * 0.036, 0.03, -0.035);
-  const hammer = gbox('ghammer', 0.01, 0.036, 0.016, blued, sx * 0.022, 0.058, -0.13, -0.55);
-  gbox('gspur', 0.012, 0.008, 0.022, blued, 0, 0.022, -0.008, 0.5, hammer);             // thumb spur
+  // hammers: a flat neck rising from the lock and curling back into a chequered thumb spur
+  const cx = sx * 0.022, hammer = tube(scene, 'ghammer', [new Vector3(cx, 0.044, -0.122), new Vector3(cx, 0.06, -0.126), new Vector3(cx, 0.071, -0.136), new Vector3(cx, 0.075, -0.15), new Vector3(cx, 0.072, -0.162)], t => 0.0058 - 0.0016 * t, 8);
+  deform(hammer, (x, y, z) => [cx + (x - cx) * 0.65, y, z]);
+  heldMesh(hammer, blued, gun);
 }
-const lever = gbox('glever', 0.013, 0.008, 0.065, blued, 0.01, 0.058, -0.09); lever.rotation.y = 0.3;   // top lever: swings over to open
+// top lever: swings over to open; a flat tongue widening to a thumb piece at the back
+const lever = heldMesh(loft(scene, 'glever', [[-0.034, 0.019, 0.006], [-0.022, 0.014, 0.008], [0.02, 0.011, 0.008], [0.032, 0.007, 0.006]].map(([t, w, h]) => ({ t, pts: sq(w, h, { p: 0.5, n: 14 }) }))), blued, gun);
+lever.position.set(0.01, 0.058, -0.09); lever.rotation.y = 0.3;
 gbox('gtang', 0.016, 0.006, 0.05, blued, 0, 0.026, -0.15, 0.1);                                    // safety tang
 const guard = heldMesh(MeshBuilder.CreateTorus('gguard', { diameter: 0.055, thickness: 0.006, tessellation: 16 }, scene), blued, gun);
 guard.position.set(0, -0.032, -0.085); guard.rotation.z = Math.PI / 2; guard.scaling.set(1, 1.25, 1);
-gbox('gtrigger', 0.006, 0.026, 0.007, steel, 0, -0.026, -0.075, 0.35);
-gbox('gtrigger2', 0.006, 0.024, 0.007, steel, 0, -0.026, -0.093, 0.35);
-// stock: a slim wrist with a pistol-grip cap, a raised comb and a butt dropping away into the shoulder
-gbox('gwrist', 0.046, 0.058, 0.16, walnut, 0, -0.006, -0.2, 0.16);
-gbox('ggrip', 0.044, 0.06, 0.05, walnut, 0, -0.035, -0.2, -0.5);
-gbox('ggripCap', 0.044, 0.008, 0.045, blued, 0, -0.064, -0.215, -0.5);
-gbox('gcomb', 0.042, 0.026, 0.12, walnut, 0, 0.012, -0.24, 0.06);     // below the rib line, so the eye looks over it
-gbox('gbutt', 0.05, 0.1, 0.2, walnut, 0, -0.085, -0.32, 0.55);
+for (const z of [-0.072, -0.091]) heldMesh(tube(scene, 'gtrigger', [new Vector3(0, -0.012, z), new Vector3(0, -0.026, z - 0.004), new Vector3(0, -0.037, z - 0.012)], t => 0.0034 - 0.001 * t, 6), steel, gun);
 // shells: the two in the chambers (thrown out on a reload) and the two the left hand brings in
 function makeShell(parent) {
   const sh = new TransformNode('shell', scene); sh.parent = parent;
@@ -368,8 +384,8 @@ function makeShell(parent) {
 const spent = [-1, 1].map(sx => { const sh = makeShell(gunBarrels); sh.position.set(sx * 0.0165, 0.032, -0.002); sh.setEnabled(false); sh.sx = sx; return sh; });
 const loader = new TransformNode('shellHand', scene); loader.parent = gunBarrels; loader.setEnabled(false);
 const fresh = [-1, 1].map(sx => { const sh = makeShell(loader); sh.position.set(sx * 0.0165, 0, 0); return sh; });
-fpArm(loader, new Vector3(0, -0.04, -0.01), new Vector3(-0.72, -0.62, 0.05), { fist: [0.075, 0.05, 0.06] });   // the forearm runs off to the lower left while the gun is turned
-fpArm(gun, new Vector3(0, -0.05, -0.17), new Vector3(0.2, -0.45, -0.85));
+fpArm(loader, new Vector3(0, -0.035, -0.01), new Vector3(-0.72, -0.62, 0.05), { axis: new Vector3(0, 0, 1), right: false, r: 0.012 });   // the forearm runs off to the lower left while the gun is turned
+fpArm(gun, new Vector3(0, -0.036, -0.205), new Vector3(0.2, -0.45, -0.85), { axis: new Vector3(0, 0.91, 0.42), r: 0.021 });
 // the reload as it looks: called every frame
 const smooth = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 let reloadDip = 0;            // how far the torch hand drops out of the way (0..1)
@@ -406,7 +422,7 @@ function poseReload() {
   reloadDip = on ? smooth(GR.reach[0] - 0.2, GR.reach[0], e) * (1 - smooth(GR.away[0], GR.away[1] + 0.1, e)) : 0;
 }
 const gunHand = new TransformNode('gunHand', scene); gunHand.parent = gunBarrels;
-fpArm(gunHand, new Vector3(-0.01, -0.03, 0.17), new Vector3(-0.45, -0.5, -0.74), { fist: [0.09, 0.075, 0.11] });
+fpArm(gunHand, new Vector3(0, 0.002, 0.17), new Vector3(-0.45, -0.5, -0.74), { axis: new Vector3(0, 0, 1), fwd: new Vector3(1, 0.35, 0), right: false, r: 0.031 });
 gunHand.setEnabled(false);
 const flashMat = new StandardMaterial('muzzleFlash', scene);
 flashMat.emissiveColor = new Color3(1, 0.75, 0.35); flashMat.disableLighting = true; flashMat.alpha = 0.9; flashMat.fogEnabled = false;
@@ -496,7 +512,7 @@ const modelK = 0.85;
 // these are its eye's height and how far it sits ahead of the body's middle (model units), measured from the model
 const AV_FIT = 0.905, BODY = modelK * AV_FIT;
 // (lean: how far the head dips at a full peek, in metres, standing and crouched; it grows with the square of the peek)
-const EYES = { m: { stand: 1.791, crouch: 1.335, fwd: 0.139, cfwd: 0.364, lean: [0.28, 0.22] }, f: { stand: 1.719, crouch: 1.266, fwd: 0.13, cfwd: 0.342, lean: [0.28, 0.22] } };
+const EYES = { m: { stand: 1.787, crouch: 1.344, fwd: 0.146, cfwd: 0.37, lean: [0.28, 0.22] }, f: { stand: 1.71, crouch: 1.27, fwd: 0.138, cfwd: 0.347, lean: [0.28, 0.22] } };
 const myEyes = () => EYES[myLook] || EYES.m;
 function applyModelScale() {
   for (const sk of skeletons || []) sk.root.scaling.setAll((sk.st.scale || 1) * modelK);
@@ -538,12 +554,13 @@ function makeSelf() {
   selfAv.setHittable(false);
   selfFill.includedOnlyMeshes = selfAv.meshes.slice();
   for (const m of selfAv.meshes) m._resyncLightSources?.();     // put it ahead of the wall torches in each list
-  sleeveMat.diffuseColor = Color3.FromHexString(COLORS[myId % COLORS.length]).scale(0.3).add(new Color3(0.12, 0.1, 0.08));
+  sleeveMat.diffuseColor = Color3.FromHexString(COLORS[myId % COLORS.length]).scale(0.3).add(new Color3(0.12, 0.1, 0.08)).scale(1.3);
+  shieldParts.face.material = heldMat(shieldFaceMat(scene, COLORS[myId % COLORS.length]));
 }
 
 // template for bolts that stick in walls
 const boltTpl = MeshBuilder.CreateCylinder('bolt', { height: 0.36, diameter: 0.014, tessellation: 5 }, scene);
-boltTpl.material = wood; boltTpl.isPickable = false; boltTpl.setEnabled(false);
+boltTpl.material = GM.wood; boltTpl.isPickable = false; boltTpl.setEnabled(false);
 boltTpl.rotation.x = Math.PI / 2; boltTpl.bakeCurrentTransformIntoVertices();
 const stuck = [];
 
@@ -1573,7 +1590,7 @@ function render(dt, cmd) {
   const shieldTorch = swordOut && tk > 0.5 && !view3;
   shTorch.setEnabled(shieldTorch);
   const flameHolder = shieldTorch ? shTorch : torchHand;
-  if (flameEmitter.parent !== flameHolder) { flameEmitter.parent = flameHolder; flameEmitter.position.y = shieldTorch ? 0.53 : 0.33; }
+  if (flameEmitter.parent !== flameHolder) { flameEmitter.parent = flameHolder; flameEmitter.position.y = shieldTorch ? SHIELD_FLAME : HAND_FLAME; }
   bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
   torchHand.position.set(-0.36 * unzoom, (-0.27 - (1 - tk) * 0.55 - reloadDip * 0.45 - ak * 0.12) * unzoom, 0.62 * unzoom); torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
   gunHand.setEnabled(gunOut && tk < 0.5 && player.gunReload <= 0);

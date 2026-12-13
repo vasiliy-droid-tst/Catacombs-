@@ -219,3 +219,153 @@ export function makeWeb(scene) {
   const data = g.getImageData(0, 0, S, S).data;
   return toTexture(scene, 'web', S, new Uint8ClampedArray(data), { alpha: true });
 }
+
+// ---- surfaces for what people carry and wear: wood grain, leather, metal, woven cloth, hair, a torch's
+// pitch-soaked wrap, a painted shield. Each is a light pattern (the material's colour tints it) with a matching
+// height field for a normal map, so torchlight picks out the grain, the weave and the hammer marks.
+// tileable value noise with different periods across (nx) and along (ny), for long streaks
+function noise2(nx, ny, rand) {
+  const g = new Float32Array(nx * ny);
+  for (let i = 0; i < g.length; i++) g[i] = rand();
+  return (x, y) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const at = (i, j) => g[(((j % ny) + ny) % ny) * nx + (((i % nx) + nx) % nx)];
+    const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+}
+// fill a texture from fn(u, v) -> [grey or [r, g, b] (0..1), height]
+function surface(S, fn) {
+  const img = new Uint8ClampedArray(S * S * 4), height = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const [c, h] = fn(x / S, y / S), i = (y * S + x) * 4;
+    const [r, g, b] = typeof c === 'number' ? [c, c, c] : c;
+    img[i] = r * 255; img[i + 1] = g * 255; img[i + 2] = b * 255; img[i + 3] = 255;
+    height[y * S + x] = h;
+  }
+  return { img, height };
+}
+const fields = {
+  // grain runs along v: growth rings wandering across, fine streaks, little dark pores
+  wood(S) {
+    const rand = rng(41), warp = noise2(8, 2, rand), streak = noise2(64, 4, rand), fine = noise2(128, 8, rand), pore = noise2(256, 16, rand), blot = noise2(4, 4, rand);
+    return surface(S, (u, v) => {
+      const w = warp(u * 8, v * 2) * 2.2 + blot(u * 4, v * 4) * 0.6;
+      const ring = Math.pow(0.5 + 0.5 * Math.sin((u * 14 + w) * Math.PI * 2), 3);
+      const st = streak(u * 64, v * 4), f = fine(u * 128, v * 8), pv = pore(u * 256, v * 16), p = Math.max(0, Math.min(1, (pv - 0.8) / 0.12));
+      const g = 0.78 - ring * 0.14 - (st - 0.5) * 0.14 - (f - 0.5) * 0.08 - p * 0.06 + (blot(u * 4, v * 4) - 0.5) * 0.1;
+      return [[g * 1.02, g * 0.97, g * 0.9], -ring * 0.45 + st * 0.3 + f * 0.2 - p * 0.2];
+    });
+  },
+  // pebbled grain, a few creases and scuffs
+  leather(S) {
+    const rand = rng(43), a = noise2(48, 48, rand), b = noise2(96, 96, rand), crease = noise2(6, 6, rand), scuff = noise2(12, 12, rand);
+    return surface(S, (u, v) => {
+      const peb = a(u * 48, v * 48) * 0.6 + b(u * 96, v * 96) * 0.4;
+      const cr = Math.max(0, 1 - Math.abs(crease(u * 6, v * 6) - 0.5) * 40);
+      const sc = Math.max(0, scuff(u * 12, v * 12) - 0.7) * 2.5;
+      const g = 0.8 + (peb - 0.5) * 0.22 - cr * 0.25 + sc * 0.25;
+      return [g, peb * 0.6 - cr * 0.8];
+    });
+  },
+  // brushed steel: fine lines along u, a few smudges
+  brushed(S) {
+    const rand = rng(47), line = noise2(4, 256, rand), line2 = noise2(8, 128, rand), smudge = noise2(4, 4, rand);
+    return surface(S, (u, v) => {
+      const l = line(u * 4, v * 256) * 0.6 + line2(u * 8, v * 128) * 0.4;
+      const g = 0.82 + (l - 0.5) * 0.18 + (smudge(u * 4, v * 4) - 0.5) * 0.14;
+      return [g, l * 0.4];
+    });
+  },
+  // hand-forged iron: hammer dimples, pits and dark scale
+  hammered(S) {
+    const rand = rng(53), pits = noise2(128, 128, rand), scale = noise2(8, 8, rand);
+    const dents = Array.from({ length: 90 }, () => [rand(), rand(), 0.03 + rand() * 0.05]);
+    return surface(S, (u, v) => {
+      let h = 0;
+      for (const [x, y, r] of dents) {
+        let dx = Math.abs(u - x), dy = Math.abs(v - y); dx = Math.min(dx, 1 - dx); dy = Math.min(dy, 1 - dy);
+        const d = (dx * dx + dy * dy) / (r * r); if (d < 1) h -= (1 - d) * (1 - d);
+      }
+      const p = pits(u * 128, v * 128) > 0.78 ? 1 : 0, sc = scale(u * 8, v * 8);
+      const g = 0.78 + h * 0.08 - p * 0.25 - Math.max(0, sc - 0.6) * 0.5;
+      return [[g, g * 0.97, g * 0.94], h * 0.7 - p * 0.4];
+    });
+  },
+  // plain-woven wool: threads over and under, slubs in the yarn
+  cloth(S) {
+    const rand = rng(59), slub = noise2(32, 32, rand), fuzz = noise2(128, 128, rand), N = 48;
+    return surface(S, (u, v) => {
+      const fu = u * N, fv = v * N, cu = fu - Math.floor(fu), cv = fv - Math.floor(fv);
+      const over = (Math.floor(fu) + Math.floor(fv)) % 2;
+      const warp = Math.sin(cu * Math.PI), weft = Math.sin(cv * Math.PI);
+      const h = over ? warp * (0.6 + 0.4 * weft) : weft * (0.6 + 0.4 * warp);
+      const s = slub(u * 32, v * 32), f = fuzz(u * 128, v * 128);
+      const g = 0.7 + h * 0.18 + (s - 0.5) * 0.14 + (f - 0.5) * 0.08;
+      return [g, h + s * 0.3];
+    });
+  },
+  // hair: strands along v
+  hair(S) {
+    const rand = rng(61), strand = noise2(96, 3, rand), fine = noise2(192, 6, rand), clump = noise2(12, 2, rand);
+    return surface(S, (u, v) => {
+      const s = strand(u * 96, v * 3), f = fine(u * 192, v * 6), c = clump(u * 12, v * 2);
+      const g = 0.62 + (s - 0.5) * 0.4 + (f - 0.5) * 0.25 + (c - 0.5) * 0.2;
+      return [g, s * 0.6 + f * 0.3 + c * 0.3];
+    });
+  },
+  // a torch head: rags wound round and round, soaked in pitch and charred
+  pitch(S) {
+    const rand = rng(67), n = noise2(32, 32, rand), m = noise2(8, 8, rand);
+    return surface(S, (u, v) => {
+      const band = 0.5 + 0.5 * Math.sin((v * 9 + u * 1) * Math.PI * 2);   // one turn of rag per ninth, spiralling
+      const g = 0.2 + band * 0.12 + (n(u * 32, v * 32) - 0.5) * 0.12 + (m(u * 8, v * 8) - 0.5) * 0.1;
+      return [[g * 1.2, g * 0.95, g * 0.75], band * 0.8 + n(u * 32, v * 32) * 0.3];
+    });
+  },
+};
+const fieldCache = {};
+function fieldOf(kind, S) { return fieldCache[kind + S] || (fieldCache[kind + S] = fields[kind](S)); }
+// a colour texture and its normal map for one of the surfaces above, tiled `tile` times across the UVs
+export function makeSurface(scene, kind, { tile = 1, tileV = tile, strength = 4, S = 256 } = {}) {
+  const f = fieldOf(kind, S);
+  const diffuse = toTexture(scene, kind + '-d', S, f.img), normal = toTexture(scene, kind + '-n', S, normalMap(S, f.height, strength));
+  for (const t of [diffuse, normal]) { t.uScale = tile; t.vScale = tileV; }
+  return { diffuse, normal };
+}
+// embers glowing in a torch head's rags (an emissive map: black, with orange flecks towards the top)
+export function makeEmbers(scene) {
+  const S = 128, rand = rng(71), n = noise2(48, 48, rand), m = noise2(8, 8, rand), img = new Uint8ClampedArray(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const e = Math.max(0, n(x / S * 48, y / S * 48) - 0.74) * 2.6 * Math.max(0, m(x / S * 8, y / S * 8) - 0.35) * 2, i = (y * S + x) * 4;
+    img[i] = 255 * e; img[i + 1] = 110 * e; img[i + 2] = 30 * e; img[i + 3] = 255;
+  }
+  return toTexture(scene, 'embers', S, img);
+}
+// a round shield's face: planks with their grain, painted quarterly in the player's colour and a cream, a dark ring
+// inside the rim, the paint worn through at the edges and along the plank seams (no colour: the bare inside)
+export function makeShieldFace(scene, hex) {
+  const S = 256, rand = rng(73), wear = noise2(16, 16, rand), chips = noise2(64, 64, rand), wood = fieldOf('wood', 256);
+  const col = hex ? [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) : null;     // no colour: bare planks (the inside)
+  const cream = [0.86, 0.78, 0.6], img = new Uint8ClampedArray(S * S * 4), height = new Float32Array(S * S);
+  const P = 5;   // planks
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S, du = u - 0.5, dv = v - 0.5, r = Math.hypot(du, dv) * 2;
+    const pu = u * P, seam = Math.min(pu - Math.floor(pu), Math.ceil(pu) - pu) * 2;      // 0 at a seam
+    const plank = Math.floor(pu);
+    const wi = ((Math.floor((y + plank * 37) % S)) * S + Math.floor((x * 0.5 + plank * 61) % S)) * 4;
+    const wg = wood.img[wi] / 255;
+    const quarter = (du < 0) === (dv < 0);
+    let paint = quarter ? col : cream;
+    if (r > 0.82 && r < 0.88) paint = [0.12, 0.09, 0.07];                                 // painted ring
+    const worn = wear(u * 16, v * 16) * 0.7 + chips(u * 64, v * 64) * 0.3;
+    const bare = !col || worn + r * 0.25 + (seam < 0.08 ? 0.35 : 0) > 0.98 ? 1 : 0;
+    const tone = 0.85 + (wg - 0.7) * 0.6;
+    const c = bare ? [wg * 0.75, wg * 0.55, wg * 0.36] : paint.map(p => p * tone);
+    const gap = seam < 0.025 ? 0.45 : 1, i = (y * S + x) * 4;
+    img[i] = c[0] * 255 * gap; img[i + 1] = c[1] * 255 * gap; img[i + 2] = c[2] * 255 * gap; img[i + 3] = 255;
+    height[y * S + x] = (seam < 0.025 ? -1 : 0) + (bare ? -0.25 : 0) + wood.height[wi / 4] * 0.15;
+  }
+  return { diffuse: toTexture(scene, 'shield-' + hex, S, img), normal: toTexture(scene, 'shieldn-' + hex, S, normalMap(S, height, 5)) };
+}

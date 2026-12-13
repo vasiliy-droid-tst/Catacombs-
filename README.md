@@ -240,14 +240,21 @@ change it in the lobby). Each player is a hooded adventurer in their colour, wit
 and crossbow or a sword and shield. The weapon not in hand is carried: the sword sheathed at the hip,
 the crossbow slung on the back. Partners see each other aim, swing and raise their shields.
 
-The models are sculpted in code: faces with noses, eyes, brows and ears, a beard or a braid, boots, bracers, a laced
-jerkin and a cloak in three hinged pieces that swings when you turn, streams when you run and lifts when you jump.
-Weapons are carried low and relaxed, and come up to the shoulder when a partner aims or has just fired.
-Players shift their weight when idle, breathe, tuck their legs in a jump, and keep their feet on the steps.
+The models are sculpted in code: faces with noses, eyes with coloured irises, brows, ears and lips, a beard or a braid,
+boots with feet that roll from heel to toe, bracers, gloved hands that close round what they hold, a laced jerkin, and
+a cloak in three hinged pieces that swings when you turn, streams when you run and lifts when you jump. The woman has
+a long dress with a scooped neckline, a fine chain, a laced bodice, a capelet and gathered sleeves; her skirt is
+pushed about by her legs as she walks and its hem swings behind her on turns.
+Weapons are modelled piece by piece (lofted stocks and blades, a curved steel prod, leather-wrapped grips, rivets,
+iron rims and straps) with grain, leather and brushed-steel surfaces, and each shield is painted in its player's colour.
+They are carried low and relaxed, and come up to the shoulder when a partner aims or has just fired.
+Walking, the hips sway and drop on the side of the stepping leg, the shoulders turn against them, the arms swing and
+the head stays steady. Standing about, players shift their weight from foot to foot, breathe and glance around.
+They tuck their legs in a jump and keep their feet on the steps.
 
 Everyone (the dead, your partners and you) is drawn at 85% of the modelled size, so the halls feel roomier. Your eye
 sits exactly where your character's eyes are, standing, crouched or peeking, so first and third person show the same
-place: about 1.38 m up for the man and 1.32 m for the woman.
+place: about 1.38 m up for the man and 1.31 m for the woman.
 
 ## Map
 
@@ -288,11 +295,12 @@ js/skeleton.js   the dead: hitboxes, AI, animation, flinching, deaths, falling b
 js/models.js     sculpted skeleton, zombie, goblin and brute models
 js/shapes.js     modelling helpers: lathes, tapered limbs, tubes, sculpting, merging meshes per joint
 js/avatar.js     the players' adventurer models and their animation
+js/gear.js       the weapons, torch and gloved hands, shared by first person and the adventurer models
 js/bots.js       computer-played partners: what to fight, where to go, aiming, blocking, chat orders
 js/brain.js      the bots' optional commander: a local AI model through the OpenAI chat API
 js/level.js      builds walls, niches, ribs, water, cliffs, decor and torches from the grid
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
-js/textures.js   procedural stone, rock, ripple, bone, flame and cobweb textures
+js/textures.js   procedural stone, rock, ripple, bone, flame, cobweb, wood, leather, metal and cloth textures
 js/audio.js      synthesised sound with a stone-hall reverb
 vendor/babylon.js  the parts of Babylon.js the game uses, bundled into one file
 tests/zones-test.js  `npm test`: damage rules, map connectivity, collision

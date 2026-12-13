@@ -117,3 +117,39 @@ export function bake(root, scene) {
 export function joint(scene, name, parent, pos) {
   const t = new TransformNode(name, scene); t.parent = parent; if (pos) t.position.copyFrom(pos); return t;
 }
+
+// a solid swept through cross-sections, for shaped things that aren't round: crossbow stocks, blades, gun stocks.
+// sections: [{ t, c: [cu, cv], pts: [[u, v], …] }], every section with the same number of points, anticlockwise;
+// t runs along the axis ('z': points are (u, v, t); 'y': (u, t, v); 'x': (t, u, v)). Ends are closed (end: false leaves them open,
+// for a section shrunk to a point). UVs: u round the section, v along the axis.
+export function loft(scene, name, sections, { axis = 'z', caps = true } = {}) {
+  const P = (u, v, t) => (axis === 'z' ? new Vector3(u, v, t) : axis === 'x' ? new Vector3(t, u, v) : new Vector3(u, t, v));
+  const flip = axis === 'y';                  // swapping two axes mirrors the winding ('x' is a rotation, 'y' a swap)
+  const ring = s => { const p = s.pts.map(([u, v]) => P(u + (s.c?.[0] || 0), v + (s.c?.[1] || 0), s.t)); return flip ? p.reverse() : p; };
+  const centre = s => s.pts.map(() => P(s.c?.[0] || 0, s.c?.[1] || 0, s.t));
+  sections = [...sections].sort((a, b) => a.t - b.t);     // t must rise along the list, or the faces turn inside out
+  const paths = sections.map(ring);
+  const first = sections[0], last = sections[sections.length - 1];
+  const pathArray = caps ? [centre(first), ...paths, centre(last)] : paths;
+  return MeshBuilder.CreateRibbon(name, { pathArray, closePath: true }, scene);
+}
+// cross-sections for loft
+// a rounded rectangle w × h (corner radius r as a share of the smaller half-side), anticlockwise from the right
+export function rrect(w, h, r = 0.5, n = 3) {
+  const out = [], hw = w / 2, hh = h / 2, rad = Math.min(hw, hh) * r;
+  const corners = [[hw - rad, hh - rad, 0], [-hw + rad, hh - rad, Math.PI / 2], [-hw + rad, -hh + rad, Math.PI], [hw - rad, -hh + rad, Math.PI * 1.5]];
+  for (const [cx, cy, a0] of corners) for (let i = 0; i <= n; i++) { const a = a0 + (i / n) * Math.PI / 2; out.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad]); }
+  return out;
+}
+// an ellipse w × h
+export function oval(w, h, n = 14) { return Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return [Math.cos(a) * w / 2, Math.sin(a) * h / 2]; }); }
+// a blade's section: a flattened diamond w wide and t thick with keen edges (sharp 0 = rounded, 1 = a pure diamond),
+// and a fuller (a groove down each flat) if fuller > 0
+export function bladeSection(w, t, { sharp = 0.6, fuller = 0, n = 16 } = {}) {
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a);
+    let v = Math.sign(s) * Math.pow(Math.abs(s), 1 + sharp) * t / 2;
+    v *= 1 - fuller * Math.exp(-((c / 0.28) ** 2));     // the groove in the middle of each flat
+    return [c * w / 2, v];
+  });
+}
