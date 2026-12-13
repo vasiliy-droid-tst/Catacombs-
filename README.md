@@ -99,7 +99,7 @@ nobody goes down alone: everyone still standing must be within 7 m of the stairs
 crowns, idols, and supplies: food, bolts, shells, torches, bandages. The dead drop things too. Walk up and press F to
 open one; the bag screen shows its contents next to your pack. **Take** moves an item into your pack, or **Take all** takes everything that fits (supplies
 first, then the treasure worth most per kilo). Treasure is heavy: a crown is 1.4 kg and an idol 3 kg, so choose. Bolts
-that miss stick in the walls; walk over to pick them up (about two in three survive).
+that miss stick in the walls; walk up to one and press F to pull it out (about two in three survive).
 
 **Hunger.** The food bar empties over about 12 minutes, faster when running. Above half you slowly heal; below a
 quarter you are hungry; at zero you lose health. Press G to eat a ration.
