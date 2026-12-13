@@ -639,7 +639,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       const down = target.down ?? target.dead;
       const sw = target.w === 1;
       setWeapon(target.w || 0);
-      setTorch(target.torch !== false);
+      setTorch(target.torch !== false && target.w !== 3);   // never a torch with the pump: it takes both hands
       a.crouchK = lerp(a.crouchK || 0, target.crouch && !down ? 1 : 0, Math.min(1, dt * 10));
       a.air = lerp(a.air || 0, !down && Math.abs(a.vh) > 1.3 ? 1 : 0, Math.min(1, dt * 9));
       // weapon raised while aiming or just after a shot; otherwise carried low
