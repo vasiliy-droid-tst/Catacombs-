@@ -34,7 +34,7 @@ export const ATK = {
   spin:     { wind: 0.65, strike: 2.4, at: 0, rec: 1.6, dmg: 0.6, arc: 3.2, reach: 3.7, chip: 0.4, parry: 14, every: 0.45 },
 };
 export const BOSS = { poise: 100, decay: 7, decayAfter: 3, broken: 3.6, vuln: 1.75, phase2: 0.55, roar: 2.2, wake: 2.4,
-  hitPoise: { sword: 5, stab: 7, bow: 2, fire: 3, gun: 1.2, rifle: 0.8, blast: 4 } };
+  hitPoise: { sword: 5, stab: 7, bow: 2, fire: 3, gun: 1.2, rifle: 0.8, pistol: 0.6, blast: 4 } };
 
 const tierK = sk => ({ spd: 1 + 0.08 * sk.tier + (sk.phase2 ? 0.2 : 0), wind: Math.max(0.68, 1 - 0.06 * sk.tier) * (sk.phase2 ? 0.86 : 1), rec: Math.max(0.6, 1 - 0.07 * sk.tier) * (sk.phase2 ? 0.85 : 1), dmg: 1 + 0.1 * sk.tier });
 

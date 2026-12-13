@@ -16,7 +16,7 @@ import { bossParried, BOSS } from './boss.js';
 import { Blood } from './blood.js';
 import { ZONES } from './zones.js';
 import { makeSprite, makeSurface } from './textures.js';
-import { gearMats, sq, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildShield, buildTorch, buildFist, buildGunStock, buildPump, buildPumpSlide, PUMPG, buildRifle, buildMag, buildChargeHandle, RIFLEG, XBOW, SHIELD_GRIP } from './gear.js';
+import { gearMats, sq, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildShield, buildTorch, buildFist, buildGunStock, buildPump, buildPumpSlide, PUMPG, buildRifle, buildMag, buildChargeHandle, RIFLEG, buildPistol, buildPistolSlide, buildPistolMag, PISTOLG, XBOW, SHIELD_GRIP } from './gear.js';
 import { Input, isTouchDevice } from './input.js';
 import { Sound } from './audio.js';
 import { Automap } from './automap.js';
@@ -53,18 +53,22 @@ const PUMP = { pellets: 7, dmg: 10, spread: 0.048, range: 27, full: 7, fade: 16,
 // Reload (R, or by itself when empty): the old magazine drops, a new one rocks in, and the bolt is racked if it ran dry
 const RIFLE = { w: 'rifle', pellets: 1, dmg: 24, spread: 0.006, bloom: 0.004, bloomMax: 0.05, range: 45, full: 18, fade: 40, mag: 30, between: 0.1, reload: 2.2, rack: 0.45, climb: 0.011, kick: 0.5 };
 const RR = { drop: [0.05, 0.4], reach: [0.35, 0.9], seat: [0.9, 1.25], away: [1.3, 1.65], tilt: [0, 0.25, 1.85, 2.2] };
+// pistol: one hand, so the torch stays lit. One round per click, 12 to a magazine; the slide locks back on the last
+// round, and a reload (R, or by itself when empty) drops the magazine, slaps in a new one and lets the slide go
+const PISTOL = { w: 'pistol', pellets: 1, dmg: 18, spread: 0.008, range: 32, full: 10, fade: 26, mag: 12, between: 0.14, reload: 1.5, climb: 0.018, kick: 0.8 };
+const PR = { drop: [0.05, 0.35], reach: [0.3, 0.75], seat: [0.75, 1.0], away: [1.0, 1.3], release: 1.15, tilt: [0, 0.2, 1.25, 1.5] };
 // two-handed weapons: no torch while one is held
 const BOTH_HANDS = new Set(['pump', 'rifle']);
 const GR = { open: 0.25, eject: 0.3, reach: [0.45, 0.75], seat: [0.75, 1.02], away: [1.02, 1.2], close: [1.2, 1.32] };
-const DMG = { bow: BOLT.dmg, sword: SWORD.dmg, stab: STAB.dmg, gun: GUN.dmg, pump: PUMP.dmg, rifle: RIFLE.dmg };
-const WEAPONS = ['bow', 'sword', 'gun', 'pump', 'rifle'];
+const DMG = { bow: BOLT.dmg, sword: SWORD.dmg, stab: STAB.dmg, gun: GUN.dmg, pump: PUMP.dmg, rifle: RIFLE.dmg, pistol: PISTOL.dmg };
+const WEAPONS = ['bow', 'sword', 'gun', 'pump', 'rifle', 'pistol'];
 const RELOAD = { bow: BOLT.reload };
 const LEAN = { dist: 1.0, roll: 0.2 };
 // aiming down the sights (hold right click with the crossbow or shotgun): zoom in, steadier look, slower feet,
 // a tighter shotgun spread, and the weapon brought up to the eye
 // third person: the camera rides behind and over the right shoulder; aiming pulls it in close over the shoulder
 const TP = { dist: 3.4, side: 0.5, height: 1.85, aimDist: 1.6, aimSide: 0.72, aimHeight: 1.72, turn: 11, near: 0.55 };
-const AIM = { zoom: { bow: 0.62, gun: 0.75, pump: 0.72, rifle: 0.6 }, sens: 0.55, speed: 0.6, spread: 0.6, free: { x: 0.1, y: 0.06 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
+const AIM = { zoom: { bow: 0.62, gun: 0.75, pump: 0.72, rifle: 0.6, pistol: 0.8 }, sens: 0.55, speed: 0.6, spread: 0.6, free: { x: 0.1, y: 0.06 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
 const FOV = 1.15;
 // crouching: lower eye, slower, and blows land less squarely
 const CROUCH = { eye: 1.02, speed: 0.5, dmg: 0.6 };
@@ -513,12 +517,52 @@ rflash.position.set(0, 0.022, RIFLEG.muzzle + 0.05); rflash.scaling.set(1.3, 1.3
   var rifleHand = new TransformNode('rifleHand', scene); rifleHand.parent = rifle; rifleHand.position.copyFrom(RIFLEG.fore);
   fpArm(rifleHand, new Vector3(0, -0.012, 0), new Vector3(-0.45, -0.5, -0.74), { axis: new Vector3(0, 0, 1), fwd: new Vector3(1, 0.35, 0), right: false, r: 0.028 });
 }
+// the pistol in the right hand; the torch stays in the left, which only drops away to bring in a magazine
+const pistol = new TransformNode('pistol', scene); pistol.parent = aimPivot; pistol.scaling.setAll(0.9);
+const pflash2 = fpMesh(MeshBuilder.CreateSphere('pflash2', { diameter: 0.07, segments: 6 }, scene), flashMat, pistol);
+pflash2.position.set(0, 0.022, PISTOLG.muzzle + 0.035); pflash2.scaling.set(1.2, 1.2, 1.5); pflash2.isVisible = false;
+{
+  const padd2 = (m, k, p) => k === 'blued' ? heldMesh(m, blued, p) : gadd(m, k, p);
+  buildPistol(scene, padd2, pistol);
+  var pSlide = new TransformNode('pistolSlide', scene); pSlide.parent = pistol; pSlide.position.copyFrom(PISTOLG.slide);
+  buildPistolSlide(scene, padd2, pSlide);
+  var pMag = new TransformNode('pistolMag', scene); pMag.parent = pistol; pMag.position.copyFrom(PISTOLG.well); pMag.rotation.x = 0.26;
+  buildPistolMag(scene, padd2, pMag);
+  var pLoader = new TransformNode('pistolLoader', scene); pLoader.parent = pistol; pLoader.setEnabled(false);
+  var pNewMag = new TransformNode('pistolNewMag', scene); pNewMag.parent = pLoader; pNewMag.rotation.x = 0.26; buildPistolMag(scene, padd2, pNewMag);
+  fpArm(pLoader, new Vector3(0, -0.11, -0.03), new Vector3(-0.4, -0.75, -0.3), { axis: new Vector3(0, 0.96, 0.26), right: false, r: 0.012 });
+  fpArm(pistol, PISTOLG.grip, new Vector3(0.15, -0.4, -0.9), { axis: PISTOLG.gripAxis, r: 0.019 });
+}
+let pistolDip = 0;
+function posePistol(dt) {
+  const on = player.weapon === 'pistol', ak = player.aimK || 0;
+  const e = player.pReload > 0 ? PISTOL.reload - player.pReload : -1;
+  const tilt = e < 0 ? 0 : smooth(PR.tilt[0], PR.tilt[1], e) * (1 - smooth(PR.tilt[2], PR.tilt[3], e));
+  pistol.rotation.set(-player.recoil * 0.35 - 0.25 * tilt, -0.05 * (1 - ak) + 0.15 * tilt, -0.35 * tilt);
+  pistol.position.set(0.1 * (1 - ak) - 0.04 * tilt, -0.17 + 0.118 * ak + 0.05 * tilt, 0.42 - 0.03 * ak - player.recoil * 0.012);
+  // the slide: back and home after each shot, held back once the magazine runs dry, let go at the end of a reload
+  const c = player.slideT > 0 ? player.slideT / 0.07 : 0;
+  const locked = player.slideLock && !(e >= PR.release);
+  pSlide.position.z = PISTOLG.slide.z - 0.032 * (locked ? 1 : Math.sin(c * Math.PI / 2));
+  const drop = e < 0 ? 0 : smooth(PR.drop[0], PR.drop[1], e), seated = e >= PR.seat[1];
+  if (e >= PR.drop[0] && !seated) { pMag.position.set(PISTOLG.well.x, PISTOLG.well.y - 0.25 * drop * drop, PISTOLG.well.z - 0.06 * drop); pMag.setEnabled(drop < 0.98); }
+  else { pMag.position.copyFrom(PISTOLG.well); pMag.setEnabled(true); }
+  const inHand = e >= PR.reach[0] && e < PR.away[1];
+  pLoader.setEnabled(on && inHand);
+  pNewMag.setEnabled(e < PR.seat[1]);
+  if (inHand) {
+    const r = smooth(PR.reach[0], PR.reach[1], e), sIn = smooth(PR.seat[0], PR.seat[1], e), a = smooth(PR.away[0], PR.away[1], e);
+    const out = (1 - r) + a;
+    pLoader.position.set(PISTOLG.well.x - 0.1 * out, PISTOLG.well.y - 0.07 * (1 - sIn) - 0.15 * out, PISTOLG.well.z - 0.02 * (1 - sIn));
+  }
+  pistolDip = on && e >= 0 ? smooth(PR.reach[0] - 0.2, PR.reach[0], e) * (1 - smooth(PR.away[0], PR.away[1] + 0.1, e)) : 0;
+}
 let rifleDip = 0;
 const casings = [];
 const casingMat = new StandardMaterial('casing', scene); casingMat.diffuseColor = new Color3(0.55, 0.42, 0.2); casingMat.specularColor = new Color3(0.6, 0.5, 0.3);
 for (let i = 0; i < 6; i++) { const m = heldMesh(MeshBuilder.CreateCylinder('casing', { height: 0.04, diameter: 0.009, tessellation: 6 }, scene), casingMat, rifle); m.setEnabled(false); casings.push({ m, t: 9, vx: 0, vy: 0 }); }
 let casingI = 0;
-function rifleCasing() { const c = casings[casingI++ % casings.length]; c.t = 0; c.vx = 0.9 + Math.random() * 0.4; c.vy = 0.5 + Math.random() * 0.3; c.m.setEnabled(true); }
+function rifleCasing(par = rifle) { const c = casings[casingI++ % casings.length]; c.m.parent = par; c.t = 0; c.vx = 0.9 + Math.random() * 0.4; c.vy = 0.5 + Math.random() * 0.3; c.m.setEnabled(true); }
 function poseCasings(dt) {
   for (const c of casings) {
     if (c.t > 0.4) { c.m.setEnabled(false); continue; }
@@ -912,7 +956,7 @@ function newGame(seed = null) {
   run = { seed: seed ?? (Math.random() * 2 ** 31) >>> 0, deepest: 1 };
   const s = { x: 0, z: 0 };
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
-    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: !BOTH_HANDS.has(player?.weapon), torchBack: BOTH_HANDS.has(player?.weapon), torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0, pumpN: PUMP.tube, chambered: true, rackT: 0, rackDue: 0, loading: false, loadT: 0, mag: RIFLE.mag, magReload: 0, rackR: 0, bloom: 0, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])),
+    weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: !BOTH_HANDS.has(player?.weapon), torchBack: BOTH_HANDS.has(player?.weapon), torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0, pumpN: PUMP.tube, chambered: true, rackT: 0, rackDue: 0, loading: false, loadT: 0, mag: RIFLE.mag, magReload: 0, rackR: 0, bloom: 0, pmag: PISTOL.mag, pReload: 0, slideT: 0, slideLock: false, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])),
     pack: new Pack(dm ? {} : rushMode ? { ...RUSH_KIT } : savedOutfit()), food: 100, torchFuel: TORCH_BURN, regen: 0, hungerSaid: 0 };
   woundHp = P.hp; drawMe();
   for (const rp of remotes.values()) {
@@ -1123,7 +1167,7 @@ function bossBarTick(dt) {
 // ------------------------------------------------------------------ the boss rush
 // The Proving Ground: one great foe after another, each round quicker, harder hitting and tougher. Between
 // rounds the fallen get up and a sack of supplies lands. The host runs the count; guests are told.
-const RUSH_KIT = { crossbow: 1, sword: 1, shotgun: 1, pumpgun: 1, ak74: 1, bolt: 60, fire: 12, shell: 24, round: 120, ration: 2, torch: 3, bandage: 6, tonic: 3 };
+const RUSH_KIT = { crossbow: 1, sword: 1, shotgun: 1, pumpgun: 1, ak74: 1, pistol: 1, bolt: 60, fire: 12, shell: 24, round: 120, pammo: 48, ration: 2, torch: 3, bandage: 6, tonic: 3 };
 const RUSH_FOES = ['knight'];             // more great foes join this list as they are made
 const rushWire = () => rush ? { round: rush.round, wait: rush.wait, cleared: rush.cleared } : null;
 function rushTick(dt) {
@@ -1192,6 +1236,7 @@ function readyWeapon() {
   // the shotgun goes down the tunnel loaded, from the shells you packed
   if (exped() && player.pack.has('shotgun')) player.shells = player.pack.take('shell', GUN.shells);
   if (exped() && player.pack.has('ak74')) player.mag = player.pack.take('round', RIFLE.mag);
+  if (exped() && player.pack.has('pistol')) { player.pmag = player.pack.take('pammo', PISTOL.mag); player.slideLock = false; }
   if (exped() && player.pack.has('pumpgun')) { player.pumpN = player.pack.take('shell', PUMP.tube); player.chambered = player.pumpN > 0; }
   if (exped() && player.boltKind === 'fire' && !player.pack.has('fire')) player.boltKind = 'bolt';
   showWeapon();
@@ -1424,7 +1469,7 @@ function drawCamp() {
   const pk = new Pack(campPack), w = pk.weight();
   $('campList').innerHTML = Object.entries(OUTFIT.limits).filter(([, lim]) => lim > 0).map(([id, lim]) => {
     const it = ITEMS[id], n = campPack[id] || 0, weapon = it.kind === 'weapon';
-    const step = id === 'bolt' ? 5 : id === 'shell' ? 4 : id === 'round' ? 30 : 1;
+    const step = id === 'bolt' ? 5 : id === 'shell' ? 4 : id === 'round' ? 30 : id === 'pammo' ? 12 : 1;
     const ctl = weapon ? `<label class="tog"><input type="checkbox" data-wpn="${id}" ${n ? 'checked' : ''}> take it</label>`
       : `<button data-less="${id}" data-n="${step}" ${n ? '' : 'disabled'}>−</button><b>${n}</b><button data-more="${id}" data-n="${step}" ${n < lim ? '' : 'disabled'}>+</button>`;
     return `<li class="${weapon ? 'wpn' : ''}"><span class="ic">${it.icon}</span><span class="nm">${it.name}</span><span class="ctl">${ctl}</span><i>${kg(it.w * n)} kg</i></li>`;
@@ -1432,7 +1477,7 @@ function drawCamp() {
   $('campWeight').textContent = `${kg(w)} kg packed · walk freely up to ${PACK.cap} kg (treasure needs room too) · at most ${PACK.max} kg`;
   const bar = $('campBar'); bar.style.width = Math.min(100, w / PACK.max * 100) + '%'; bar.classList.toggle('heavy', w > PACK.cap);
   $('campCap').style.left = (PACK.cap / PACK.max * 100) + '%';
-  const armed = ['crossbow', 'sword', 'shotgun', 'pumpgun', 'ak74'].some(k => campPack[k]);
+  const armed = ['crossbow', 'sword', 'shotgun', 'pumpgun', 'ak74', 'pistol'].some(k => campPack[k]);
   $('campGo').disabled = !armed || w > PACK.max;
   $('campGo').textContent = armed ? (floor.depth > 1 ? 'Go on' : 'Descend into the catacombs') : 'Take a weapon';
 }
@@ -1489,6 +1534,7 @@ function fire() {
   if (player.weapon === 'gun') { fireGun(); return; }
   if (player.weapon === 'pump') { firePump(); return; }
   if (player.weapon === 'rifle') { fireRifle(); return; }
+  if (player.weapon === 'pistol') { firePistol(); return; }
   if (player.reload > 0 || player.dead) return;
   if (exped()) {
     // each shot takes a bolt from the pack; out of fire bolts, the plain ones
@@ -1564,6 +1610,36 @@ function fireRifle() {
   input.yaw += (Math.random() - 0.5) * RIFLE.climb * 0.8 * k;
   rifleCasing();
 }
+// the pistol: a round per click; the slide locks back on the last one
+function firePistol() {
+  if (player.dead || player.swap > 0 || player.pReload > 0 || player.reload > 0) return;
+  if (player.pmag <= 0) { sound.dryFire?.(); startPistolReload(); return; }
+  player.pmag--; showShells();
+  player.reload = PISTOL.between; player.slideT = 0.07; if (player.pmag === 0) player.slideLock = true;
+  blast(PISTOL, pflash2);
+  const k = player.aiming ? 0.6 : 1;
+  input.pitch = Math.max(-1.45, input.pitch - PISTOL.climb * k);
+  input.yaw += (Math.random() - 0.5) * PISTOL.climb * 0.5 * k;
+  rifleCasing(pistol);
+}
+function startPistolReload() {
+  if (player.weapon !== 'pistol' || player.dead || player.pReload > 0 || player.pmag >= PISTOL.mag || player.swap > 0) return;
+  if (exped() && !player.pack.has('pammo')) { if (time - (player.dryT || -9) > 1) { player.dryT = time; logLine('No pistol rounds left!'); } return; }
+  player.pReload = PISTOL.reload; sound.magOut?.();
+}
+function pistolTick(dt) {
+  if (player.slideT > 0) player.slideT = Math.max(0, player.slideT - dt);
+  if (player.pReload <= 0) return;
+  const e0 = PISTOL.reload - player.pReload;
+  player.pReload = Math.max(0, player.pReload - dt);
+  const e = PISTOL.reload - player.pReload, at = t => e0 < t && e >= t;
+  if (at(PR.seat[1] - 0.03)) {
+    sound.magIn?.();
+    if (exped()) { player.pack.add('pammo', player.pmag, true); player.pmag = player.pack.take('pammo', PISTOL.mag); } else player.pmag = PISTOL.mag;
+    showShells(); updateHUD();
+  }
+  if (at(PR.release) && player.slideLock) { player.slideLock = player.pmag <= 0; sound.rackFwd?.(); }
+}
 function startMagReload() {
   if (player.weapon !== 'rifle' || player.dead || player.magReload > 0 || player.mag >= RIFLE.mag || player.swap > 0) return;
   if (exped() && !player.pack.has('round')) { if (time - (player.dryT || -9) > 1) { player.dryT = time; logLine('No rounds left!'); } return; }
@@ -1611,9 +1687,9 @@ function pumpTick(dt) {
 function blast(G, fl) {
   const W = G.w || 'gun';
   player.firedT = time; player.spentIn = true;
-  player.recoil = G.kick ?? 1.6; player.shake = Math.max(player.shake, W === 'rifle' ? 0.06 : 0.22); stats.shots++;
+  player.recoil = G.kick ?? 1.6; player.shake = Math.max(player.shake, W === 'rifle' ? 0.06 : W === 'pistol' ? 0.04 : 0.22); stats.shots++;
   player.litT = stats.t + TORCH.blastShow;
-  if (W === 'rifle') sound.rifle(); else sound.boom();
+  if (W === 'rifle') sound.rifle(); else if (W === 'pistol') sound.pistol(); else sound.boom();
   flashT = 0.06; fl.isVisible = true; flashLight.setEnabled(true);
   const cdir = aimDir();
   const { origin, dir: fwd } = shotFrom(cdir, G.range);
@@ -1642,18 +1718,18 @@ function blast(G, fl) {
   for (const [pid, t] of pvp) pvpHit(pid, W, t.list, t.d, t.pt);
   if (!hits.length) return;
   if (isGuest()) {
-    for (const h of hits) { fleshFx(h.sk, h.pt, W === 'rifle' ? 5 : 8, h.d, 'gun'); flinch(h.sk, h.zone, h.d); }
+    for (const h of hits) { fleshFx(h.sk, h.pt, W === 'gun' ? 8 : 5, h.d, 'gun'); flinch(h.sk, h.zone, h.d); }
     hitSound(hits[0].sk, hits[0].pt, hits.some(h => h.zone === 'head'));
     net.send({ t: 'blast', w: W, list: hits.map(h => ({ sk: h.sk.id, zone: h.zone, dmg: h.dmg, dir: [h.d.x, h.d.y, h.d.z], pt: [h.pt.x, h.pt.y, h.pt.z] })) });
   } else blastHits(myId, hits, W);
 }
 // host (or solo): apply a blast's pellets quietly, then report one line per target
 function blastHits(by, hits, w = 'gun') {
-  if (w !== 'rifle') w = 'gun';
+  if (w !== 'rifle' && w !== 'pistol') w = 'gun';
   const per = new Map();
   for (const h of hits) {
     if (!h.sk || h.sk.body.dead) continue;
-    const dmg = Math.min(w === 'rifle' ? RIFLE.dmg : GUN.dmg, Math.max(0, +h.dmg || 0));     // guests can't claim more than a full pellet
+    const dmg = Math.min({ rifle: RIFLE.dmg, pistol: PISTOL.dmg }[w] ?? GUN.dmg, Math.max(0, +h.dmg || 0));     // guests can't claim more than a full pellet
     const r = authHit(by, h.sk, h.zone, h.d, h.pt, dmg, { quiet: true, w });
     if (!r) continue;
     const t = per.get(h.sk) || { n: 0, dmg: 0, killed: false, severed: false, zone: h.zone };
@@ -1666,11 +1742,11 @@ function blastHits(by, hits, w = 'gun') {
   }
 }
 function showBlast(by, sk, t) {
-  const rf = t.w === 'rifle';
+  const rf = t.w === 'rifle' || t.w === 'pistol';
   const what = `${rf ? ZONES[t.zone]?.label || t.zone : `${t.n} pellet${t.n > 1 ? 's' : ''}`} −${t.dmg}${t.severed ? ' · severed' : ''}${t.killed ? ' · dead' : ''}`;
   if (by === myId) {
     stats.hits++;
-    $('popup').innerHTML = `<span class="${t.killed ? 'kill' : t.severed ? 'sev' : ''}">${rf ? 'AK-74' : 'Shotgun'} · ${what}</span>`;
+    $('popup').innerHTML = `<span class="${t.killed ? 'kill' : t.severed ? 'sev' : ''}">${t.w === 'rifle' ? 'AK-74' : t.w === 'pistol' ? 'Pistol' : 'Shotgun'} · ${what}</span>`;
     $('popup').classList.add('on'); popupT = 0.05;
     const hm = $('hitmark'); hm.classList.add('on'); hm.classList.toggle('kill', t.killed); hitT = 0.08;
     logLine(`${skName(sk)} · ${what}`);
@@ -1754,7 +1830,8 @@ function setWeapon(w) {
   if (player.dead || player.weapon === w) return;
   if (!hasWeapon(w)) { logLine(`You left the ${ITEMS[WEAPON_ITEM[w]].name.toLowerCase()} behind`); return; }
   if (player.gunReload > 0) player.gunReload = 0;      // putting the gun away mid-reload: the shells stay as they were
-  if (player.magReload > 0) { player.magReload = 0; player.rackR = 0; }   // the rifle put away mid-reload: the old magazine stays in
+  if (player.magReload > 0) { player.magReload = 0; player.rackR = 0; }
+  if (player.pReload > 0) player.pReload = 0;   // the rifle put away mid-reload: the old magazine stays in
   if (player.loading || player.rackT > 0 || player.rackDue > 0) { player.loading = false; player.loadT = 0; player.rackT = 0; player.rackDue = 0; player.chambered = false; }   // a half-worked pump: fire racks it
   // the pump takes both hands: the torch is put out while it's held, and lit again when it goes away
   if (BOTH_HANDS.has(w) && player.torch) { toggleTorch(false, true); player.torchBack = true; logLine(`Torch put away: the ${ITEMS[WEAPON_ITEM[w]].name} takes both hands`, true); }
@@ -1768,8 +1845,8 @@ function showWeapon() {
   for (const el of document.querySelectorAll('#weapon span')) el.classList.toggle('on', el.dataset.w === player.weapon);
   $('tBlock').textContent = player.weapon === 'sword' ? 'BLOCK' : 'AIM';     // hold: shield up, or aim down the sights
   $('tFire').textContent = player.weapon === 'sword' ? 'SWING' : 'FIRE';
-  $('tSwap').textContent = { bow: '⇄ 1', sword: '⇄ 2', gun: '⇄ 3', pump: '⇄ 4', rifle: '⇄ 5' }[player.weapon];
-  $('tReload').hidden = !['gun', 'pump', 'rifle'].includes(player.weapon);
+  $('tSwap').textContent = { bow: '⇄ 1', sword: '⇄ 2', gun: '⇄ 3', pump: '⇄ 4', rifle: '⇄ 5', pistol: '⇄ 6' }[player.weapon];
+  $('tReload').hidden = !['gun', 'pump', 'rifle', 'pistol'].includes(player.weapon);
   $('tBolt').hidden = player.weapon !== 'bow' && player.weapon !== 'sword';
   const fireB = player.boltKind === 'fire', stabS = player.swordMode === 'stab';
   if (player.weapon === 'sword') { $('tBolt').textContent = stabS ? 'STAB' : 'SLASH'; $('tBolt').classList.toggle('down', stabS); }
@@ -1784,6 +1861,7 @@ function showShells() {
   const m = player.pumpN ?? PUMP.tube;
   $('pshells').textContent = '●'.repeat(m) + '○'.repeat(PUMP.tube - m);
   $('rounds').textContent = `${player.mag ?? RIFLE.mag}/${RIFLE.mag}`;
+  $('prounds').textContent = `${player.pmag ?? PISTOL.mag}/${PISTOL.mag}`;
 }
 // is this player holding the shield up towards the attacker?
 function shieldBlocks(p, sk) {
@@ -1927,6 +2005,7 @@ function updateHUD() {
   $('ammoGun').textContent = ` +${pk.count('shell')}`;
   $('ammoPump').textContent = ` +${pk.count('shell')}`;
   $('ammoRifle').textContent = ` +${pk.count('round')}`;
+  $('ammoPistol').textContent = ` +${pk.count('pammo')}`;
   for (const el of document.querySelectorAll('#weapon span')) el.classList.toggle('gone', !hasWeapon(el.dataset.w));
 }
 let popupT = 0, hitT = 0, lastPrompt = '';
@@ -2353,9 +2432,10 @@ input.onKey = code => {
     else if (code === 'Digit3') setWeapon('gun');
     else if (code === 'Digit4') setWeapon('pump');
     else if (code === 'Digit5') setWeapon('rifle');
+    else if (code === 'Digit6') setWeapon('pistol');
     else if (code === 'Swap') cycleWeapon(1);
     else if (code === 'KeyT' || code === 'Torch') toggleTorch();
-    else if (code === 'KeyR' || code === 'Reload') { if (player.weapon === 'pump') startPumpLoad(); else if (player.weapon === 'rifle') startMagReload(); else startReload(); }
+    else if (code === 'KeyR' || code === 'Reload') { if (player.weapon === 'pump') startPumpLoad(); else if (player.weapon === 'rifle') startMagReload(); else if (player.weapon === 'pistol') startPistolReload(); else startReload(); }
     else if (code === 'KeyV' || code === 'View') setView(!view3);
     else if (code === 'KeyB' || code === 'Bolt') { if (player.weapon === 'sword') cycleSword(); else cycleBolt(); }
     else if (code === 'Enter' || code === 'NumpadEnter') openChat();
@@ -2528,6 +2608,8 @@ function tick(dt) {
   reloadTick(dt);
   pumpTick(dt);
   rifleTick(dt);
+  pistolTick(dt);
+  if (player.weapon === 'pistol' && player.pmag <= 0 && player.reload <= 0 && player.pReload <= 0 && (!exped() || player.pack.has('pammo'))) startPistolReload();   // empty: reload by itself
   if (player.weapon === 'rifle' && player.mag <= 0 && player.reload <= 0 && player.magReload <= 0 && (!exped() || player.pack.has('round'))) startMagReload();   // empty: reload by itself
   if (player.weapon === 'pump' && player.pumpN <= 0 && player.reload <= 0 && player.rackT <= 0 && player.rackDue <= 0 && !player.loading && (!exped() || player.pack.has('shell'))) startPumpLoad();   // empty: load by itself
   if (player.weapon === 'gun' && player.shells <= 0 && player.reload <= 0 && (!exped() || player.pack.has('shell'))) startReload();   // both barrels spent: reload by itself
@@ -2631,25 +2713,28 @@ function render(dt, cmd) {
   poseReload();
   poseBowReload(unzoom);
   gun.position.scaleInPlace(unzoom);
-  if (flashT > 0 && (flashT -= dt) <= 0) { flash.isVisible = false; pflash.isVisible = false; rflash.isVisible = false; flashLight.setEnabled(false); }
+  if (flashT > 0 && (flashT -= dt) <= 0) { flash.isVisible = false; pflash.isVisible = false; rflash.isVisible = false; pflash2.isVisible = false; flashLight.setEnabled(false); }
   if (flash.isVisible) flash.rotation.z = Math.random() * 6;
   if (pflash.isVisible) pflash.rotation.z = Math.random() * 6;
   if (rflash.isVisible) rflash.rotation.z = Math.random() * 6;
+  if (pflash2.isVisible) pflash2.rotation.z = Math.random() * 6;
   posePump(dt);
   pump.position.scaleInPlace(unzoom);
   poseRifle(dt); poseCasings(dt);
   rifle.position.scaleInPlace(unzoom);
+  posePistol(dt);
+  pistol.position.scaleInPlace(unzoom);
   held.setEnabled(!player.dead && !view3);
   const swordOut = player.weapon === 'sword';
-  const gunOut = player.weapon === 'gun', pumpOut = player.weapon === 'pump', rifleOut = player.weapon === 'rifle';
+  const gunOut = player.weapon === 'gun', pumpOut = player.weapon === 'pump', rifleOut = player.weapon === 'rifle', pistolOut = player.weapon === 'pistol';
   const tk = player.torchK = player.torchK + ((player.torch ? 1 : 0) - player.torchK) * Math.min(1, dt * 7);
   const torchUp = !swordOut && tk > 0.03 && !view3;
   const shieldTorch = swordOut && tk > 0.5 && !view3;
   shTorch.setEnabled(shieldTorch);
   const flameHolder = shieldTorch ? shTorch : torchHand;
   if (flameEmitter.parent !== flameHolder) { flameEmitter.parent = flameHolder; flameEmitter.position.y = shieldTorch ? SHIELD_FLAME : HAND_FLAME; }
-  bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); pump.setEnabled(pumpOut); rifle.setEnabled(rifleOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
-  torchHand.position.set(-0.36 * unzoom, (-0.27 - (1 - tk) * 0.55 - Math.max(reloadDip, pumpDip, rifleDip) * 0.45 - ak * 0.12) * unzoom, 0.62 * unzoom); torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
+  bow.setEnabled(player.weapon === 'bow'); gun.setEnabled(gunOut); pump.setEnabled(pumpOut); rifle.setEnabled(rifleOut); pistol.setEnabled(pistolOut); sword.setEnabled(swordOut); shield.setEnabled(swordOut); torchHand.setEnabled(torchUp);
+  torchHand.position.set(-0.36 * unzoom, (-0.27 - (1 - tk) * 0.55 - Math.max(reloadDip, pumpDip, rifleDip, pistolDip) * 0.45 - ak * 0.12) * unzoom, 0.62 * unzoom); torchHand.rotation.z = 0.22 + (1 - tk) * 0.5;
   gunHand.setEnabled(gunOut && tk < 0.5 && player.gunReload <= 0);
   pumpHand.setEnabled(pumpOut && !player.loading);
   rifleHand.setEnabled(rifleOut && !(player.magReload > 0 && RIFLE.reload - player.magReload > RR.reach[0] - 0.1 && RIFLE.reload - player.magReload < RR.away[1]));
@@ -2727,7 +2812,8 @@ function render(dt, cmd) {
   const rl = RELOAD[player.weapon], gr = player.weapon === 'gun' && player.gunReload > 0;
   $('reload').classList.toggle('on', gr || (player.reload > 0 && !!rl));
   if (gr) $('reload').firstElementChild.style.width = (1 - player.gunReload / GUN.reload) * 100 + '%';
-  if (player.weapon === 'rifle' && player.magReload > 0) { $('reload').classList.add('on'); $('reload').firstElementChild.style.width = (1 - player.magReload / RIFLE.reload) * 100 + '%'; }
+  if (player.weapon === 'pistol' && player.pReload > 0) { $('reload').classList.add('on'); $('reload').firstElementChild.style.width = (1 - player.pReload / PISTOL.reload) * 100 + '%'; }
+  else if (player.weapon === 'rifle' && player.magReload > 0) { $('reload').classList.add('on'); $('reload').firstElementChild.style.width = (1 - player.magReload / RIFLE.reload) * 100 + '%'; }
   else if (player.weapon === 'pump' && player.loading) { $('reload').classList.add('on'); $('reload').firstElementChild.style.width = player.pumpN / PUMP.tube * 100 + '%'; }
   else if (rl) $('reload').firstElementChild.style.width = Math.max(0, 1 - player.reload / rl) * 100 + '%';
   if (popupT > 0 && (popupT -= dt) <= 0) $('popup').classList.remove('on');
@@ -2873,7 +2959,7 @@ function authPvp(by, pid, w, list, dir) {
   if (!canHurt(by, pid) || stats.over || state === 'menu') return;
   const p = pid === myId ? player : remotes.get(pid), att = by === myId ? player : remotes.get(by);
   if (!p || p.dead || !att) return;
-  const cap = { bow: BOLT.dmg, sword: SWORD.dmg, stab: STAB.dmg, gun: GUN.dmg, rifle: RIFLE.dmg }[w] ?? BOLT.dmg;
+  const cap = { bow: BOLT.dmg, sword: SWORD.dmg, stab: STAB.dmg, gun: GUN.dmg, rifle: RIFLE.dmg, pistol: PISTOL.dmg }[w] ?? BOLT.dmg;
   let dmg = 0, zone = 'torso', top = -1;
   const per = {};
   for (const [z, d] of list.slice(0, GUN.pellets)) {
@@ -3336,9 +3422,9 @@ function onHostMessage(m, from) {
   }
   else if (m.t === 'look' && rp) { relook(rp, m.look === 'f' ? 'f' : 'm'); net.send({ t: 'roster', roster: roster() }); }
   else if (m.t === 'swing') { if (rp) { rp.swingT = time; rp.swingKind = m.k ? 'stab' : 'slash'; sound.swing(); } net.send(m, from); }
-  else if (m.t === 'fire') { const loud = m.w === 'gun' || m.w === 'rifle'; if (rp) rp.firedT = time; if (loud && rp) rp.litT = stats.t + TORCH.blastShow; wakeNear(m.x, m.z, loud ? 6 : 4); if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else if (m.w === 'rifle') sound.rifle({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
+  else if (m.t === 'fire') { const loud = m.w === 'gun' || m.w === 'rifle' || m.w === 'pistol'; if (rp) rp.firedT = time; if (loud && rp) rp.litT = stats.t + TORCH.blastShow; wakeNear(m.x, m.z, loud ? 6 : 4); if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else if (m.w === 'rifle') sound.rifle({ x: m.x, z: m.z }); else if (m.w === 'pistol') sound.pistol({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
   else if (m.t === 'blast' && Array.isArray(m.list)) {
-    blastHits(from, m.list.slice(0, m.w === 'rifle' ? 1 : GUN.pellets).map(h => ({ sk: skeletons.find(k => k.id === h.sk), zone: h.zone, dmg: h.dmg, d: new Vector3(...h.dir), pt: new Vector3(...h.pt) })), m.w);
+    blastHits(from, m.list.slice(0, m.w === 'rifle' || m.w === 'pistol' ? 1 : GUN.pellets).map(h => ({ sk: skeletons.find(k => k.id === h.sk), zone: h.zone, dmg: h.dmg, d: new Vector3(...h.dir), pt: new Vector3(...h.pt) })), m.w);
   }
   else if (m.t === 'phit' && Array.isArray(m.list) && Array.isArray(m.dir)) authPvp(from, m.pid, m.w, m.list, new Vector3(...m.dir));
   else if (m.t === 'hit') {
@@ -3474,7 +3560,7 @@ function onGuestMessage(m) {
     showImpact(m.by, sk, m.res, new Vector3(...m.dir), new Vector3(...m.pt), world(), { quiet: !!m.q });
   }
   else if (m.t === 'blastres') { const sk = skeletons.find(x => x.id === m.sk); if (sk) showBlast(m.by, sk, m); }
-  else if (m.t === 'fire' && m.id !== myId) { const fp = remotes.get(m.id); if (fp) fp.firedT = time; if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else if (m.w === 'rifle') sound.rifle({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); }
+  else if (m.t === 'fire' && m.id !== myId) { const fp = remotes.get(m.id); if (fp) fp.firedT = time; if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else if (m.w === 'rifle') sound.rifle({ x: m.x, z: m.z }); else if (m.w === 'pistol') sound.pistol({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); }
   else if (m.t === 'swing' && m.id !== myId) { const rp = remotes.get(m.id); if (rp) { rp.swingT = time; rp.swingKind = m.k ? 'stab' : 'slash'; sound.swing(); } }
   else if (m.t === 'bolt') stickBolt(new Vector3(...m.p), new Vector3(...m.d));
   else if (m.t === 'fbolt') launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end);
@@ -3530,7 +3616,7 @@ window.__cata = {
   // point the camera at a world position (for tests)
   aimAt(p) { render(0); const e = camera.position; const dx = p.x - e.x, dy = p.y - e.y, dz = p.z - e.z; this.look(Math.atan2(dx, dz), Math.atan2(-dy, Math.hypot(dx, dz))); },
   put(x, z, h = null) { player.x = x; player.z = z; if (h !== null) player.h = h; },
-  clear: (x0, z0, x1, z1) => lineOfSight(level, x0, z0, x1, z1), toggleTorch, isLit: p => isLit(p), startReload, setWeapon, startPumpLoad, startMagReload, get selfAv() { return selfAv; },
+  clear: (x0, z0, x1, z1) => lineOfSight(level, x0, z0, x1, z1), toggleTorch, isLit: p => isLit(p), startReload, setWeapon, startPumpLoad, startMagReload, startPistolReload, get selfAv() { return selfAv; },
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
   setWeapon, attack, camera, get stats() { return stats; },

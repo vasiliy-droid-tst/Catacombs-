@@ -389,6 +389,36 @@ export function buildChargeHandle(scene, add, par) {
   b.put(ball(scene, 0.014, 8), 'steel').position.set(0.016, 0, 0.004);
   return b.done(add, par, 'handle');
 }
+// ---- a semi-automatic pistol, in the same frame (bore along +z, the sights along the top at about y 0.04). The
+// slide (buildPistolSlide) and magazine (buildPistolMag) are apart so they can move; the grip is raked back.
+export const PISTOLG = { grip: new Vector3(0, -0.05, -0.042), gripAxis: new Vector3(0, 0.96, 0.26).normalize(), well: new Vector3(0, -0.008, -0.032), muzzle: 0.11, slide: new Vector3(0, 0.022, 0) };
+export function buildPistol(scene, add, par) {
+  const b = bin(scene);
+  b.put(loft(scene, 'pFrame', [[-0.06, 0.024, 0.018], [0.09, 0.024, 0.018], [0.1, 0.02, 0.014]].map(([t, w, h]) => ({ t, c: [0, 0.002], pts: sq(w, h, { p: 0.4 }) }))), 'iron');
+  const P = [[-0.002, 0.028, 0.046, -0.03], [-0.05, 0.03, 0.048, -0.043], [-0.095, 0.029, 0.046, -0.055], [-0.104, 0.026, 0.04, -0.057]];
+  b.put(loft(scene, 'pGrip', P.map(([t, w, d, cz]) => ({ t, c: [0, cz], pts: oval(w, d, 14) })), { axis: 'y' }), 'walnut');
+  const guard = b.put(MeshBuilder.CreateBox('pGuard', { width: 0.008, height: 0.004, depth: 0.05 }, scene), 'iron'); guard.position.set(0, -0.03, 0.02);
+  const gf = b.put(MeshBuilder.CreateBox('pGuardF', { width: 0.008, height: 0.028, depth: 0.005 }, scene), 'iron'); gf.position.set(0, -0.017, 0.044);
+  b.put(turn(cyl(scene, 0.022, 0.005, 0.004, 6), 0.3), 'steel').position.set(0, -0.014, 0.018);
+  b.put(turn(cyl(scene, 0.012, 0.013, 0.013, 10), Math.PI / 2), 'steel').position.set(0, 0.022, 0.104);   // the barrel's mouth
+  const ham = b.put(MeshBuilder.CreateBox('pHammer', { width: 0.008, height: 0.016, depth: 0.008 }, scene), 'steel'); ham.position.set(0, 0.03, -0.068); ham.rotation.x = -0.4;
+  return b.done(add, par, 'pistol');
+}
+export function buildPistolSlide(scene, add, par) {
+  const b = bin(scene);
+  b.put(loft(scene, 'pSlide', [[-0.064, 0.022, 0.022], [-0.058, 0.025, 0.026], [0.1, 0.025, 0.026], [0.106, 0.022, 0.022]].map(([t, w, h]) => ({ t, pts: sq(w, h, { p: 0.35 }) }))), 'blued');
+  for (let i = 0; i < 5; i++) b.put(MeshBuilder.CreateBox('pSer', { width: 0.026, height: 0.02, depth: 0.002 }, scene), 'iron').position.set(0, 0, -0.05 + i * 0.006);
+  b.put(MeshBuilder.CreateBox('pFS', { width: 0.004, height: 0.007, depth: 0.008 }, scene), 'steel').position.set(0, 0.016, 0.095);
+  for (const sx of [-1, 1]) b.put(MeshBuilder.CreateBox('pRS', { width: 0.005, height: 0.007, depth: 0.007 }, scene), 'steel').position.set(sx * 0.006, 0.016, -0.055);
+  b.put(MeshBuilder.CreateBox('pPort', { width: 0.003, height: 0.012, depth: 0.03 }, scene), 'iron').position.set(0.0125, 0.004, 0.0);
+  return b.done(add, par, 'pslide');
+}
+export function buildPistolMag(scene, add, par) {
+  const b = bin(scene);
+  b.put(MeshBuilder.CreateBox('pMag', { width: 0.02, height: 0.096, depth: 0.03 }, scene), 'steel').position.set(0, -0.048, 0);
+  b.put(MeshBuilder.CreateBox('pMagBase', { width: 0.026, height: 0.008, depth: 0.04 }, scene), 'iron').position.set(0, -0.1, -0.002);
+  return b.done(add, par, 'pmag');
+}
 // a whole shotgun for the avatars (the first-person one is built in main.js, with its moving parts)
 export function buildShotgun(scene, add, par) {
   const b = bin(scene);

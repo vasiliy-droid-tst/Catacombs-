@@ -8,10 +8,12 @@ export const ITEMS = {
   shotgun: { name: 'Shotgun', w: 4, kind: 'weapon', weapon: 'gun', icon: '🔫' },
   pumpgun: { name: 'Pump shotgun', w: 4.5, kind: 'weapon', weapon: 'pump', icon: '🔫' },
   ak74: { name: 'AK-74', w: 3.6, kind: 'weapon', weapon: 'rifle', icon: '🔫' },
+  pistol: { name: 'Pistol', w: 0.9, kind: 'weapon', weapon: 'pistol', icon: '🔫' },
   bolt: { name: 'Bolts', w: 0.08, kind: 'ammo', icon: '➶' },
   fire: { name: 'Fire bolts', w: 0.15, kind: 'ammo', icon: '🔥' },
   shell: { name: 'Shells', w: 0.06, kind: 'ammo', icon: '●' },
   round: { name: 'Rifle rounds', w: 0.011, kind: 'ammo', icon: '⁍' },
+  pammo: { name: 'Pistol rounds', w: 0.008, kind: 'ammo', icon: '⁌' },
   ration: { name: 'Rations', w: 0.5, kind: 'food', food: 40, icon: '🍖' },
   torch: { name: 'Torches', w: 0.9, kind: 'supply', icon: '🔦' },
   bandage: { name: 'Bandages', w: 0.1, kind: 'heal', hp: 20, icon: '🩹' },
@@ -24,7 +26,7 @@ export const ITEMS = {
   idol: { name: 'Golden idols', w: 3, kind: 'treasure', value: 300, icon: '🗿' },
 };
 export const KINDS = ['weapon', 'ammo', 'food', 'heal', 'supply', 'treasure'];
-export const WEAPON_ITEM = { bow: 'crossbow', sword: 'sword', gun: 'shotgun', pump: 'pumpgun', rifle: 'ak74' };
+export const WEAPON_ITEM = { bow: 'crossbow', sword: 'sword', gun: 'shotgun', pump: 'pumpgun', rifle: 'ak74', pistol: 'pistol' };
 
 // carrying more than cap slows you down, up to max, which you cannot go past
 export const PACK = { cap: 28, max: 40, slowest: 0.7 };
@@ -36,7 +38,7 @@ export const HUNGER = { per: 100 / 720, run: 1.8, regenAbove: 55, regen: 0.3, hu
 
 // at camp: what you can take, how much at most, and a sensible first pack
 export const OUTFIT = {
-  limits: { crossbow: 1, sword: 1, shotgun: 1, pumpgun: 1, ak74: 1, bolt: 80, fire: 16, shell: 48, round: 300, ration: 12, torch: 8, bandage: 12, tonic: 0 },
+  limits: { crossbow: 1, sword: 1, shotgun: 1, pumpgun: 1, ak74: 1, pistol: 1, bolt: 80, fire: 16, shell: 48, round: 300, pammo: 120, ration: 12, torch: 8, bandage: 12, tonic: 0 },
   start: { crossbow: 1, sword: 1, bolt: 30, fire: 4, ration: 4, torch: 3, bandage: 4 },
 };
 
@@ -91,6 +93,7 @@ export function rollLoot(rand, depth, kind) {
     if (rand() < 0.35) add('fire', ri(1, 3));
     if (rand() < 0.4) add('shell', ri(4, 10));
     if (rand() < 0.3) add('round', ri(10, 30));
+    if (rand() < 0.35) add('pammo', ri(6, 18));
     if (rand() < 0.7 * lean + 0.1) add('ration', ri(1, 3));
     if (rand() < 0.55) add('torch', ri(1, 2));
     if (rand() < 0.5) add('bandage', ri(1, 3));
@@ -106,7 +109,7 @@ export function rollLoot(rand, depth, kind) {
     if (rand() < 0.1 * depth) add('crown', 1);
   } else if (kind === 'cache') {
     // laid out before a great foe: enough to make a fight of it
-    add('ration', ri(1, 2)); add('bolt', ri(12, 20)); add('fire', ri(2, 4)); add('shell', ri(4, 8)); add('round', ri(30, 60)); add('bandage', ri(2, 4)); add('tonic', 1); add('torch', 1);
+    add('ration', ri(1, 2)); add('bolt', ri(12, 20)); add('fire', ri(2, 4)); add('shell', ri(4, 8)); add('round', ri(30, 60)); add('pammo', ri(12, 24)); add('bandage', ri(2, 4)); add('tonic', 1); add('torch', 1);
   } else if (kind === 'knight') {
     // the Golden Knight's hoard
     add('coin', Math.round(ri(120, 220) * rich)); add('gem', ri(3, 6)); add('crown', 1); add('idol', ri(1, 2)); add('ring', ri(1, 2)); add('tonic', ri(1, 2));

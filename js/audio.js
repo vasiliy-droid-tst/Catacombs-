@@ -115,6 +115,7 @@ export class Sound {
   shellIn() { this.noise(0.04, 900, 0.22, { q: 2, decay: 5 }); this.tone(700, 500, 0.04, 0.07, { type: 'square', delay: 0.03 }); }
   // rifle: a sharp crack with a short tail; the magazine out and in, the bolt racked, an empty click
   rifle(pos) { this.noise(0.09, 2600, 0.85, { pos, q: 0.8, decay: 9 }); this.noise(0.2, 450, 0.45, { pos, type: 'lowpass', decay: 5 }); this.tone(160, 60, 0.08, 0.3, { type: 'square', pos }); }
+  pistol(pos) { this.noise(0.07, 2200, 0.7, { pos, q: 0.9, decay: 11 }); this.noise(0.14, 520, 0.3, { pos, type: 'lowpass', decay: 6 }); this.tone(220, 90, 0.06, 0.22, { type: 'square', pos }); }
   magOut() { this.noise(0.04, 1300, 0.3, { q: 3, decay: 6 }); setTimeout(() => this.noise(0.08, 600, 0.2, { decay: 4 }), 260); }
   magIn() { this.noise(0.04, 1700, 0.45, { q: 3, decay: 6 }); this.tone(600, 380, 0.05, 0.1, { type: 'square' }); }
   charge() { this.noise(0.04, 1500, 0.4, { q: 3, decay: 6 }); setTimeout(() => { this.noise(0.04, 2100, 0.5, { q: 3, decay: 6 }); this.tone(500, 260, 0.05, 0.12, { type: 'square' }); }, 180); }
