@@ -1,5 +1,5 @@
 // Grid collision for the player and the skeletons. Pure (no Babylon), so it can run on a co-op host later.
-import { CELL, STEP, charAt, isWall, heightAt, TOMB } from './map.js';
+import { CELL, STEP, charAt, isWall, heightAt, TOMB, TREE_R } from './map.js';
 export { TOMB };
 
 export const PILLAR_R = 0.45;
@@ -23,6 +23,9 @@ export function blocked(level, x, z, r, h, others = null, self = null) {
     } else if (ch === 'O' || ch === 'o') {
       const px = bx + CELL / 2, pz = bz + CELL / 2;
       if ((x - px) ** 2 + (z - pz) ** 2 < (r + PILLAR_R) ** 2) return true;
+    } else if (ch === 'q') {                 // a dead tree's trunk
+      const px = bx + CELL / 2, pz = bz + CELL / 2;
+      if ((x - px) ** 2 + (z - pz) ** 2 < (r + TREE_R) ** 2) return true;
     }
     // sarcophagi are solid through their height in heightAt: too tall to step onto, but you can climb up
   }

@@ -4,7 +4,7 @@ import {
   TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion,
 } from '../vendor/babylon.js';
 import { lathe, loft, tube, deform } from './shapes.js';
-import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt, isWall } from './map.js';
+import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt, isWall, isOpen } from './map.js';
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { buildLevel, makeFlame, setFlameQuality, forgetFlames } from './level.js';
@@ -116,7 +116,7 @@ function buildFloorMeshes() {
   if (builtBits) {
     for (const m of builtBits.meshes) m.dispose(false, false);
     for (const l of builtBits.lights) l.dispose();
-    for (const p of builtBits.ps) p.dispose();
+    for (const p of builtBits.ps) p.dispose(false);      // (keep the flame textures: every torch shares them)
     for (const n of builtBits.nodes) n.dispose();
     forgetFlames(new Set(builtBits.ps));
   }
@@ -149,6 +149,20 @@ let ledgeAt = null;
 // how close to the open ledge you are (0 inside, 1 out on it): the wind, the echo and whether the sky is drawn
 // (only the first floor opens onto the mountain)
 const nearLedge = (x, z) => !ledgeAt ? 0 : Math.max(0, Math.min(1, 1 - (Math.hypot(x - ledgeAt.x, z - ledgeAt.z) - 6) / 14));
+// the graveyard by night: moonlight over everything out in the open (dimmer inside the mausoleum), a thinner
+// blue-grey mist instead of the catacombs' brown murk
+const NIGHT = { fog: new Color3(0.045, 0.05, 0.068), murk: new Color3(0.018, 0.015, 0.012), moon: new Color3(0.5, 0.58, 0.82), lamp: new Color3(0.42, 0.45, 0.6) };
+let nightK = 0;
+function nightTick(outK, dt) {
+  const want = level.surface ? 0.35 + 0.65 * outK : 0;
+  nightK += (want - nightK) * Math.min(1, dt * 3);
+  if (!level.surface && nightK < 0.002) nightK = 0;
+  hemi.intensity = 0.1 + 0.42 * nightK;
+  Color3.LerpToRef(NIGHT.lamp, NIGHT.moon, nightK, hemi.diffuse);
+  scene.fogDensity = 0.08 - 0.042 * nightK;
+  Color3.LerpToRef(NIGHT.murk, NIGHT.fog, nightK, scene.fogColor);
+  scene.clearColor.set(scene.fogColor.r, scene.fogColor.g, scene.fogColor.b, 1);
+}
 function lightFloor() {
   const ledgeCells = [];
   for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (isLedge(charAt(level, c, r))) ledgeCells.push(cellCenter(c, r));
@@ -940,7 +954,7 @@ function flowFor(p) {
 let spawnCells = null;
 const spawnFor = id => {
   if (dm) return dmSpawns()[(id * 3) % dmSpawns().length];
-  if (floor.depth <= 1) { const c = cellCenter(level.start.c + (id % 3), level.start.r); return { x: c.x, z: c.z + [0, 0.9, -0.9][Math.floor(id / 3) % 3] }; }
+  if (floor.depth === 2) { const c = cellCenter(level.start.c + (id % 3), level.start.r); return { x: c.x, z: c.z + [0, 0.9, -0.9][Math.floor(id / 3) % 3] }; }
   if (!spawnCells) {
     const d = flowField(level, level.start.c, level.start.r), cs = [];
     for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (d[r][c] < 6 && !waterDepth(level, cellCenter(c, r).x, cellCenter(c, r).z)) cs.push({ c, r, d: d[r][c] });
@@ -980,7 +994,7 @@ function newGame(seed = null) {
 // ------------------------------------------------------------------ the expedition: floors, loot, the pack
 // (none of it in a deathmatch: there everyone has all they need)
 let run = { seed: 0, deepest: 1 };
-let floor = { key: 'first', depth: 1, seed: 0, theme: 'first', name: 'The old catacombs' };
+let floor = { key: 'first', depth: 2, seed: 0, theme: 'first', name: 'The old catacombs' };
 const exped = () => !dm;
 let loot = [];            // { id, x, z, h, kind, items: [[item, n]], opened, empty, c: the model }
 // build a floor (if it isn't the one standing) and fill it: the dead, the loot, everyone at its start
@@ -989,17 +1003,18 @@ function enterFloor(depth, seed, lootList = null) {
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
   for (const it of fireBolts) putOut(it);
-  const f = makeFloor(seed, depth), key = depth === 1 ? 'first' : seed + ':' + depth;
+  const f = makeFloor(seed, depth), key = depth === 2 ? 'first' : seed + ':' + depth;
   if (floor.key !== key) {
     const fresh = parseMap(f.rows);
     for (const k of Object.keys(level)) delete level[k];
     Object.assign(level, fresh);
+    level.style = f.style || 'brick';
     buildFloorMeshes(); lightFloor(); keepHeldFromTorches(); resyncLights();
     for (const rp of remotes.values()) rp.avatar?.relight?.();
   }
   level.start = f.start;
   floor = { key, depth, seed, theme: f.theme, name: f.name, arena: f.arena };
-  mirrorsOn = depth <= 1;
+  mirrorsOn = depth === 2;
   spawnCells = null; dmSpawnList = null;
   setLoot(lootList || f.loot.map((l, i) => { const cc = cellCenter(l.c, l.r), x = cc.x + l.dx, z = cc.z + l.dz; return [i, l.kind, x, z, heightAt(level, x, z), l.yaw, l.items, 0]; }));
   debris = new Debris(level);
@@ -1479,7 +1494,7 @@ function drawCamp() {
   $('campCap').style.left = (PACK.cap / PACK.max * 100) + '%';
   const armed = ['crossbow', 'sword', 'shotgun', 'pumpgun', 'ak74', 'pistol'].some(k => campPack[k]);
   $('campGo').disabled = !armed || w > PACK.max;
-  $('campGo').textContent = armed ? (floor.depth > 1 ? 'Go on' : 'Descend into the catacombs') : 'Take a weapon';
+  $('campGo').textContent = armed ? (floor.depth > 1 ? 'Go on' : 'Enter the graveyard') : 'Take a weapon';
 }
 $('campList').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1968,8 +1983,9 @@ function showImpact(by, sk, res, dir, pt, w, opts = {}) {
       sound.squelch(pt); setTimeout(() => sound.thud(sk), 450);
       // the pool spreads where the body comes to rest: a little way along the fall
       const sc = sk.root.scaling.y, f = sk.dying?.fwd ?? 1, fx = Math.sin(sk.yaw) * f, fz = Math.cos(sk.yaw) * f;
-      const fall = sk.kind === 'spider' ? 0 : 0.75 * sc;
-      blood.pool(sk.x + fx * fall, sk.z + fz * fall, (sk.kind === 'spider' ? 0.7 : 1.1) * sc, BLEEDS[sk.kind], sk.kind === 'spider' ? 0.3 : 0.9, sk.kind === 'spider' ? null : sk);
+      const small = sk.kind === 'spider' || sk.kind === 'bat', fall = small ? 0 : 0.75 * sc;
+      // (the drowned eel bleeds into the water: no pool)
+      if (sk.kind !== 'lurker') blood.pool(sk.x + fx * fall, sk.z + fz * fall, (sk.kind === 'bat' ? 0.35 : small ? 0.7 : 1.1) * sc, BLEEDS[sk.kind], small ? 0.3 : 0.9, small ? null : sk);
     } else sound.clatter(pt);
     if (sk.boss) bossDown(sk);
   }
@@ -2088,6 +2104,8 @@ function flushEvents() {
 }
 function playSkEvent(type, sk, e = {}) {
   const k = sk.kind;
+  if (k === 'bat' && (type === 'wake' || type === 'windup' || type === 'leap')) { sound.squeak(sk); if (type !== 'windup') sound.flap(sk); return; }
+  if (k === 'lurker' && (type === 'wake' || type === 'windup' || type === 'leap')) { type === 'windup' ? sound.gurgle(sk) : sound.surge(sk); if (type === 'leap') sound.hiss(sk); return; }
   if (type === 'wake') k === 'zombie' || k === 'bloater' ? sound.groan(sk) : k === 'goblin' ? sound.cackle(sk) : k === 'brute' ? sound.roar(sk) : k === 'spider' ? sound.hiss(sk) : k === 'ghoul' ? sound.screech(sk) : k === 'necro' ? sound.chant(sk) : sound.rattle(sk);
   else if (type === 'windup') {
     const a = sk.act;
@@ -2802,9 +2820,11 @@ function render(dt, cmd) {
   blood.update(dt); bossBarTick(dt);
   sound.setListener(player.x, player.z, input.yaw);
   // the open night beyond the ledge (only drawn when you are near it) and the water's slow ripples
-  const outK = nearLedge(player.x, player.z);
+  // (in the graveyard the sky is always there: full out under it, a little from inside the mausoleum)
+  const outK = level.surface ? (isOpen(charAt(level, Math.floor(player.x / CELL), Math.floor(player.z / CELL))) ? 1 : 0.3) : nearLedge(player.x, player.z);
   outside.root.setEnabled(outK > 0);
   if (outK > 0) outside.follow(camera.position);
+  nightTick(outK, dt);
   sound.setPlace(outK, waterDepth(level, player.x, player.z) > 0 || player.h < -3.5 ? 1 : 0);
   if (built.M.water.bumpTexture) { built.M.water.bumpTexture.uOffset += dt * 0.012; built.M.water.bumpTexture.vOffset += dt * 0.007; }
   sound.update(dt);
@@ -2916,7 +2936,7 @@ function dmSpawns() {
   const cells = [];
   for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
     const ch = charAt(level, c, r);
-    if ((ch === '.' || ch === 'P') && !level.skeletons.some(k => Math.abs(k.c - c) + Math.abs(k.r - r) < 3)) cells.push({ c, r });
+    if ('.Pyjld'.includes(ch) && !level.skeletons.some(k => Math.abs(k.c - c) + Math.abs(k.r - r) < 3)) cells.push({ c, r });
   }
   const pick = [cells.find(q => q.c === level.start.c && q.r === level.start.r) || cells[0]];
   while (pick.length < 8 && pick.length < cells.length) {

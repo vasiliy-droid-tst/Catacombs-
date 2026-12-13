@@ -247,6 +247,63 @@ function surface(S, fn) {
   return { img, height };
 }
 const fields = {
+  // ---- the ground and the deep places (tiled every 2 m: one texture across two metres)
+  // graveyard grass gone to straw, clumps and bare earth between
+  grass(S) {
+    const rand = rng(107), blade = noise2(96, 24, rand), clump = noise2(8, 8, rand), earth = noise2(5, 5, rand), fine = noise2(192, 192, rand);
+    return surface(S, (u, v) => {
+      const b = blade(u * 96, v * 24), c = clump(u * 8, v * 8), e = Math.max(0, earth(u * 5, v * 5) - 0.55) * 2.2, f = fine(u * 192, v * 192);
+      const g = 0.3 + (b - 0.5) * 0.24 + (c - 0.5) * 0.14 + (f - 0.5) * 0.06;
+      const col = [g * 0.72, g * 0.84, g * 0.5], dirt = [0.25, 0.2, 0.15];
+      return [col.map((x, i) => x * (1 - Math.min(1, e)) + dirt[i] * Math.min(1, e)), b * 0.7 + c * 0.3 - e * 0.3];
+    });
+  },
+  // a gravel path: grey-brown pebbles packed into the earth
+  gravel(S) {
+    const rand = rng(109), peb = noise2(48, 48, rand), peb2 = noise2(96, 96, rand), tone = noise2(6, 6, rand);
+    return surface(S, (u, v) => {
+      const p = peb(u * 48, v * 48) * 0.6 + peb2(u * 96, v * 96) * 0.4, t = tone(u * 6, v * 6);
+      const stone = p > 0.52, g = stone ? 0.36 + (p - 0.52) * 0.8 + (t - 0.5) * 0.08 : 0.22 + (t - 0.5) * 0.06;
+      return [[g * 1.02, g * 0.96, g * 0.86], stone ? p : 0];
+    });
+  },
+  // packed soil with roots and stones in it (floors of the burrows)
+  soil(S) {
+    const rand = rng(113), n = noise2(32, 32, rand), f = noise2(128, 128, rand), clod = noise2(10, 10, rand), root = noise2(6, 24, rand), stone = noise2(24, 24, rand);
+    return surface(S, (u, v) => {
+      const a = n(u * 32, v * 32), b = f(u * 128, v * 128), c = clod(u * 10, v * 10);
+      const rt = Math.max(0, 1 - Math.abs(root(u * 6, v * 24) - 0.5) * 30) * 0.8;
+      const st = stone(u * 24, v * 24) > 0.78;
+      const g = st ? 0.34 + b * 0.08 : 0.2 + (a - 0.5) * 0.08 + (c - 0.5) * 0.08 + (b - 0.5) * 0.05 - rt * 0.06;
+      const col = st ? [g * 0.95, g * 0.93, g * 0.88] : [g * 1.12, g * 0.9, g * 0.66];
+      return [col, (st ? 0.8 : 0) + c * 0.4 + b * 0.15 - rt * 0.3];
+    });
+  },
+  // raw rock with layers of earth in it, roots hanging out of the seams (the burrows' walls and roofs)
+  earth(S) {
+    const rand = rng(127), n1 = noise2(6, 6, rand), n2 = noise2(16, 16, rand), n3 = noise2(48, 48, rand), band = noise2(2, 7, rand), root = noise2(40, 6, rand);
+    return surface(S, (u, v) => {
+      const lump = n1(u * 6, v * 6) * 0.5 + n2(u * 16, v * 16) * 0.32 + n3(u * 48, v * 48) * 0.18;
+      // seams of earth between the rock: irregular, pinching out and thickening across the face
+      const layer = band(u * 2 + n1(u * 6, v * 6) * 0.5, v * 7 + n2(u * 16, v * 16) * 0.9);
+      const soil = layer > 0.6 ? Math.min(1, (layer - 0.6) * 6) : 0;
+      const rt = soil * Math.max(0, 1 - Math.abs(root(u * 40, v * 6) - 0.5) * 22);
+      const rock = 0.26 + lump * 0.22, earth = 0.2 + n3(u * 48, v * 48) * 0.07;
+      const g = rock * (1 - soil) + earth * soil - rt * 0.05;
+      const col = [g * (1 + soil * 0.2), g * (0.95 - soil * 0.04), g * (0.86 - soil * 0.22)];
+      return [col, lump * 0.9 - soil * 0.35 + rt * 0.3];
+    });
+  },
+  // wet cave rock: dark, flowing, with pale mineral streaks running down it
+  cave(S) {
+    const rand = rng(131), n1 = noise2(5, 5, rand), n2 = noise2(14, 14, rand), n3 = noise2(40, 40, rand), flow = noise2(24, 3, rand), drip = noise2(64, 4, rand);
+    return surface(S, (u, v) => {
+      const lump = n1(u * 5, v * 5) * 0.45 + n2(u * 14, v * 14) * 0.35 + n3(u * 40, v * 40) * 0.2;
+      const fl = flow(u * 24 + lump * 2, v * 3), mineral = Math.max(0, fl - 0.68) * 3, dr = Math.max(0, drip(u * 64, v * 4) - 0.7) * 2;
+      const g = 0.22 + lump * 0.2 + mineral * 0.22 + dr * 0.05;
+      return [[g * 0.9 + mineral * 0.05, g * 0.97, g * 1.08], lump * 1.1 + mineral * 0.25];
+    });
+  },
   // grain runs along v: growth rings wandering across, fine streaks, little dark pores
   wood(S) {
     const rand = rng(41), warp = noise2(8, 2, rand), streak = noise2(64, 4, rand), fine = noise2(128, 8, rand), pore = noise2(256, 16, rand), blot = noise2(4, 4, rand);

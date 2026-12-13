@@ -2,15 +2,32 @@
 import {
   Mesh, MeshBuilder, VertexData, StandardMaterial, Color3, Vector3, PointLight, ParticleSystem, Color4, TransformNode, FresnelParameters,
 } from '../vendor/babylon.js';
-import { CELL, CEIL, DIRS, charAt, isWall, edgeHeight, cellCenter, ceilAt, isWater, isLedge, isVoid, WATER, SKY } from './map.js';
-import { makeStone, makeRock, makeRipple, makeBone, makeSprite, makeWeb, rng } from './textures.js';
+import { CELL, CEIL, DIRS, charAt, isWall, edgeHeight, cellCenter, ceilAt, isWater, isLedge, isVoid, isOpen, WATER, SKY, YARD_WALL, HOUSE_WALL, TREE_R } from './map.js';
+import { makeStone, makeRock, makeRipple, makeBone, makeSprite, makeWeb, makeSurface, rng } from './textures.js';
 import { TOMB, PILLAR_R } from './physics.js';
 
 const CHUNK = 6;
 
+// smooth 3D value noise (0..1) for the bumps in raw rock walls: a function of world position, so two faces meeting
+// along an edge bulge the same way there
+const hash3 = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
+function vnoise(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), fx = x - xi, fy = y - yi, fz = z - zi;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), sz = fz * fz * (3 - 2 * fz);
+  const L = (a, b, t) => a + (b - a) * t;
+  const h = (i, j, k) => hash3(xi + i, yi + j, zi + k);
+  return L(L(L(h(0, 0, 0), h(1, 0, 0), sx), L(h(0, 1, 0), h(1, 1, 0), sx), sy), L(L(h(0, 0, 1), h(1, 0, 1), sx), L(h(0, 1, 1), h(1, 1, 1), sx), sy), sz);
+}
+const rockBump = (x, y, z) => vnoise(x * 0.6, y * 0.6, z * 0.6) * 0.6 + vnoise(x * 2.3 + 7, y * 2.3, z * 2.3) * 0.28 + vnoise(x * 5.1, y * 5.1 + 3, z * 5.1) * 0.12;
+
 class Builder {
-  constructor() { this.p = []; this.n = []; this.uv = []; this.i = []; }
-  quad(a, b, c, d, nrm, uvScale = 0.5) {
+  // rough: { amp, dir } for raw rock: faces are cut into a grid and pushed by up to amp metres, out into the room
+  // (dir 1: the roof, which nobody reaches) or back into the rock (dir -1: walls, so you can't walk into a bulge)
+  constructor(rough = null) { this.p = []; this.n = []; this.uv = []; this.i = []; this.rough = rough; }
+  // taper: for a rough face, which of its edges stay put [s = 0, s = 1, t = 0, t = 1] (s runs a to b, t b to c),
+  // false for a flat face, vfade: bulge less towards the bottom edge (walls standing on the floor)
+  quad(a, b, c, d, nrm, uvScale = 0.5, taper = null, vfade = false) {
+    if (this.rough && taper !== false) return this.roughQuad(a, b, c, d, nrm, uvScale, taper || [0, 0, 0, 0], vfade);
     const base = this.p.length / 3;
     const ax = Math.abs(nrm.x), ay = Math.abs(nrm.y), az = Math.abs(nrm.z);
     for (const v of [a, b, c, d]) {
@@ -22,15 +39,54 @@ class Builder {
     }
     this.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
+  roughQuad(a, b, c, d, nrm, uvScale, taper, vfade) {
+    const amp = this.rough.amp;
+    const ls = Vector3.Distance(a, b), lt = Vector3.Distance(b, c);
+    const ns = Math.max(1, Math.round(ls / 0.5)), nt = Math.max(1, Math.round(lt / 0.5));
+    const ax = Math.abs(nrm.x), ay = Math.abs(nrm.y), az = Math.abs(nrm.z);
+    const pos = [], base = this.p.length / 3;
+    const fade = u => { const k = Math.min(1, u / 0.3); return k * k * (3 - 2 * k); };
+    for (let j = 0; j <= nt; j++) {
+      const t = j / nt, row = [];
+      for (let i = 0; i <= ns; i++) {
+        const s = i / ns;
+        const p0 = Vector3.Lerp(Vector3.Lerp(a, b, s), Vector3.Lerp(d, c, s), t);
+        let k = 1;
+        if (taper[0]) k *= fade(s); if (taper[1]) k *= fade(1 - s); if (taper[2]) k *= fade(t); if (taper[3]) k *= fade(1 - t);
+        if (vfade) k *= fade(t * 1.6);
+        const rb = Math.max(0, Math.min(1, (rockBump(p0.x, p0.y, p0.z) - 0.28) / 0.44));
+        const off = amp * k * rb * rb * (3 - 2 * rb) * (this.rough.dir ?? 1);
+        row.push(p0.add(nrm.scale(off)));
+      }
+      pos.push(row);
+    }
+    for (let j = 0; j <= nt; j++) for (let i = 0; i <= ns; i++) {
+      const v = pos[j][i];
+      const du = pos[j][Math.min(ns, i + 1)].subtract(pos[j][Math.max(0, i - 1)]), dv = pos[Math.min(nt, j + 1)][i].subtract(pos[Math.max(0, j - 1)][i]);
+      let n = Vector3.Cross(du, dv).normalize();
+      if (Vector3.Dot(n, nrm) < 0) n = n.scale(-1);
+      if (!isFinite(n.x)) n = nrm;
+      this.p.push(v.x, v.y, v.z); this.n.push(n.x, n.y, n.z);
+      // texture coordinates from the flat position, so the pattern doesn't stretch over the bumps
+      const f = Vector3.Lerp(Vector3.Lerp(a, b, i / ns), Vector3.Lerp(d, c, i / ns), j / nt);
+      if (ay >= ax && ay >= az) this.uv.push(f.x * uvScale, f.z * uvScale);
+      else if (ax >= az) this.uv.push(f.z * uvScale, f.y * uvScale);
+      else this.uv.push(f.x * uvScale, f.y * uvScale);
+    }
+    for (let j = 0; j < nt; j++) for (let i = 0; i < ns; i++) {
+      const q = base + j * (ns + 1) + i;
+      this.i.push(q, q + 1, q + ns + 2, q, q + ns + 2, q + ns + 1);
+    }
+  }
   // axis-aligned box, all faces outward (bottom skipped)
   box(cx, cy, cz, hx, hy, hz, skipBottom = true) {
-    const V = (x, y, z) => new Vector3(cx + x * hx, cy + y * hy, cz + z * hz);
-    this.quad(V(-1, 1, -1), V(1, 1, -1), V(1, 1, 1), V(-1, 1, 1), new Vector3(0, 1, 0));
-    if (!skipBottom) this.quad(V(-1, -1, -1), V(1, -1, -1), V(1, -1, 1), V(-1, -1, 1), new Vector3(0, -1, 0));
-    this.quad(V(-1, -1, -1), V(1, -1, -1), V(1, 1, -1), V(-1, 1, -1), new Vector3(0, 0, -1));
-    this.quad(V(-1, -1, 1), V(1, -1, 1), V(1, 1, 1), V(-1, 1, 1), new Vector3(0, 0, 1));
-    this.quad(V(-1, -1, -1), V(-1, -1, 1), V(-1, 1, 1), V(-1, 1, -1), new Vector3(-1, 0, 0));
-    this.quad(V(1, -1, -1), V(1, -1, 1), V(1, 1, 1), V(1, 1, -1), new Vector3(1, 0, 0));
+    const V = (x, y, z) => new Vector3(cx + x * hx, cy + y * hy, cz + z * hz), F = false;
+    this.quad(V(-1, 1, -1), V(1, 1, -1), V(1, 1, 1), V(-1, 1, 1), new Vector3(0, 1, 0), 0.5, F);
+    if (!skipBottom) this.quad(V(-1, -1, -1), V(1, -1, -1), V(1, -1, 1), V(-1, -1, 1), new Vector3(0, -1, 0), 0.5, F);
+    this.quad(V(-1, -1, -1), V(1, -1, -1), V(1, 1, -1), V(-1, 1, -1), new Vector3(0, 0, -1), 0.5, F);
+    this.quad(V(-1, -1, 1), V(1, -1, 1), V(1, 1, 1), V(-1, 1, 1), new Vector3(0, 0, 1), 0.5, F);
+    this.quad(V(-1, -1, -1), V(-1, -1, 1), V(-1, 1, 1), V(-1, 1, -1), new Vector3(-1, 0, 0), 0.5, F);
+    this.quad(V(1, -1, -1), V(1, -1, 1), V(1, 1, 1), V(1, 1, -1), new Vector3(1, 0, 0), 0.5, F);
   }
   mesh(name, scene, mat) {
     if (!this.i.length) return null;
@@ -106,19 +162,56 @@ function makeMats(scene) {
   M.water.alpha = 0.8; M.water.backFaceCulling = false; M.water.maxSimultaneousLights = 8;
   for (const t of [M.rock.diffuseTexture, M.rock.bumpTexture]) t.uScale = t.vScale = 0.45;   // rock in broad 4-5 m patches
   M.water.bumpTexture = makeRipple(scene); M.water.bumpTexture.level = 0.6; M.water.bumpTexture.uScale = M.water.bumpTexture.vScale = 0.6;
+  // what each depth is built of: dressed brick; raw rock banded with earth over a soil floor (roots in the seams);
+  // dark wet cave rock with mineral streaks, glistening in the torchlight
+  const earthTex = makeSurface(scene, 'earth', { S: 512, strength: 7 }), soilTex = makeSurface(scene, 'soil', { S: 512, strength: 5 }), caveTex = makeSurface(scene, 'cave', { S: 512, strength: 8 });
+  M.earthWall = mat(scene, 'earthWallMat', earthTex);
+  M.earthCeil = mat(scene, 'earthCeilMat', earthTex, { tint: new Color3(0.75, 0.72, 0.7) });
+  M.earthFloor = mat(scene, 'earthFloorMat', soilTex);
+  M.caveWall = mat(scene, 'caveWallMat', caveTex, { bump: 1.1 });
+  M.caveCeil = mat(scene, 'caveCeilMat', caveTex, { tint: new Color3(0.8, 0.82, 0.86) });
+  M.caveFloor = mat(scene, 'caveFloorMat', caveTex, { tint: new Color3(0.78, 0.74, 0.7), bump: 0.8 });
+  for (const m of [M.caveWall, M.caveCeil, M.caveFloor]) { m.specularColor = new Color3(0.32, 0.34, 0.38); m.specularPower = 42; }
+  // the graveyard: straw-dead grass, a gravel path, grey headstones, black dead trees
+  M.grass = mat(scene, 'grassMat', makeSurface(scene, 'grass', { S: 512, strength: 4 }));
+  M.path = mat(scene, 'pathMat', makeSurface(scene, 'gravel', { S: 512, strength: 5 }));
+  M.headstone = mat(scene, 'headstoneMat', makeRock(scene), { tint: new Color3(0.7, 0.72, 0.74) });
+  M.bark = new StandardMaterial('barkMat', scene); M.bark.diffuseColor = new Color3(0.11, 0.09, 0.08); M.bark.specularColor = Color3.Black();
+  M.timber = new StandardMaterial('timberMat', scene); M.timber.diffuseColor = new Color3(0.3, 0.2, 0.12); M.timber.specularColor = new Color3(0.04, 0.03, 0.02);
+  M.stone = new StandardMaterial('dripMat', scene); M.stone.diffuseColor = new Color3(0.24, 0.25, 0.27); M.stone.specularColor = new Color3(0.4, 0.42, 0.45); M.stone.specularPower = 50;
   // the cold glow of the carved sign over the way down
   M.rune = new StandardMaterial('runeMat', scene); M.rune.diffuseColor = new Color3(0, 0, 0); M.rune.specularColor = Color3.Black();
   M.rune.emissiveColor = new Color3(0.25, 0.75, 0.95); M.rune.disableLighting = true;
   return M;
 }
 
-function carve(scene, level, M) {
+// the materials a floor's walls, floor and roof are made of
+const STYLE_MATS = {
+  brick: M => ({ wall: M.wall, floor: M.floor, ceil: M.ceil }),
+  earth: M => ({ wall: M.earthWall, floor: M.earthFloor, ceil: M.earthCeil }),
+  cave: M => ({ wall: M.caveWall, floor: M.caveFloor, ceil: M.caveCeil }),
+};
+const ROUGH = { earth: { wall: 0.6, ceil: 0.3 }, cave: { wall: 1.0, ceil: 0.65 } };
 
+function carve(scene, level, M) {
+  const style = level.style || 'brick', SM = (STYLE_MATS[style] || STYLE_MATS.brick)(M), RG = ROUGH[style];
+  const partMat = { ...M, ...SM, stair: SM.wall, timber: M.timber };
   const chunks = new Map();
   const chunkOf = (c, r) => {
     const k = `${Math.floor(c / CHUNK)},${Math.floor(r / CHUNK)}`;
-    if (!chunks.has(k)) chunks.set(k, { wall: new Builder(), floor: new Builder(), ceil: new Builder(), rock: new Builder(), water: new Builder() });
+    if (!chunks.has(k)) chunks.set(k, { wall: new Builder(RG && { amp: RG.wall, dir: -1 }), floor: new Builder(), ceil: new Builder(RG && { amp: RG.ceil }), rock: new Builder(), water: new Builder(),
+      stair: new Builder(), timber: new Builder(), grass: new Builder(), path: new Builder() });
     return chunks.get(k);
+  };
+  // the tops of walls seen from out in the open: { key: [c, r, height] }
+  const caps = new Map();
+  const indoor = (c, r) => { const ch = charAt(level, c, r); return !isWall(level, c, r) && !isOpen(ch) && ch !== '#'; };
+  const wallTop = (c, r) => {
+    let house = false;
+    for (const d of DIRS) if (indoor(c + d.dc, r + d.dr)) house = true;
+    if (house) return HOUSE_WALL;
+    const edge = c <= 0 || r <= 0 || c >= level.W - 1 || r >= level.H - 1;
+    return edge ? YARD_WALL : 1.2 + hash3(c, r, 5) * 1.0;      // the broken walls inside the graveyard: lower, uneven
   };
   const rand = rng(42);
   const decor = [];             // small meshes merged at the end
@@ -142,14 +235,20 @@ function carve(scene, level, M) {
     }
     if (isWall(level, c, r)) continue;
     const B = chunkOf(c, r);
-    const ledge = isLedge(here);
+    const open = isOpen(here);
+    const ledge = isLedge(here) || open;          // (no roof, no ribs, no webs)
     const ceilC = (x, z, h) => ceilAt(level, c, r, h);
     const x0 = c * CELL, x1 = x0 + CELL, z0 = r * CELL, z1 = z0 + CELL;
     const h00 = cornerH(level, c, r, x0, z0), h10 = cornerH(level, c, r, x1, z0);
     const h11 = cornerH(level, c, r, x1, z1), h01 = cornerH(level, c, r, x0, z1);
-    (ledge ? B.rock : B.floor).quad(new Vector3(x0, h00, z0), new Vector3(x1, h10, z0), new Vector3(x1, h11, z1), new Vector3(x0, h01, z1), new Vector3(0, 1, 0));
+    (open ? (here === 'j' ? B.path : B.grass) : ledge ? B.rock : B.floor).quad(new Vector3(x0, h00, z0), new Vector3(x1, h10, z0), new Vector3(x1, h11, z1), new Vector3(x0, h01, z1), new Vector3(0, 1, 0));
     const c00 = ceilC(x0, z0, h00), c10 = ceilC(x1, z0, h10), c11 = ceilC(x1, z1, h11), c01 = ceilC(x0, z1, h01);
-    if (!ledge) B.ceil.quad(new Vector3(x0, c00, z0), new Vector3(x1, c10, z0), new Vector3(x1, c11, z1), new Vector3(x0, c01, z1), new Vector3(0, -1, 0));
+    if (!ledge) {
+      // a rough roof keeps its edges where the next cell's roof is at another height (so no gap opens between them)
+      const step = (dc, dr) => { const nc = c + dc, nr = r + dr; return !isWall(level, nc, nr) && Math.abs(ceilAt(level, nc, nr, edgeHeight(level, nc, nr, 'n')) - c00) > 0.01; };
+      B.ceil.quad(new Vector3(x0, c00, z0), new Vector3(x1, c10, z0), new Vector3(x1, c11, z1), new Vector3(x0, c01, z1), new Vector3(0, -1, 0), 0.5,
+        flatCeilAt(c00, c10, c11, c01) ? [step(-1, 0), step(1, 0), step(0, -1), step(0, 1)] : false);
+    }
     if (isWater(here)) B.water.quad(new Vector3(x0, WATER, z0), new Vector3(x1, WATER, z0), new Vector3(x1, WATER, z1), new Vector3(x0, WATER, z1), new Vector3(0, 1, 0), 0.25);
     const ceilMid = (c00 + c10 + c11 + c01) / 4, flatCeil = Math.max(c00, c10, c11, c01) - Math.min(c00, c10, c11, c01) < 0.05;
 
@@ -168,13 +267,26 @@ function carve(scene, level, M) {
       }
       if (isWall(level, nc, nr)) {
         wallSides++;
-        if (nch === 'N') {
+        if (open) {
+          // out in the graveyard: a wall only so high, capped on top
+          const top = Math.min(ha, hb) + wallTop(nc, nr);
+          B.wall.quad(A(ha), Bv(hb), Bv(top), A(top), e.nrm, 0.5, false);
+          const k = nc + ',' + nr; if (!caps.has(k) || caps.get(k)[2] < top) caps.set(k, [nc, nr, top]);
+        } else if (nch === 'N') {
           wallWithNiches(B.wall, e, ha, hb, nichePlaces, Math.min(ca, cb));
         } else if (nch === 'D' || nch === 'U') {
-          stairway(B.wall, e, ha, Math.min(ca, cb), nch === 'D', stairBits, scene, M);
+          stairway(B.stair, e, ha, Math.min(ca, cb), nch === 'D', stairBits, scene, M);
           stairs.push({ c: nc, r: nr, down: nch === 'D', x: (e.a[0] + e.b[0]) / 2, z: (e.a[1] + e.b[1]) / 2, h: ha, nx: e.nrm.x, nz: e.nrm.z });
+        } else if (ledge) {
+          B.rock.quad(A(ha), Bv(hb), Bv(cb), A(ca), e.nrm);
         } else {
-          (ledge ? B.rock : B.wall).quad(A(ha), Bv(hb), Bv(cb), A(ca), e.nrm);
+          // raw rock stays put where the wall turns a corner (the faces round it bulge their own ways), at the floor
+          // and under the roof; along a straight wall it runs on unbroken from one cell to the next
+          const ends = [e.a, e.b].map(p => {
+            const lc = Math.sign(Math.round(p[0] - (e.a[0] + e.b[0]) / 2)), lr = Math.sign(Math.round(p[1] - (e.a[1] + e.b[1]) / 2));
+            return !isWall(level, c + lc, r + lr) && isWall(level, c + lc + d.dc, r + lr + d.dr) && Math.abs(edgeHeight(level, c + lc, r + lr, 'n') - edgeHeight(level, c, r, 'n')) < 0.01 ? 0 : 1;
+          });
+          B.wall.quad(A(ha), Bv(hb), Bv(cb), A(ca), e.nrm, 0.5, [ends[0], ends[1], 0, 1], true);
         }
         if (nch === 'T' && !torchPlaces.some(t => t.c === nc && t.r === nr)) {
           const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2;
@@ -183,10 +295,12 @@ function carve(scene, level, M) {
       } else {
         // riser where the neighbour's floor is higher than ours along this edge
         const na = cornerH(level, nc, nr, e.a[0], e.a[1]), nb = cornerH(level, nc, nr, e.b[0], e.b[1]);
-        if (na > ha + 0.01 || nb > hb + 0.01) B.wall.quad(A(ha), Bv(hb), Bv(nb), A(na), e.nrm);
+        if (na > ha + 0.01 || nb > hb + 0.01) B.wall.quad(A(ha), Bv(hb), Bv(nb), A(na), e.nrm, 0.5, [1, 1, 1, 1]);
         // and where the neighbour's roof is higher than ours (the cave mouth onto the open ledge), close the gap above
+        // (a doorway out into the graveyard: only up to the top of the building's wall)
         const nca = ceilAt(level, nc, nr, na), ncb = ceilAt(level, nc, nr, nb);
-        if (nca > ca + 0.01 || ncb > cb + 0.01) (isLedge(nch) ? B.rock : B.wall).quad(A(ca), Bv(cb), Bv(ncb), A(nca), e.nrm.scale(-1));
+        if (isOpen(nch) && !open) B.wall.quad(A(ca), Bv(cb), Bv(ha + HOUSE_WALL), A(ha + HOUSE_WALL), e.nrm.scale(-1), 0.5, false);
+        else if (nca > ca + 0.01 || ncb > cb + 0.01) (isLedge(nch) ? B.rock : B.wall).quad(A(ca), Bv(cb), Bv(ncb), A(nca), e.nrm.scale(-1), 0.5, [1, 1, 1, 1]);
       }
     }
     // stone ribs across corridors: every corridor cell gets an arch (two pilasters and a beam)
@@ -194,17 +308,19 @@ function carve(scene, level, M) {
     const ew = isWall(level, c - 1, r) && isWall(level, c + 1, r);
     const hc = edgeHeight(level, c, r, 'n');
     const RC = ceilMid;
-    if (ledge || !flatCeil) { /* no ribs under the sky or a sloping roof */ }
+    // (in the burrows: timber props instead, every other cell, standing clear of the bulging rock; none in the caves)
+    const RB = style === 'earth' ? B.timber : B.wall, inset = style === 'earth' ? 0.42 : 0.09, beam = style === 'earth' ? 0.13 : 0.12;
+    if (ledge || !flatCeil || style === 'cave' || (style === 'earth' && (c + r) % 2)) { /* no ribs under the sky, a sloping roof, or in a cave */ }
     else if (ew && !ns) {           // corridor runs north-south: rib spans east-west
-      const zc = (z0 + z1) / 2, hm = (h00 + h01) / 2;
-      B.wall.box((x0 + x1) / 2, RC - 0.12, zc, CELL / 2, 0.12, 0.22);
-      B.wall.box(x0 + 0.09, (hm + RC) / 2, zc, 0.09, (RC - hm) / 2, 0.22);
-      B.wall.box(x1 - 0.09, (hm + RC) / 2, zc, 0.09, (RC - hm) / 2, 0.22);
+      const zc = (z0 + z1) / 2, hm = (h00 + h01) / 2, top = RC - (style === 'earth' ? 0.18 : 0);
+      RB.box((x0 + x1) / 2, top - beam, zc, CELL / 2 - inset + 0.09, beam, style === 'earth' ? 0.12 : 0.22);
+      RB.box(x0 + inset, (hm + top) / 2, zc, 0.09, (top - hm) / 2, style === 'earth' ? 0.11 : 0.22);
+      RB.box(x1 - inset, (hm + top) / 2, zc, 0.09, (top - hm) / 2, style === 'earth' ? 0.11 : 0.22);
     } else if (ns && !ew) {    // corridor runs east-west
-      const xc = (x0 + x1) / 2;
-      B.wall.box(xc, RC - 0.12, (z0 + z1) / 2, 0.22, 0.12, CELL / 2);
-      B.wall.box(xc, (hc + RC) / 2, z0 + 0.09, 0.22, (RC - hc) / 2, 0.09);
-      B.wall.box(xc, (hc + RC) / 2, z1 - 0.09, 0.22, (RC - hc) / 2, 0.09);
+      const xc = (x0 + x1) / 2, top = RC - (style === 'earth' ? 0.18 : 0);
+      RB.box(xc, top - beam, (z0 + z1) / 2, style === 'earth' ? 0.12 : 0.22, beam, CELL / 2 - inset + 0.09);
+      RB.box(xc, (hc + top) / 2, z0 + inset, style === 'earth' ? 0.11 : 0.22, (top - hc) / 2, 0.09);
+      RB.box(xc, (hc + top) / 2, z1 - inset, style === 'earth' ? 0.11 : 0.22, (top - hc) / 2, 0.09);
     }
     // cobwebs in some ceiling corners where two walls meet
     if (wallSides >= 2 && !ledge && flatCeil && rand() < 0.45) {
@@ -217,10 +333,16 @@ function carve(scene, level, M) {
     }
   }
 
+  // wall tops round the graveyard
+  for (const [c, r, top] of caps.values()) {
+    const x0 = c * CELL, z0 = r * CELL, B = chunkOf(c, r);
+    B.wall.quad(new Vector3(x0, top, z0), new Vector3(x0 + CELL, top, z0), new Vector3(x0 + CELL, top, z0 + CELL), new Vector3(x0, top, z0 + CELL), new Vector3(0, 1, 0), 0.5, false);
+  }
+
   const meshes = [], waters = [];
   for (const [k, B] of chunks) {
-    for (const part of ['wall', 'floor', 'ceil', 'rock', 'water']) {
-      const m = B[part].mesh(`${part}-${k}`, scene, M[part]);
+    for (const part of ['wall', 'floor', 'ceil', 'rock', 'water', 'stair', 'timber', 'grass', 'path']) {
+      const m = B[part].mesh(`${part}-${k}`, scene, partMat[part]);
       if (!m) continue;
       if (part === 'water') { m.isPickable = false; m.metadata = null; waters.push(m); }   // bolts go through the water
       meshes.push(m);
@@ -248,7 +370,7 @@ function carve(scene, level, M) {
   // scattered bones everywhere else
   for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
     const ch = charAt(level, c, r);
-    if (isWall(level, c, r) || ch === 'v' || ch === 'W' || isVoid(ch) || rand() > 0.3) continue;
+    if (isWall(level, c, r) || ch === 'v' || ch === 'W' || isVoid(ch) || ch === 'Y' || ch === 'q' || rand() > (isOpen(ch) ? 0.08 : 0.3)) continue;
     const { x, z } = cellCenter(c, r), h = edgeHeight(level, c, r, 'n');
     decor.push(...boneMeshes(scene, x + (rand() - 0.5) * 2, h, z + (rand() - 0.5) * 2, rand, 1 + Math.floor(rand() * 2), 0.3));
   }
@@ -290,8 +412,10 @@ function carve(scene, level, M) {
   }
   if (decorStone.length) {
     const m = Mesh.MergeMeshes(decorStone, true, true);
-    m.material = M.wall; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m);
+    m.material = SM.wall; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m);
   }
+  if (level.surface) meshes.push(...graveyard(scene, level, M, rand));
+  if (style !== 'brick') meshes.push(...rockDecor(scene, level, M, SM, style, rand));
   if (decor.length) {
     const m = Mesh.MergeMeshes(decor, true, true);
     m.material = M.bone; m.isPickable = false; m.freezeWorldMatrix(); meshes.push(m);
@@ -320,6 +444,108 @@ function carve(scene, level, M) {
 
 // a stairway cut into the wall cell behind edge e: an opening in the wall face, and steps going down into the dark
 // (the way on) or up (the way you came), inside the wall cell
+const flatCeilAt = (...cs) => Math.max(...cs) - Math.min(...cs) < 0.05;
+
+// the graveyard's furniture: headstones in rows over the grass (leaning, some broken, a few crosses), and bare
+// black trees with crooked branches
+function graveyard(scene, level, M, rand) {
+  const stones = [], wood = [];
+  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+    if (charAt(level, c, r) !== 'y' || rand() < 0.35) continue;
+    if (level.start && Math.abs(level.start.c - c) + Math.abs(level.start.r - r) < 2) continue;
+    const n = 1 + Math.floor(rand() * 2), rowYaw = (rand() - 0.5) * 0.25;
+    for (let i = 0; i < n; i++) {
+      const x = c * CELL + 0.6 + (i + 0.5) * (1.8 / n) + (rand() - 0.5) * 0.3, z = r * CELL + 0.7 + rand() * 1.2;
+      const kind = rand(), lean = (rand() - 0.5) * 0.35, w = 0.45 + rand() * 0.2, hgt = 0.55 + rand() * 0.45;
+      const parts = [];
+      if (kind < 0.18) {
+        // a stone cross
+        const post = MeshBuilder.CreateBox('gx', { width: 0.12, height: hgt + 0.35, depth: 0.12 }, scene); post.position.y = (hgt + 0.35) / 2;
+        const bar = MeshBuilder.CreateBox('gx', { width: 0.5, height: 0.11, depth: 0.11 }, scene); bar.position.y = hgt + 0.08;
+        parts.push(post, bar);
+      } else {
+        const slab = MeshBuilder.CreateBox('gs', { width: w, height: hgt, depth: 0.13 }, scene); slab.position.y = hgt / 2;
+        parts.push(slab);
+        // a rounded top: a disc half sunk into the slab
+        if (kind < 0.7) { const top = MeshBuilder.CreateCylinder('gt', { diameter: w, height: 0.13, tessellation: 16 }, scene); top.rotation.x = Math.PI / 2; top.position.y = hgt; parts.push(top); }
+      }
+      const g = Mesh.MergeMeshes(parts, true, true);
+      g.position.set(x, -0.05, z); g.rotation.set(lean * 0.6, rowYaw + (rand() - 0.5) * 0.15, lean);
+      stones.push(g);
+      // a low mound in front of it
+      const mound = MeshBuilder.CreateSphere('gm', { diameter: 1, segments: 6 }, scene);
+      mound.scaling.set(0.55, 0.16, 1.5); mound.position.set(x, -0.02, z + 0.85); mound.rotation.y = rowYaw;
+      wood.push(mound);
+    }
+  }
+  const out = [];
+  if (stones.length) { const m = Mesh.MergeMeshes(stones, true, true); m.material = M.headstone; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); out.push(m); }
+  if (wood.length) { const m = Mesh.MergeMeshes(wood, true, true); m.material = M.grass; m.isPickable = false; m.freezeWorldMatrix(); out.push(m); }
+  // dead trees: a trunk that forks into crooked branches, twigs on the ends
+  const bark = [];
+  for (const t of level.trees) {
+    const { x, z } = cellCenter(t.c, t.r);
+    const H = 3.6 + rand() * 1.6;
+    const trunk = MeshBuilder.CreateCylinder('tr', { height: H, diameterTop: 0.14, diameterBottom: TREE_R * 2.2, tessellation: 9 }, scene);
+    trunk.position.set(x, H / 2 - 0.1, z); trunk.rotation.z = (rand() - 0.5) * 0.1;
+    bark.push(trunk);
+    const nb = 4 + Math.floor(rand() * 3);
+    for (let i = 0; i < nb; i++) {
+      const a = i / nb * Math.PI * 2 + rand() * 0.8, y = H * (0.45 + rand() * 0.45), L = 1.1 + rand() * 1.3, up = 0.5 + rand() * 0.6;
+      const br = MeshBuilder.CreateCylinder('br', { height: L, diameterTop: 0.03, diameterBottom: 0.12, tessellation: 6 }, scene);
+      const dir = new Vector3(Math.sin(a) * Math.cos(up), Math.sin(up), Math.cos(a) * Math.cos(up));
+      br.position.set(x + dir.x * L / 2, y + dir.y * L / 2, z + dir.z * L / 2);
+      // (a cylinder stands along y: aim its z at dir, then tip it forward so y points there instead)
+      br.lookAt(br.position.add(dir)); br.rotation.x += Math.PI / 2;
+      bark.push(br);
+      const tw = MeshBuilder.CreateCylinder('tw', { height: L * 0.5, diameterTop: 0.01, diameterBottom: 0.05, tessellation: 5 }, scene);
+      const d2 = new Vector3(dir.x + (rand() - 0.5), dir.y + 0.4, dir.z + (rand() - 0.5)).normalize(), tip = br.position.add(dir.scale(L * 0.45));
+      tw.position = tip.add(d2.scale(L * 0.25)); tw.lookAt(tw.position.add(d2)); tw.rotation.x += Math.PI / 2;
+      bark.push(tw);
+    }
+  }
+  if (bark.length) { const m = Mesh.MergeMeshes(bark, true, true); m.material = M.bark; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); out.push(m); }
+  return out;
+}
+
+// the raw rock below the brick: rubble heaped against the walls; in the caves, stalactites hanging from the roof
+// and stalagmites rising under them, wet and dark
+function rockDecor(scene, level, M, SM, style, rand) {
+  const lumps = [], drips = [];
+  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+    if (isWall(level, c, r)) continue;
+    const ch = charAt(level, c, r), h = edgeHeight(level, c, r, 'n'), top = ceilAt(level, c, r, h);
+    const { x, z } = cellCenter(c, r);
+    // rubble along the foot of the walls
+    for (const d of DIRS) {
+      if (!isWall(level, c + d.dc, r + d.dr) || rand() > 0.35 || isWater(ch)) continue;
+      const e = edgeOf(c, r, d), t = 0.2 + rand() * 0.6, sz = 0.2 + rand() * 0.35;
+      const st = MeshBuilder.CreateSphere('rub', { diameter: 1, segments: 3 }, scene);
+      st.scaling.set(sz * (1.2 + rand()), sz * (0.6 + rand() * 0.5), sz * (1 + rand() * 0.6));
+      st.position.set(e.a[0] + (e.b[0] - e.a[0]) * t + e.nrm.x * 0.35, h + sz * 0.15, e.a[1] + (e.b[1] - e.a[1]) * t + e.nrm.z * 0.35);
+      st.rotation.set(rand(), rand() * 6, rand());
+      lumps.push(st);
+    }
+    if (style !== 'cave' || rand() > 0.55) continue;
+    // stalactites in clusters; a stalagmite under some (not in the water, not where you walk in the middle)
+    const n = 1 + Math.floor(rand() * 4);
+    for (let i = 0; i < n; i++) {
+      const px = x + (rand() - 0.5) * 2.4, pz = z + (rand() - 0.5) * 2.4, L = 0.3 + rand() * 0.9, d = 0.12 + rand() * 0.16;
+      const s = MeshBuilder.CreateCylinder('stal', { height: L, diameterTop: d, diameterBottom: 0, tessellation: 6 }, scene);
+      s.position.set(px, top - L / 2 + 0.05, pz); s.rotation.set((rand() - 0.5) * 0.1, rand() * 6, (rand() - 0.5) * 0.1);
+      drips.push(s);
+      if (!isWater(ch) && rand() < 0.3 && Math.hypot(px - x, pz - z) > 0.8) {
+        const L2 = 0.25 + rand() * 0.6, m = MeshBuilder.CreateCylinder('stag', { height: L2, diameterTop: 0.02, diameterBottom: d * 1.6, tessellation: 6 }, scene);
+        m.position.set(px, h + L2 / 2 - 0.02, pz); drips.push(m);
+      }
+    }
+  }
+  const out = [];
+  if (lumps.length) { const m = Mesh.MergeMeshes(lumps, true, true); m.material = SM.wall; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); out.push(m); }
+  if (drips.length) { const m = Mesh.MergeMeshes(drips, true, true); m.material = M.stone; m.isPickable = false; m.freezeWorldMatrix(); out.push(m); }
+  return out;
+}
+
 function stairway(B, e, h, roof, down, bits, scene, M) {
   const [ax, az] = e.a, [bx, bz] = e.b, n = e.nrm;
   const P = (t, y, depth = 0) => new Vector3(ax + (bx - ax) * t - n.x * depth, y, az + (bz - az) * t - n.z * depth);

@@ -164,6 +164,10 @@ export class Sound {
   screech(pos) { this.tone(1300, 700, 0.45, 0.12, { type: 'sawtooth', pos }); this.noise(0.4, 2800, 0.25, { pos, q: 2, decay: 1.4, sweep: 0.6 }); }
   chant(pos) { [196, 233, 220].forEach((f, i) => this.tone(f, f * 0.98, 0.5, 0.09, { type: 'sawtooth', pos, delay: i * 0.32 })); this.noise(1.1, 600, 0.08, { pos, q: 3, decay: 1 }); }
   creak(pos) { this.tone(320, 520, 0.6, 0.07, { type: 'square', pos }); this.noise(0.5, 1700, 0.08, { pos, q: 8, decay: 1.2 }); }
+  // bats: thin high chirps and the leathery beat of wings; the drowned eel: a rush of water as it breaks the surface
+  squeak(pos) { for (let i = 0; i < 3; i++) { const f = 3200 + Math.random() * 1400; this.tone(f, f * 1.25, 0.05, 0.07, { type: 'sine', pos, delay: i * 0.07 }); } }
+  flap(pos) { for (let i = 0; i < 3; i++) setTimeout(() => this.noise(0.06, 500, 0.18, { pos, type: 'lowpass', decay: 5 }), i * 90); }
+  surge(pos) { this.noise(0.6, 700, 0.5, { pos, type: 'lowpass', decay: 1.6, sweep: 0.5 }); this.noise(0.3, 2600, 0.2, { pos, q: 1, decay: 2.5 }); }
   gurgle(pos) { for (let i = 0; i < 6; i++) { const f = 120 + Math.random() * 90; this.tone(f, f * 1.6, 0.09, 0.15, { type: 'sine', pos, delay: i * 0.08 }); } this.noise(0.5, 260, 0.2, { pos, type: 'lowpass', decay: 1.6 }); }
   loose(pos) { this.tone(240, 120, 0.12, 0.2, { type: 'triangle', pos }); this.noise(0.12, 1800, 0.25, { pos, q: 2, decay: 4, sweep: 2 }); }
   magic(pos) { this.tone(440, 880, 0.5, 0.08, { type: 'sine', pos }); this.tone(660, 1320, 0.45, 0.05, { type: 'triangle', pos, delay: 0.05 }); this.noise(0.4, 4200, 0.06, { pos, q: 4, decay: 1.5 }); }

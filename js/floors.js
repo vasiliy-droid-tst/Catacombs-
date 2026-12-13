@@ -1,15 +1,21 @@
-// The floors of the catacombs. Floor 1 is the hand-built level in map.js; every floor below it is carved from a
-// seed (so co-op partners build the same one): rooms joined by tunnels, in one of three kinds that take turns
-// going down: burial catacombs, pillared crypts with tombs, and flooded caverns. Deeper floors are bigger, darker
-// and fuller of the dead, with richer treasure and fewer supplies. No Babylon here (tested in node).
+// The floors of the catacombs. Floor 1 is the graveyard above them, open to the night sky; floor 2 is the
+// hand-built level in map.js; every floor below that is carved from a seed (so co-op partners build the same one):
+// rooms joined by tunnels. Going down, the brick gives way: first burial catacombs and pillared crypts, then raw
+// rock and soil burrows, then deep caves flooded with underground water. Deeper floors are bigger, darker and
+// fuller of the dead, with richer treasure and fewer supplies. No Babylon here (tested in node).
 import { MAP } from './map.js';
 import { rollLoot } from './items.js';
 
-export const THEMES = ['catacomb', 'crypt', 'cavern'];
+export const THEMES = ['catacomb', 'crypt', 'burrow', 'grotto'];
 export const BOSS_EVERY = 5;                 // a great foe waits at the bottom of every fifth floor
 export const isBossFloor = depth => depth > 1 && depth % BOSS_EVERY === 0;
-export const themeOf = depth => depth === 0 || isBossFloor(depth) ? 'hall' : depth <= 1 ? 'first' : THEMES[(depth - 2) % 3];
-export const FLOOR_NAMES = { first: 'The old catacombs', catacomb: 'Burial tunnels', crypt: 'The crypts', cavern: 'Flooded caverns', hall: 'The Gilded Hall', rush: 'The Proving Ground' };
+// floor 3 brick tunnels, 4 crypts, 6 to 8 rock and soil burrows, 9 on caves full of water (5, 10, 15... the hall)
+export const themeOf = depth => depth === 0 || isBossFloor(depth) ? 'hall' : depth <= 1 ? 'surface' : depth === 2 ? 'first'
+  : depth === 3 ? 'catacomb' : depth === 4 ? 'crypt' : depth <= 8 ? 'burrow' : 'grotto';
+// what the walls are made of: dressed brick, raw rock and earth, or wet cave rock
+export const STYLE = { surface: 'brick', first: 'brick', catacomb: 'brick', crypt: 'brick', hall: 'brick', burrow: 'earth', grotto: 'cave' };
+export const FLOOR_NAMES = { surface: 'The old graveyard', first: 'The old catacombs', catacomb: 'Burial tunnels', crypt: 'The crypts', cavern: 'Flooded caverns',
+  burrow: 'Rock and soil', grotto: 'The drowned caves', hall: 'The Gilded Hall', rush: 'The Proving Ground' };
 // monsters that the map characters can't spell (the newer kinds, and armoured versions of the old) are listed apart:
 // spawns: [{ c, r, kind, armored, yaw }]
 const ARMOURABLE = new Set(['skeleton', 'zombie', 'goblin', 'brute', 'archer', 'ghoul']);
@@ -17,6 +23,8 @@ const CH = {
   catacomb: { floor: '.', mon: { skeleton: 'S', zombie: 'Z', goblin: 'G', brute: 'H' }, bones: 'B' },
   crypt: { floor: 'l', mon: { skeleton: 's', zombie: 'z', goblin: 'g', brute: 'h' }, bones: 'b' },
   cavern: { floor: 'd', mon: { skeleton: '1', zombie: '2', goblin: '3', brute: '4' }, bones: null },
+  burrow: { floor: 'd', mon: { skeleton: '1', zombie: '2', goblin: '3', brute: '4' }, bones: null },
+  grotto: { floor: 'd', mon: { skeleton: '1', zombie: '2', goblin: '3', brute: '4' }, bones: null },
   first: { floor: '.', mon: {}, bones: null },
 };
 const FLOORISH = new Set(['.', 'l', 'd', 'w', 'W', 'e']);
@@ -36,7 +44,7 @@ const N4 = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 // steps from (c, r) to every cell a walker can reach (walls, pillars and tombs block)
 function bfs(g, c, r) {
   const H = g.length, W = g[0].length, d = g.map(row => row.map(() => Infinity));
-  const open = (x, y) => y >= 0 && x >= 0 && y < H && x < W && !'#NTDUOoX~'.includes(g[y][x]);
+  const open = (x, y) => y >= 0 && x >= 0 && y < H && x < W && !'#NTDUOoX~Yq'.includes(g[y][x]);
   d[r][c] = 0; const q = [[c, r]];
   for (let i = 0; i < q.length; i++) {
     const [x, y] = q[i];
@@ -77,7 +85,7 @@ function firstFloor(seed) {
     for (let k = 0; k < 40; k++) {
       const [c, r] = cells[Math.floor(rand() * cells.length)];
       if (dist[r][c] < minD || dist[r][c] === Infinity || loot.some(l => l.c === c && l.r === r)) continue;
-      loot.push({ c, r, dx: (rand() - 0.5) * 1.4, dz: (rand() - 0.5) * 1.4, yaw: rand() * 6.28, kind, items: rollLoot(rand, 1, kind) });
+      loot.push({ c, r, dx: (rand() - 0.5) * 1.4, dz: (rand() - 0.5) * 1.4, yaw: rand() * 6.28, kind, items: rollLoot(rand, 2, kind) });
       return;
     }
   };
@@ -91,7 +99,74 @@ function firstFloor(seed) {
     if (dist[r][c] < 16 || dist[r][c] === Infinity || g[r][c] !== '.' || spawns.some(q => Math.abs(q.c - c) + Math.abs(q.r - r) < 8)) continue;
     spawns.push({ c, r, kind: 'spider' });
   }
-  return { depth: 1, theme: 'first', name: FLOOR_NAMES.first, rows, start, exit, loot, spawns };
+  // bats under the crypt roof, and something in the black lake
+  for (let k = 0; k < 200 && spawns.filter(q => q.kind === 'bat').length < 3; k++) {
+    const [c, r] = cells[Math.floor(rand() * cells.length)];
+    if (dist[r][c] < 12 || dist[r][c] === Infinity || spawns.some(q => q.c === c && q.r === r)) continue;
+    spawns.push({ c, r, kind: 'bat' });
+  }
+  const deepW = []; for (let r = 0; r < g.length; r++) for (let c = 0; c < g[0].length; c++) if (g[r][c] === 'W') deepW.push([c, r]);
+  if (deepW.length) { const [c, r] = deepW[Math.floor(rand() * deepW.length)]; spawns.push({ c, r, kind: 'lurker' }); }
+  return { depth: 2, theme: 'first', style: 'brick', name: FLOOR_NAMES.first, rows, start, exit, loot, spawns };
+}
+
+// floor 1: the graveyard above the catacombs, under the night sky. A wall all round, the gate (where you come in)
+// in the south, a mausoleum in the north with the stairs down at the back; graves in rows, a few sarcophagi and dead
+// trees, broken walls; the dead climbing out of the ground, bats round the mausoleum.
+//   y  grass   j  a gravel path   Y  a sarcophagus out in the open   q  a dead tree   (all open to the sky)
+function surfaceFloor(seed) {
+  const rand = rng((seed * 7919 + 17) >>> 0);
+  const ri = (a, b) => a + Math.floor(rand() * (b - a + 1));
+  const W = 21, H = 19, g = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => x === 0 || y === 0 || x === W - 1 || y === H - 1 ? '#' : 'y'));
+  const cx = W >> 1;
+  // the mausoleum: three cells wide and deep, a door in its south wall, the stairs down in the back
+  for (let y = 1; y <= 5; y++) for (let x = cx - 2; x <= cx + 2; x++) g[y][x] = '#';
+  for (let y = 2; y <= 4; y++) for (let x = cx - 1; x <= cx + 1; x++) g[y][x] = '.';
+  g[5][cx] = '.'; g[1][cx] = 'D'; g[3][cx - 2] = 'T'; g[3][cx + 2] = 'T';
+  // the gate, two lamps on the wall beside it, and the path up to the door
+  const start = { c: cx, r: H - 2 };
+  g[H - 1][cx - 1] = 'T'; g[H - 1][cx + 1] = 'T';
+  for (let y = 6; y <= H - 2; y++) g[y][cx] = 'j';
+  for (let x = cx - 1; x <= cx + 1; x++) g[6][x] = 'j';
+  // a cross path, and lamps along the outer wall here and there
+  const my = ri(10, 12);
+  for (let x = 2; x < W - 2; x++) if (g[my][x] === 'y') g[my][x] = 'j';
+  for (const [x, y] of [[0, my], [W - 1, my], [0, 4], [W - 1, 4]]) g[y][x] = 'T';
+  // broken walls: short runs of old stone that block the view
+  for (let k = 0, n = 0; k < 60 && n < 5; k++) {
+    const horiz = rand() < 0.5, len = ri(2, 3), x0 = ri(2, W - 3 - (horiz ? len : 0)), y0 = ri(7, H - 4 - (horiz ? 0 : len));
+    const cells = []; for (let i = 0; i < len; i++) cells.push(horiz ? [x0 + i, y0] : [x0, y0 + i]);
+    if (cells.some(([x, y]) => g[y][x] !== 'y' || Math.abs(x - cx) < 2 || Math.abs(y - my) < 1 || (Math.abs(x - start.c) < 3 && y > H - 5))) continue;
+    for (const [x, y] of cells) g[y][x] = '#';
+    n++;
+  }
+  // sarcophagi and dead trees out among the graves
+  const free = (x, y) => g[y][x] === 'y' && N4.every(([dx, dy]) => g[y + dy][x + dx] !== '#' || (y + dy === 0 || y + dy === H - 1 || x + dx === 0 || x + dx === W - 1)) && Math.abs(x - cx) > 1;
+  for (let k = 0, n = 0; k < 200 && n < 5; k++) { const x = ri(2, W - 3), y = ri(7, H - 3); if (free(x, y) && y !== my) { g[y][x] = 'Y'; n++; } }
+  for (let k = 0, n = 0; k < 200 && n < 6; k++) { const x = ri(1, W - 2), y = ri(1, H - 3); if (free(x, y) && y !== my && !(x === start.c)) { g[y][x] = 'q'; n++; } }
+  // make sure every open cell can be reached from the gate (a broken wall can pen a corner in)
+  let dist = bfs(g, start.c, start.r);
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if ('yjq'.includes(g[y][x]) && dist[y][x] === Infinity) g[y][x] = '#';
+  dist = bfs(g, start.c, start.r);
+  // the dead: zombies climbing out of their graves, a few skeletons, bats round the mausoleum
+  const spawns = [], busy = new Set([`${start.c},${start.r}`]);
+  const grass = []; for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (g[y][x] === 'y' && dist[y][x] < Infinity) grass.push([x, y]);
+  const place = (kind, n, minD, where = grass) => {
+    for (let k = 0, p = 0; k < 400 && p < n; k++) {
+      const [x, y] = where[ri(0, where.length - 1)];
+      if (dist[y][x] < minD || busy.has(`${x},${y}`)) continue;
+      spawns.push({ c: x, r: y, kind }); busy.add(`${x},${y}`); p++;
+    }
+  };
+  place('zombie', 5, 5); place('skeleton', 2, 7);
+  place('bat', 3, 6, grass.filter(([x, y]) => y <= 8));
+  // loot: a chest in the mausoleum, urns by the graves, the remains of a grave robber or two
+  const loot = [];
+  const put = (x, y, kind) => loot.push({ c: x, r: y, dx: (rand() - 0.5) * 1.2, dz: (rand() - 0.5) * 1.2, yaw: rand() * 6.28, kind, items: rollLoot(rand, 1, kind) });
+  put(cx + (rand() < 0.5 ? -1 : 1), 2, 'chest');
+  for (let k = 0, n = 0; k < 200 && n < 5; k++) { const [x, y] = grass[ri(0, grass.length - 1)]; if (!busy.has(`${x},${y}`) && !loot.some(l => l.c === x && l.r === y) && dist[y][x] > 3) { put(x, y, 'urn'); n++; } }
+  for (let k = 0, n = 0; k < 200 && n < 2; k++) { const [x, y] = grass[ri(0, grass.length - 1)]; if (!busy.has(`${x},${y}`) && !loot.some(l => l.c === x && l.r === y) && dist[y][x] > 6) { put(x, y, 'remains'); n++; } }
+  return { depth: 1, theme: 'surface', style: 'brick', name: FLOOR_NAMES.surface, rows: g.map(r => r.join('')), start, exit: { c: cx, r: 1 }, loot, spawns, surface: true };
 }
 
 // the Gilded Hall: a round arena under a high roof, pillars round its edge, the knight waiting in the middle; an
@@ -134,24 +209,32 @@ function hallFloor(seed, depth, rush) {
 
 export function makeFloor(seed, depth) {
   if (depth === 0) return hallFloor(seed, 0, true);
-  if (depth <= 1) return firstFloor(seed);
-  if (isBossFloor(depth)) return hallFloor(seed, depth, false);
+  if (depth <= 1) return surfaceFloor(seed);
+  if (depth === 2) return firstFloor(seed);
+  if (isBossFloor(depth)) return { ...hallFloor(seed, depth - 1, false), depth, style: 'brick' };
+  return carvedFloor(seed, depth);
+}
+// floors 3 and below (the generator still counts from the floor under the old catacombs, so its sizes and odds
+// run one behind the floor's number)
+function carvedFloor(seed, floorNo) {
+  const depth = floorNo - 1;
   const rand = rng((seed * 7919 + depth * 104729) >>> 0);
   const ri = (a, b) => a + Math.floor(rand() * (b - a + 1));
-  const theme = themeOf(depth), T = CH[theme], F = T.floor;
+  const theme = themeOf(floorNo), T = CH[theme], F = T.floor;
+  const caveish = theme === 'burrow' || theme === 'grotto' || theme === 'cavern';
   const W = Math.min(25 + depth * 4, 49), H = W;
   const g = Array.from({ length: H }, () => new Array(W).fill('#'));
   // rooms, kept apart by solid rock
   const rooms = [], want = Math.round(W * H / 85);
   for (let k = 0; k < 600 && rooms.length < want; k++) {
-    const big = theme === 'cavern' ? 2 : 0;
+    const big = caveish ? 2 : 0;
     const w = ri(3 + big, 6 + big), h = ri(3 + big, 6 + big), x = ri(2, W - w - 2), y = ri(2, H - h - 2);
     if (rooms.some(o => x < o.x + o.w + 2 && o.x < x + w + 2 && y < o.y + o.h + 2 && o.y < y + h + 2)) continue;
     rooms.push({ x, y, w, h, cx: x + (w >> 1), cy: y + (h >> 1) });
   }
   for (const o of rooms) {
     for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) {
-      if (theme === 'cavern') {
+      if (caveish) {
         // a cave: rounded, ragged at the edges
         const ux = (x - o.x + 0.5) / o.w * 2 - 1, uy = (y - o.y + 0.5) / o.h * 2 - 1;
         if (ux * ux + uy * uy > 1.05 + (rand() - 0.5) * 0.5 && !(x === o.cx || y === o.cy)) continue;
@@ -200,16 +283,26 @@ export function makeFloor(seed, depth) {
         if (g[y][x] === F && !doorway(x, y) && !busy.has(`${x},${y}`)) g[y][x] = 'O';
       if (g[o.cy][o.cx] === F && !busy.has(`${o.cx},${o.cy}`)) g[o.cy][o.cx] = 'X';
     }
-    if (theme === 'cavern' && o.w >= 5 && o.h >= 5 && rand() < 0.75) {
+    const poolOdds = theme === 'grotto' ? 0.95 : theme === 'cavern' ? 0.75 : 0.3;
+    if (caveish && o.w >= 5 && o.h >= 5 && rand() < poolOdds) {
       // a pool: knee-deep round the edge, waist-deep in the middle
       const rx = o.w / 2 - 0.6, ry = o.h / 2 - 0.6;
       for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) {
         if (g[y][x] !== F || busy.has(`${x},${y}`)) continue;
         const u = ((x + 0.5 - (o.x + o.w / 2)) / rx) ** 2 + ((y + 0.5 - (o.y + o.h / 2)) / ry) ** 2;
-        if (u < 0.3) g[y][x] = 'W'; else if (u < 0.85) g[y][x] = 'w';
+        // (a burrow's puddles are only ankle to knee deep; the drowned caves are lakes, deep nearly to the shore)
+        if (theme === 'burrow') { if (u < 0.6) g[y][x] = 'w'; }
+        else if (u < (theme === 'grotto' ? 0.55 : 0.3)) g[y][x] = 'W'; else if (u < (theme === 'grotto' ? 0.95 : 0.85)) g[y][x] = 'w';
       }
     }
-    if (theme === 'cavern' && o.w >= 6 && rand() < 0.4) { const x = o.x + 1 + ri(0, o.w - 3), y = o.y + 1 + ri(0, o.h - 3); if (g[y][x] === F && !doorway(x, y)) g[y][x] = 'o'; }
+    if (caveish && o.w >= 6 && rand() < 0.4) { const x = o.x + 1 + ri(0, o.w - 3), y = o.y + 1 + ri(0, o.h - 3); if (g[y][x] === F && !doorway(x, y)) g[y][x] = 'o'; }
+  }
+  // in the drowned caves the water runs on along the tunnels too
+  if (theme === 'grotto') {
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      if (g[y][x] !== F || busy.has(`${x},${y}`) || rooms.some(o => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h)) continue;
+      if (N4.some(([dx, dy]) => 'wW'.includes(g[y + dy][x + dx])) && rand() < 0.55) g[y][x] = 'w';
+    }
   }
   // the walls: burial niches, and torches (fewer the deeper you go)
   const wallCells = [];
@@ -219,7 +312,7 @@ export function makeFloor(seed, depth) {
   }
   const niche = theme === 'catacomb' ? 0.22 : theme === 'crypt' ? 0.12 : 0;
   for (const [x, y] of wallCells) if (rand() < niche) g[y][x] = 'N';
-  const torches = Math.max(theme === 'cavern' ? 2 : 3, Math.round(rooms.length * (1.1 - depth * 0.08)));
+  const torches = Math.max(caveish ? 2 : 3, Math.round(rooms.length * (1.1 - depth * 0.08)));
   for (let k = 0, placed = 0; k < 400 && placed < torches; k++) {
     const [x, y] = wallCells[ri(0, wallCells.length - 1)];
     if (g[y][x] !== '#' && g[y][x] !== 'N') continue;
@@ -231,10 +324,12 @@ export function makeFloor(seed, depth) {
   // the dead: more, and tougher, the deeper you go; none in the room you arrive in
   dist = bfs(g, start.c, start.r);
   const floorCells = [];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((g[y][x] === F || (theme === 'cavern' && 'wW'.includes(g[y][x]))) && dist[y][x] < Infinity) floorCells.push([x, y]);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((g[y][x] === F || (caveish && 'wW'.includes(g[y][x]))) && dist[y][x] < Infinity) floorCells.push([x, y]);
   const nMon = Math.round(5 + depth * 2.2 + floorCells.length / 70);
   const weights = { skeleton: 4, zombie: 3, goblin: 2 + depth * 0.3, brute: 0.35 * (depth - 1),
-    spider: 1.6 + depth * 0.1, ghoul: 1 + depth * 0.15, archer: 1.3, bloater: depth >= 3 ? 0.9 : 0, necro: depth >= 4 ? 0.45 : 0 };
+    spider: 1.6 + depth * 0.1, ghoul: 1 + depth * 0.15, archer: 1.3, bloater: depth >= 3 ? 0.9 : 0, necro: depth >= 4 ? 0.45 : 0,
+    // bats: a few in the brick halls, flocks in the rock below
+    bat: theme === 'catacomb' || theme === 'crypt' ? 1.2 : 2.6 };
   const armourOdds = Math.min(0.45, Math.max(0, (depth - 2) * 0.07));
   const spawns = [];
   let necros = 0;
@@ -246,11 +341,19 @@ export function makeFloor(seed, depth) {
     const kind = pickKind(), ch = g[y][x];
     const armored = ARMOURABLE.has(kind) && rand() < armourOdds;
     if (kind === 'necro' && ++necros > 2) continue;
-    if (ch === 'w' || ch === 'W') { if (armored) continue; if (kind === 'zombie') g[y][x] = '5'; else if (kind === 'skeleton') g[y][x] = '6'; else continue; }
+    if (ch === 'w' || ch === 'W') { if (kind === 'bat') spawns.push({ c: x, r: y, kind }); else if (armored) continue; else if (kind === 'zombie') g[y][x] = '5'; else if (kind === 'skeleton') g[y][x] = '6'; else continue; }
     else if (ch !== F) continue;
     else if (T.mon[kind] && !armored) g[y][x] = T.mon[kind];
     else spawns.push({ c: x, r: y, kind, armored });
     busy.add(`${x},${y}`); placed++;
+  }
+  // something lives in the deep water: one in every deep pool (two in a big one), more of them further down
+  const deep = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (g[y][x] === 'W' && dist[y][x] < Infinity) deep.push([x, y]);
+  const nLurk = Math.min(Math.round(deep.length / (theme === 'grotto' ? 6 : 9)), 2 + Math.floor(depth / 3));
+  for (let k = 0, p = 0; k < 300 && p < nLurk && deep.length; k++) {
+    const [x, y] = deep[ri(0, deep.length - 1)];
+    if (dist[y][x] < 5 || busy.has(`${x},${y}`) || spawns.some(q => q.kind === 'lurker' && Math.abs(q.c - x) + Math.abs(q.r - y) < 3)) continue;
+    spawns.push({ c: x, r: y, kind: 'lurker' }); busy.add(`${x},${y}`); p++;
   }
   if (T.bones) for (let k = 0; k < rooms.length / 2; k++) { const [x, y] = floorCells[ri(0, floorCells.length - 1)]; if (g[y][x] === F && !busy.has(`${x},${y}`)) g[y][x] = T.bones; }
 
@@ -268,5 +371,5 @@ export function makeFloor(seed, depth) {
   // the treasure room by the way down always has a chest worth the walk
   if (exit) { const cs = roomCells(exit.room).filter(([x, y]) => free(x, y)); if (cs.length) { const [x, y] = cs[ri(0, cs.length - 1)]; put(x, y, 'chest'); } }
 
-  return { depth, theme, name: FLOOR_NAMES[theme], rows: g.map(r => r.join('')), start, exit: exit && { c: exit.c, r: exit.r }, loot, spawns };
+  return { depth: floorNo, theme, style: STYLE[theme], name: FLOOR_NAMES[theme], rows: g.map(r => r.join('')), start, exit: exit && { c: exit.c, r: exit.r }, loot, spawns };
 }

@@ -65,6 +65,21 @@ down from above. Knock one off with any hit; dead ones flip onto their backs and
 **Necromancers** throw homing balls of witch-fire (block them, or step aside late), and call up to three skeletons out of the floor
 around them. Kill the necromancer first: the raised dead stay, but no more come.
 
+### Bats and the drowned
+
+| | Bat | Drowned eel |
+| --- | --- | --- |
+| Health (body) | 32 | 170 |
+| Hits for | 7 a bite | 22 a lunge |
+| How it fights | hangs from the roof, circles, swoops | waits under deep water, rears up and lunges |
+
+**Bats** hang upside down from the ceiling (or circle above the graveyard) until you come close, then flutter
+around you out of sword reach and swoop in to bite. They are fragile: one bolt or a pistol shot or two. Clip a wing and
+the bat drops to the floor and crawls. They live everywhere, but swarm in the rock tunnels and caves.
+**Drowned eels** lie in deep water (floor 2's lake and the drowned caves), only their pale eyes showing. Wade in or stand at
+the edge and one rears out of the water, mouth open, and lunges. They never leave the water: step back onto dry rock
+and shoot. Cut off the tail and it can barely swim.
+
 **Armoured** skeletons, zombies, goblins, brutes, archers and ghouls appear from floor 3 on (more often the deeper you go).
 A helmet and breastplate soak up most of a blow and wear down as you hit them; sparks fly and the plate clangs.
 A stab (sword lunge) finds the gaps best, a shotgun blast next; bolts mostly glance off. Once a plate breaks it falls away.
@@ -178,8 +193,19 @@ shells, rifle and pistol rounds, rations, torches, bandages and tonics. Everythi
 slow down (at 40 kg you are down to 70% speed, and can carry no more). Your last outfit is remembered. A weapon left
 at camp cannot be used below, and its ammo counts only if you packed it.
 
-**Floors.** Floor 1 is the old catacombs. Every floor below it is new for each expedition: burial tunnels, crypts with
-tombs and pillars, flooded caverns, repeating ever larger, with more and tougher dead and fewer wall torches. Each
+**Floors.** Floor 1 is above ground: **the old graveyard**, a walled yard at night under the moon, with crooked
+headstones, crosses, stone sarcophagi, dead trees and broken walls. Lamps burn at the gate and on the walls; the dead
+wander among the graves and bats circle overhead. The way down is inside the mausoleum at the far end.
+Floor 2 is the old catacombs. Every floor below it is new for each expedition, and the deeper you go the less of it
+is built by hand:
+
+- **Floors 3 and 4: bricks.** Burial tunnels, then crypts with tombs and pillars.
+- **Floors 5 to 8: rock and soil.** Dug tunnels with walls of layered earth and stone, lumpy, uneven walls and
+  ceilings, timber props holding up the roof, rubble on the floor, and the odd puddle of seeping water.
+- **Floor 9 and below: the drowned caves.** Wet, glistening rock, stalactites and stalagmites, and most of the floor
+  under underground water: shallow streams along the tunnels and deep black pools in the caves.
+
+Every fifth floor is a great foe's hall. Each new floor is larger, with more and tougher dead and fewer wall torches. Each
 floor has a stairway down marked with glowing cyan runes (also cyan on the map). Stand at it and press F. In co-op
 nobody goes down alone: everyone still standing must be within 7 m of the stairs.
 
@@ -359,10 +385,11 @@ when a home router blocks direct connections).
 
 ## The depths
 
-At the far end of the crypt a third stair goes down again, to a flooded cavern 4 m under the crypt floor.
+On floor 2, at the far end of the crypt a third stair goes down again, to a flooded cavern 4 m under the crypt floor.
 Its middle is a black lake: knee-deep at the edges, waist-deep in the middle. Wading slows you down
 (and in deep water you can't run), every step splashes, and the dead are slowed by the water too. Torchlight
-glints off the ripples. Zombies stand in the water; a brute keeps the far shore.
+glints off the ripples. Zombies stand in the water, a drowned eel waits in the deep middle, bats hang over the shore,
+and a brute keeps the far shore.
 
 Past the lake a passage leads out of the mountain onto an open **ledge** on the cliff face: a night sky
 with stars and a moon, ridge after ridge of mountains, mist in the valley far below and a few village lights.
@@ -371,7 +398,7 @@ A broken lip of rocks runs along the edge, and you can't walk off it. Goblins wa
 
 ## Mirrors
 
-Three old gilt mirrors hang in open rooms: one where you start, one in the room with a skeleton in the middle,
+Three old gilt mirrors hang in open rooms on floor 2: one where you arrive, one in the room with a skeleton in the middle,
 and a great one in the crypt. They reflect the room, the dead, your partners and you: your own body is drawn
 only in reflections, never in your view. A mirror only renders its reflection while you stand in front of it
 and nearby, so it costs nothing elsewhere.
@@ -467,16 +494,16 @@ js/gear.js       the weapons, torch and gloved hands, shared by first person and
 js/bots.js       computer-played partners: what to fight, where to go, aiming, blocking, chat orders
 js/brain.js      the bots' optional commander: a local AI model through the OpenAI chat API
 js/items.js      everything you can carry: weights, values, the Pack, hunger and torch rules, loot tables
-js/floors.js     builds each floor below the first from the expedition's seed: rooms, tunnels, stairs, the dead, loot
+js/floors.js     builds the graveyard and each floor below the old catacombs from the expedition's seed: rooms, tunnels, stairs, the dead, loot
 js/loot.js       chest, urn, remains and dropped-sack models
 js/perf.js       the performance overlay (F3)
-js/bestiary.js   models for the spider, ghoul, archer, bloater, necromancer, armour and the Golden Knight
+js/bestiary.js   models for the spider, ghoul, archer, bloater, necromancer, bat, drowned eel, armour and the Golden Knight
 js/boss.js       the great foes' fighting: the Golden Knight's attacks, poise, guard break and second phase
 js/blood.js      sprays, splats, wounds and pools
 js/ragdoll.js    ragdolls for the fallen (points and sticks), and kicking them
-js/level.js      builds walls, niches, ribs, water, cliffs, decor and torches from the grid
+js/level.js      builds walls (brick, rough earth, wet cave rock), niches, ribs, timber, the graveyard, water, cliffs, decor and torches from the grid
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
-js/textures.js   procedural stone, rock, ripple, bone, flame, cobweb, wood, leather, metal and cloth textures
+js/textures.js   procedural stone, rock, earth, cave rock, grass, gravel, ripple, bone, flame, cobweb, wood, leather, metal and cloth textures
 js/audio.js      synthesised sound with a stone-hall reverb
 vendor/babylon.js  the parts of Babylon.js the game uses, bundled into one file
 tests/zones-test.js  `npm test`: damage rules, map connectivity, collision

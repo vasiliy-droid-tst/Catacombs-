@@ -2,10 +2,10 @@
 // Each zone's hitbox hangs off the same joint as its bones, so it follows the animation.
 import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3 } from '../vendor/babylon.js';
 import { newBody, applyHit, abilities, KINDS } from './zones.js';
-import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, CELL, waterDepth, ceilAt } from './map.js';
+import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, CELL, waterDepth, ceilAt, WATER } from './map.js';
 import { moveBody, settle } from './physics.js';
 import { buildBones, buildZombie, buildGoblin } from './models.js';
-import { buildSpider, buildGhoul, buildArcherGear, buildBloater, buildNecro, buildKnight, addArmor } from './bestiary.js';
+import { buildSpider, buildGhoul, buildArcherGear, buildBloater, buildNecro, buildKnight, addArmor, buildBat, buildLurker } from './bestiary.js';
 import { updateBoss, animateBoss, bossHit, bossDying } from './boss.js';
 import { bake } from './shapes.js';
 import { Ragdoll, samplePoints } from './ragdoll.js';
@@ -28,6 +28,11 @@ const STATS = {
   bloater:  { walk: 1.05, turn: 2.5, windup: 1.3, recover: 0.9, stagger: 0.12, radius: 0.48, scale: 1.12, bursts: true },
   // necromancers hang back, throw slow green fire that follows you, and raise skeletons from the floor
   necro:    { walk: 1.9, turn: 5, windup: 0.5, recover: 0.8, stagger: 0.35, radius: 0.32, caster: { keep: 10, flee: 5, cast: 0.9, orbCd: 2.8, raise: 1.5, raiseCd: 14, raised: 3, speed: 7 } },
+  // bats: fast, erratic fliers that hang from the roof until disturbed, circle you and dart in to bite
+  bat:      { walk: 4.6, turn: 9, windup: 0.32, recover: 0.9, stagger: 0.35, radius: 0.2, wakeDist: 12, flies: true, swoop: { range: 4.5, speed: 7.5, cd: 1.6 } },
+  // the drowned eel: lies under the surface of deep water, swims fast, rears up and lunges at whoever wades in or
+  // stands at the edge; it never leaves the water
+  lurker:   { walk: 3.4, turn: 4.5, windup: 0.55, recover: 1.1, stagger: 0.25, radius: 0.38, wakeDist: 7, swims: true, lunge: { range: 2.8, cd: 2.2 } },
   knight:   { walk: 2.3, turn: 3.2, windup: 0.7, recover: 0.8, stagger: 0, radius: 0.62, scale: 1.55, wakeDist: 16, boss: true, chip: 0.35 },
 };
 const SHAPE = {   // shoulder width, hip width, hitbox bulk (before scaling)
@@ -35,7 +40,7 @@ const SHAPE = {   // shoulder width, hip width, hitbox bulk (before scaling)
   ghoul: [0.21, 0.1, 1.05], archer: [0.22, 0.1, 1], bloater: [0.3, 0.14, 1.7], necro: [0.2, 0.1, 1.2], knight: [0.27, 0.12, 1.45],
 };
 export const BONES = new Set(['skeleton', 'archer']);       // these fall apart into a heap; the rest bleed and topple
-export const BLEEDS = { zombie: 'blood', goblin: 'blood', brute: 'blood', ghoul: 'blood', bloater: 'bile', necro: 'blood', spider: 'ichor', knight: 'blood' };
+export const BLEEDS = { zombie: 'blood', goblin: 'blood', brute: 'blood', ghoul: 'blood', bloater: 'bile', necro: 'blood', spider: 'ichor', knight: 'blood', bat: 'blood', lurker: 'blood' };
 export { SK, STATS };
 
 let eyeMat = null, hitMat = null, bladeMat = null;
@@ -92,6 +97,13 @@ export function createSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', o
     if (opts.armored) sk.label = 'Cave spider';
     bake(root, scene);
     if (st.climbs) { sk.surf = 3; sk.pose.roll = Math.PI; }     // waits on the ceiling
+    place(sk);
+    return sk;
+  }
+  if (kind === 'bat' || kind === 'lurker') {
+    (kind === 'bat' ? buildBat : buildLurker)(scene, M, sk, glow, (sc, name, parent, size, pos, zone, s) => hitbox(sc, name, parent, size, pos, zone, s));
+    bake(root, scene);
+    if (kind === 'bat') { sk.hop = 2.6; sk.pose.roll = Math.PI; }     // asleep, hanging from the roof
     place(sk);
     return sk;
   }
@@ -213,6 +225,8 @@ function startAct(sk, act, time, world) {
 export function updateSkeleton(sk, dt, world) {
   if (sk.body.dead) { if (sk.dying) dieTick(sk, dt); return; }
   if (sk.boss) { updateBoss(sk, dt, world, chooseTarget(sk, world) || world.players[0]); return; }
+  if (sk.st.flies) { updateBat(sk, dt, world); return; }
+  if (sk.st.swims) { updateLurker(sk, dt, world); return; }
   const { level } = world;
   const player = chooseTarget(sk, world) || world.players[0];
   const flow = world.flowFor(player);
@@ -360,6 +374,172 @@ export function updateSkeleton(sk, dt, world) {
   animate(sk, dt, moving, ab, level);
 }
 
+// ------------------------------------------------------------------ bats
+// sk.hop is how high it flies above the floor (guests get it in the snapshot). Asleep it hangs upside down from the
+// roof (out in the open, with no roof, it flutters round where it roosts); awake it circles its prey just out of
+// reach, then darts in at head height, bites and flies off again. Lose a wing and it's down on the floor, crawling.
+const roofAt = (level, sk) => { const { c, r } = cellOf(sk.x, sk.z); return ceilAt(level, c, r, sk.h) - sk.h; };
+function fly(sk, world, dir, sp, dt) {
+  const s = sp * dt;
+  return moveBody(world.level, sk, Math.sin(dir) * s, Math.cos(dir) * s, world.others);
+}
+function updateBat(sk, dt, world) {
+  const { level } = world, st = sk.st, S = st.swoop;
+  const player = chooseTarget(sk, world) || world.players[0];
+  sk.t += dt;
+  sk.hitFlash = Math.max(0, sk.hitFlash - dt);
+  sk.cd = Math.max(0, sk.cd - dt);
+  const ab = abilities(sk.body);
+  const dx = player.x - sk.x, dz = player.z - sk.z, dist = Math.hypot(dx, dz), faceTo = Math.atan2(dx, dz);
+  const sees = !player.dead && dist < seeRange(player) && lineOfSight(level, sk.x, sk.z, player.x, player.z) && Math.abs(player.h - sk.h) < 3;
+  const roof = roofAt(level, sk), open = roof > 5;
+  const cruise = Math.min(roof - 0.5, 2.25 + Math.sin(sk.t * 2.3 + sk.phase) * 0.3);
+  let alt = cruise, rate = 3, moving = 0;
+  if (sk.state === 'dormant') {
+    if (open) { moving = fly(sk, world, sk.yaw, 1.6, dt) ? 1 : 0; sk.yaw += dt * 1.1; alt = 3 + Math.sin(sk.t) * 0.4; }   // circling the roost
+    else alt = roof - 0.12;
+    if (sees && dist < (st.wakeDist ?? SK.wakeDist)) wake(sk, world);
+  } else if (sk.state === 'rising') {
+    sk.wake -= dt; alt = open ? cruise : Math.max(cruise, roof - 0.8); rate = 2;
+    if (sk.wake <= 0) sk.state = 'chase';
+  } else if (ab.crawling) {
+    // down on the floor with a wing gone: it drags itself at your ankles and bites
+    alt = 0.05; rate = 6;
+    if (sk.state === 'windup') { sk.t2 -= dt; if (sk.t2 <= 0) { sk.state = 'strike'; sk.t2 = SK.strike; sk.struck = false; } }
+    else if (sk.state === 'strike') {
+      sk.t2 -= dt;
+      if (!sk.struck) { sk.struck = true; if (!player.dead && dist < ab.reach + 0.4) world.events.push({ type: 'hurtPlayer', dmg: Math.round(ab.damage * 0.7), from: sk, bite: true, target: player }); else world.events.push({ type: 'whiff', sk }); }
+      if (sk.t2 <= 0) { sk.state = 'recover'; sk.t2 = st.recover; }
+    } else if (sk.state === 'recover' || sk.state === 'stagger') { sk.t2 -= dt; if (sk.t2 <= 0) sk.state = 'chase'; }
+    else if (!player.dead) {
+      sk.state = 'chase';
+      const want = stepToward(sk, world, world.flowFor(player), player, sees, dist);
+      turnTo(sk, want, dt);
+      if (dist > ab.reach * 0.8) moving = walk(sk, world, sk.yaw, st.walk * ab.speed, dt) ? 1 : 0;
+      else startAct(sk, 'melee', st.windup * 1.5, world);
+    }
+  } else if (sk.state === 'windup') {
+    // hanging in the air a moment, wings beating hard, then the dive
+    sk.t2 -= dt; alt = cruise + 0.25;
+    turnTo(sk, faceTo, dt, 1.5);
+    if (sk.t2 <= 0) { sk.state = 'leap'; sk.leap = { t: 0, T: 0.85 }; world.events.push({ type: 'leap', sk }); }
+  } else if (sk.state === 'leap') {
+    // the swoop: straight at your face
+    const L = sk.leap; L.t += dt;
+    turnTo(sk, faceTo, dt, 2.5);
+    alt = player.h - sk.h + 1.4; rate = 8;
+    moving = fly(sk, world, sk.yaw, S.speed, dt) ? 1 : 0;
+    const dy = sk.h + sk.hop - (player.h + 1.4);
+    if (!player.dead && dist < ab.reach + 0.3 && Math.abs(dy) < 0.75) {
+      world.events.push({ type: 'hurtPlayer', dmg: ab.damage, from: sk, bite: true, target: player });
+      sk.state = 'recover'; sk.t2 = st.recover; sk.cd = S.cd + Math.random() * 1.2; sk.away = faceTo + Math.PI + (Math.random() - 0.5) * 1.6;
+    } else if (L.t > L.T || dist > S.range + 2) {
+      world.events.push({ type: 'whiff', sk });
+      sk.state = 'recover'; sk.t2 = st.recover * 0.7; sk.cd = S.cd * 0.6; sk.away = sk.yaw + (Math.random() < 0.5 ? 1.3 : -1.3);
+    }
+  } else if (sk.state === 'recover' || sk.state === 'stagger') {
+    // pulling up and away (knocked tumbling, if it was hit)
+    sk.t2 -= dt;
+    const hit = sk.state === 'stagger';
+    if (hit) alt = Math.max(0.6, sk.hop - 0.6);
+    sk.yaw += angleDiff(sk.away ?? faceTo + Math.PI, sk.yaw) * Math.min(1, dt * 4);
+    moving = fly(sk, world, sk.yaw, st.walk * (hit ? 0.4 : 1), dt) ? 1 : 0;
+    if (sk.t2 <= 0) sk.state = 'chase';
+  } else if (sk.state === 'chase') {
+    if (player.dead) sk.state = 'idle';
+    if (sees || player.lit !== false) sk.lost = 0;
+    else if ((sk.lost = (sk.lost || 0) + dt) > DARK.giveUp * 2) { sk.state = 'idle'; sk.lost = 0; }
+    if (sees && dist < S.range && sk.cd <= 0) startAct(sk, 'leap', st.windup, world);
+    else {
+      let want;
+      if (sees && dist < 7) {
+        // circle just out of reach, weaving
+        const side = sk.id % 2 ? 1 : -1, around = Math.atan2(sk.x - player.x, sk.z - player.z) + side * 0.9;
+        const R = 3 + Math.sin(sk.t * 0.9 + sk.phase) * 0.8;
+        want = Math.atan2(player.x + Math.sin(around) * R - sk.x, player.z + Math.cos(around) * R - sk.z);
+      } else want = stepToward(sk, world, world.flowFor(player), player, sees, dist);
+      want += Math.sin(sk.t * 3.1 + sk.phase) * 0.45;
+      turnTo(sk, want, dt);
+      moving = fly(sk, world, sk.yaw, st.walk * (sees && dist < 7 ? 0.8 : 1), dt) ? 1 : 0;
+    }
+  } else if (sk.state === 'idle') {
+    if (sees || (!player.dead && player.lit !== false)) sk.state = 'chase';
+    sk.yaw += dt * 1.4;
+    moving = fly(sk, world, sk.yaw, 1.8, dt) ? 1 : 0;
+  }
+  sk.hop += (Math.max(0.05, alt) - sk.hop) * Math.min(1, dt * rate);
+  settle(level, sk, dt);
+  place(sk);
+  animate(sk, dt, moving, ab, level);
+}
+
+// ------------------------------------------------------------------ the drowned eel
+// It keeps to water deeper than a puddle. It wakes when someone wades in or comes to the edge near it, swims at them
+// and strikes by rearing up out of the water and lunging; between strikes it sinks back and backs off.
+const wet = (level, x, z) => waterDepth(level, x, z) > 0.3;
+function swim(sk, world, dir, sp, dt) {
+  const s = sp * dt;
+  for (const off of [0, 0.5, -0.5, 1.1, -1.1]) {
+    const a = dir + off, nx = sk.x + Math.sin(a) * (s + 0.45), nz = sk.z + Math.cos(a) * (s + 0.45);
+    if (!wet(world.level, nx, nz)) continue;
+    if (moveBody(world.level, sk, Math.sin(a) * s, Math.cos(a) * s, world.others)) return a;
+  }
+  return null;
+}
+function updateLurker(sk, dt, world) {
+  const { level } = world, st = sk.st, Lg = st.lunge;
+  const player = chooseTarget(sk, world) || world.players[0];
+  sk.t += dt;
+  sk.hitFlash = Math.max(0, sk.hitFlash - dt);
+  sk.cd = Math.max(0, sk.cd - dt);
+  const ab = abilities(sk.body);
+  const dx = player.x - sk.x, dz = player.z - sk.z, dist = Math.hypot(dx, dz), faceTo = Math.atan2(dx, dz);
+  const sees = !player.dead && dist < seeRange(player) + 2 && lineOfSight(level, sk.x, sk.z, player.x, player.z);
+  const inReach = !player.dead && (wet(level, player.x, player.z) || waterDepth(level, player.x, player.z) > 0 || dist < Lg.range + 0.8);
+  let moving = 0;
+  const drift = () => { sk.yaw += Math.sin(sk.t * 0.35 + sk.phase) * dt * 0.6; const a = swim(sk, world, sk.yaw, 0.5, dt); if (a === null) sk.yaw += dt * 2; else moving = 0.3; };
+  if (sk.state === 'dormant') {
+    drift();
+    if (sees && inReach && dist < (st.wakeDist ?? SK.wakeDist)) wake(sk, world);
+  } else if (sk.state === 'rising') {
+    sk.wake -= dt; turnTo(sk, faceTo, dt);
+    if (sk.wake <= 0) sk.state = 'chase';
+  } else if (sk.state === 'windup') {
+    sk.t2 -= dt; turnTo(sk, faceTo, dt, 1.4);
+    if (sk.t2 <= 0) { sk.state = 'leap'; sk.leap = { t: 0, T: 0.32, d: Math.min(1.1, Math.max(0, dist - 1.2)) , x0: sk.x, z0: sk.z }; world.events.push({ type: 'leap', sk }); }
+  } else if (sk.state === 'leap') {
+    // the lunge: forward out of the water, jaws wide
+    const L = sk.leap; L.t += dt;
+    const k = Math.min(1, L.t / L.T), want = L.d * k, have = Math.hypot(sk.x - L.x0, sk.z - L.z0);
+    if (want > have) swim(sk, world, sk.yaw, (want - have) / Math.max(dt, 1e-3), dt);
+    if (k >= 1) {
+      const d2 = Math.hypot(player.x - sk.x, player.z - sk.z), facing = Math.abs(angleDiff(Math.atan2(player.x - sk.x, player.z - sk.z), sk.yaw)) < 0.9;
+      if (!player.dead && d2 < ab.reach + 0.55 && facing && player.h < WATER + 1.6) world.events.push({ type: 'hurtPlayer', dmg: ab.damage, from: sk, bite: ab.bites, target: player });
+      else world.events.push({ type: 'whiff', sk });
+      sk.state = 'recover'; sk.t2 = st.recover; sk.cd = Lg.cd + Math.random();
+    }
+  } else if (sk.state === 'recover' || sk.state === 'stagger') {
+    // sinking back, giving ground
+    sk.t2 -= dt;
+    if (swim(sk, world, faceTo + Math.PI, 1.1, dt) !== null) moving = -0.4;
+    if (sk.t2 <= 0) sk.state = 'chase';
+  } else if (sk.state === 'chase') {
+    if (player.dead || !inReach || dist > 16) { sk.state = 'idle'; sk.lost = 0; }
+    else {
+      turnTo(sk, faceTo, dt);
+      const facing = Math.abs(angleDiff(faceTo, sk.yaw)) < 0.45;
+      if (dist < Lg.range && facing && sk.cd <= 0) startAct(sk, 'leap', st.windup * ab.attackTime, world);
+      else if (dist > 1.4) { const a = swim(sk, world, sk.yaw, st.walk * ab.speed, dt); if (a !== null) moving = 1; else { const b = swim(sk, world, faceTo + Math.PI / 2 * (sk.id % 2 ? 1 : -1), st.walk * ab.speed * 0.6, dt); if (b !== null) moving = 0.6; } }
+    }
+  } else if (sk.state === 'idle') {
+    drift();
+    if (sees && inReach && dist < 10) sk.state = 'chase';
+  }
+  sk.h = heightAt(level, sk.x, sk.z);
+  place(sk);
+  animate(sk, dt, moving, ab, level);
+}
+
 // ------------------------------------------------------------------ spiders on the walls and ceiling
 // surf: 0 the floor, 1 the wall on its left, 2 the wall on its right, 3 the ceiling. Only the model moves there: the
 // spider still walks the floor grid underneath, so pathfinding and collision stay as they are. Guests get surf in the
@@ -460,6 +640,16 @@ export function killSkeleton(sk, res, dir, world) {
     sk.hop = 0; sk.pose.lift = 0;
     return;
   }
+  if (sk.kind === 'bat') {
+    // drops out of the air, tumbling, and lies with its wings spread
+    sk.dying = { t: 0, bat: true, alt: sk.hop + sk.pose.lift, vy: 0, spin: (Math.random() - 0.5) * 8, level: world.level };
+    return;
+  }
+  if (sk.kind === 'lurker') {
+    // rolls over and floats belly up
+    sk.dying = { t: 0, eel: true, level: world.level };
+    return;
+  }
   if (!BONES.has(sk.kind)) {
     // flesh doesn't fall apart: it topples over in one piece (losing its head to a killing head blow)
     // their knees go, then they topple (forwards if struck from behind, else backwards) and land in a heap
@@ -529,6 +719,24 @@ function dieTick(sk, dt) {
   if (D.rag) { D.rag.step(dt); return; }
   if (D.done) return;
   D.t += dt;
+  if (D.bat) {
+    D.vy -= 14 * dt; D.alt = Math.max(0.04, D.alt + D.vy * dt);
+    sk.root.position.y = sk.h + D.alt;
+    const k = Math.min(1, D.t / 0.6);
+    sk.root.rotation.y += D.spin * dt * (D.alt > 0.05 ? 1 : 0);
+    sk.root.rotation.z = (D.alt > 0.05 ? Math.PI * 0.6 * k : Math.PI) * (D.alt > 0.05 ? 1 : 1);
+    for (const w of sk.wings) if (!w.sh.metadata?.loose) { w.sh.rotation.z = w.sx * (D.alt > 0.05 ? Math.sin(D.t * 20) * 0.5 : -0.05); w.wr.rotation.z = w.sx * 0.1; }
+    if (D.alt <= 0.05 && D.t > 2.5) D.done = true;
+    return;
+  }
+  if (D.eel) {
+    const k = ease(Math.min(1, D.t / 1.4)), N2 = sk.nodes;
+    N2.body.rotation.z = Math.PI * k; N2.body.position.y = eelY(sk) + 0.22 * k;
+    N2.jaw.rotation.x = 0.5 * (1 - k) + 0.25; N2.neck.rotation.x = 0.1 * k;
+    for (const [i, sg] of sk.segs.entries()) if (!sg.metadata?.loose) sg.rotation.y = Math.sin(D.t * 3 - i) * 0.25 * (1 - k) + 0.06 * Math.sin(i);
+    if (D.t > 3) D.done = true;
+    return;
+  }
   if (D.spider) {
     // drops (off the wall or ceiling), lands on its back, legs curling in, a last twitch
     const k = Math.min(1, D.t / 0.45), fall = Math.min(1, D.t / 0.35);
@@ -649,6 +857,8 @@ function legIK(k, s, a = 0.45, b = 0.48) {
 
 function animate(sk, dt, moving, ab, level = null) {
   if (sk.kind === 'spider') { animateSpider(sk, dt, moving); return; }
+  if (sk.kind === 'bat') { animateBat(sk, dt, moving, ab, level); return; }
+  if (sk.kind === 'lurker') { animateLurker(sk, dt, moving, ab); return; }
   const N = sk.nodes, t = sk.t;
   const crawling = ab.crawling;
   const L = !sk.body.parts.legL.gone, R = !sk.body.parts.legR.gone;
@@ -847,6 +1057,70 @@ function animateSpider(sk, dt, moving) {
     L.femur.rotation.x = fem; L.knee.rotation.x = kn; L.root.rotation.y = yaw;
   }
   for (const e of sk.eyes) e.scaling.setAll(sk.state === 'windup' ? 1.6 : 1);
+}
+
+// wings beating (fast, faster still in a dive, folded round it while it hangs upside down asleep), the body
+// pitching into the swoop and up out of it, jaws open to bite
+function animateBat(sk, dt, moving, ab, level) {
+  const N = sk.nodes, t = sk.t, P = sk.pose;
+  // asleep under a roof it hangs upside down (out in the open it flutters round its roost)
+  const hangs = sk.state === 'dormant' && !ab.crawling && (!level || roofAt(level, sk) <= 5);
+  P.roll += ((hangs ? Math.PI : 0) - P.roll) * Math.min(1, dt * 6);
+  const grounded = ab.crawling;
+  const rate = sk.state === 'leap' ? 30 : sk.state === 'windup' ? 34 : grounded ? 9 : 21;
+  sk.phase += dt * rate;
+  const flap = Math.sin(sk.phase);
+  let pitch = 0, jaw = 0.05, bodyY = 0;
+  if (sk.state === 'leap') { pitch = 0.45; jaw = 0.7; }
+  else if (sk.state === 'windup') { pitch = -0.25; jaw = 0.45; }
+  else if (sk.state === 'recover') pitch = -0.35;
+  else if (sk.state === 'stagger') pitch = -0.8 + Math.sin(t * 25) * 0.3;
+  if (grounded) { pitch = 0.1; bodyY = 0.05; }
+  N.body.rotation.x = pitch; N.body.position.y = bodyY + (grounded ? 0 : flap * 0.025);
+  N.body.rotation.z = Math.sin(t * 2.6 + sk.phase * 0.05) * 0.12;
+  N.jaw.rotation.x = jaw;
+  for (const w of sk.wings) {
+    if (w.sh.metadata?.loose) continue;
+    if (sk.state === 'dormant' && P.roll > 1.5) { w.sh.rotation.set(0.3, -w.sx * 0.4, -w.sx * 1.25); w.wr.rotation.set(0, -w.sx * 1.2, 0); continue; }
+    if (grounded) { w.sh.rotation.set(0, 0, w.sx * (-0.15 + Math.max(0, flap) * 0.4)); w.wr.rotation.set(0, 0, 0); continue; }
+    w.sh.rotation.set(0, 0, w.sx * flap * 0.95);
+    w.wr.rotation.set(0, -w.sx * 0.15 * Math.max(0, -flap), w.sx * Math.sin(sk.phase - 0.9) * 0.55);
+  }
+  sk.root.rotation.z = P.roll;
+  for (const e of sk.eyes) e.scaling.setAll(sk.state === 'windup' ? 1.5 : 1);
+}
+
+// where the drowned eel floats: just under the water's surface (and down on the bottom of a shallow pool)
+const eelY = sk => Math.max(0.16, WATER - sk.h - 0.3);
+// the body ripples side to side as it swims; awake, its head breaks the surface; it rears up before it strikes and
+// lunges forward with its jaws wide, claws spread
+function animateLurker(sk, dt, moving, ab) {
+  const N = sk.nodes, t = sk.t;
+  sk.phase += dt * (Math.abs(moving) > 0.1 ? 7 : 1.8);
+  const amp = Math.abs(moving) > 0.1 ? 0.3 : 0.1;
+  const wk = sk.state === 'windup' ? 1 - Math.max(0, sk.t2) / (sk.t2max || 1) : 0;
+  let rise = 0, neckX = 0, jaw = 0.05 + Math.sin(t * 1.3) * 0.04, arms = 0;
+  if (sk.state === 'chase' || sk.state === 'rising') { rise = 0.12; neckX = -0.18; }
+  if (sk.state === 'windup') { rise = 0.12 + 0.5 * wk; neckX = -0.18 - 0.75 * wk; jaw = 0.25 + 0.4 * wk; arms = wk; }
+  if (sk.state === 'leap') { rise = 0.45; neckX = 0.15; jaw = 0.85; arms = 1; }
+  if (sk.state === 'strike') { rise = 0.4; neckX = 0.2; jaw = 0.3; }
+  if (sk.state === 'recover') { rise = 0.05; neckX = 0.1; }
+  if (sk.state === 'stagger') { rise = 0.1; neckX = -0.4 + Math.sin(t * 20) * 0.2; }
+  sk.rise = (sk.rise ?? 0) + (rise - (sk.rise ?? 0)) * Math.min(1, dt * 8);
+  N.body.position.y = eelY(sk) + sk.rise;
+  N.body.rotation.x = -sk.rise * 0.5;
+  N.neck.rotation.x = neckX; N.neck.rotation.y = Math.sin(sk.phase + 0.9) * amp * 0.5;
+  N.jaw.rotation.x = jaw;
+  for (const [i, sg] of sk.segs.entries()) {
+    if (sg.metadata?.loose) continue;
+    sg.rotation.y = Math.sin(sk.phase - i * 0.85) * amp * (0.5 + i * 0.12);
+    sg.rotation.x = i === 0 ? sk.rise * 0.35 : 0;
+  }
+  for (const [side, sx] of [['L', -1], ['R', 1]]) {
+    const a = N['arm' + side]; if (!a || a.metadata?.loose) continue;
+    a.rotation.set(0.3 - arms * 0.9, sx * (0.6 + arms * 0.5), sx * Math.sin(t * 2 + sx) * 0.15);
+  }
+  for (const e of sk.eyes) e.scaling.setAll(sk.state === 'windup' ? 1.4 : 1);
 }
 
 // ------------------------------------------------------------------ loose bones

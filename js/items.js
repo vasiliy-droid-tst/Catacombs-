@@ -124,6 +124,13 @@ export function rollLoot(rand, depth, kind) {
     if (rand() < 0.6) add('gem', ri(1, 2));
     if (rand() < 0.35) add('tonic', 1);
     if (rand() < 0.4) add('fire', ri(1, 3));
+  } else if (kind === 'lurker') {
+    // things the drowned eel swallowed: what the drowned had on them
+    if (rand() < 0.6) add('coin', Math.round(ri(5, 20) * rich));
+    if (rand() < 0.3) add('ring', 1);
+    if (rand() < 0.25) add('gem', 1);
+  } else if (kind === 'bat') {
+    // nothing
   } else if (kind === 'spider' || kind === 'bloater') {
     // nothing worth carrying (though the cocooned dead a spider kept might have had something)
     if (rand() < 0.12) add('coin', ri(4, 15));

@@ -30,6 +30,10 @@ export const KINDS = {
   ghoul:    { label: 'Ghoul',           body: 120, hp: { head: 45, torso: 110, armL: 30, armR: 30, legL: 32, legR: 32 }, damage: 16, bite: 10, reach: 1.05 },
   archer:   { label: 'Skeleton archer', body: 85,  hp: { head: 40, torso: 85, armL: 20, armR: 20, legL: 22, legR: 22 }, damage: 8, bite: 5, shot: 16 },
   bloater:  { label: 'Bloater',         body: 150, hp: { head: 60, torso: 200, armL: 35, armR: 35, legL: 45, legR: 45 }, damage: 12, bite: 8, burst: 34 },
+  // bats: frail, quick fliers (the wings count as arms: lose one and it can't fly); the drowned eel that lurks in
+  // deep water (its claws are the arms, its tail both legs: cut the tail off and it can only flounder)
+  bat:      { label: 'Cave bat',        body: 32,  hp: { head: 14, torso: 32, armL: 10, armR: 10, legL: 6, legR: 6 }, damage: 7, bite: 7, reach: 0.75, wings: true },
+  lurker:   { label: 'Drowned eel',     body: 170, hp: { head: 60, torso: 160, armL: 30, armR: 30, legL: 70, legR: 1e6 }, damage: 22, bite: 22, reach: 1.6, swims: true },
   necro:    { label: 'Necromancer',     body: 90,  hp: { head: 40, torso: 90, armL: 22, armR: 22, legL: 25, legR: 25 }, damage: 10, bite: 6, orb: 14 },
   // the first great foe: gilded plate that no blow can sever, a blade as long as a man is tall
   knight:   { label: 'The Golden Knight', body: 2400, hp: { head: 1e6, torso: 1e6, armL: 1e6, armR: 1e6, legL: 1e6, legR: 1e6 }, damage: 28, bite: 28, reach: 2.6, boss: true,
@@ -93,6 +97,16 @@ export const legsLeft = b => (b.parts.legL.gone ? 0 : 1) + (b.parts.legR.gone ? 
 // how the injuries change the way it moves and fights
 export function abilities(b) {
   const arms = armsLeft(b), legs = legsLeft(b), K = KINDS[b.kind] || KINDS.skeleton;
+  if (K.wings) {
+    // a wing gone and it drops to the floor, flapping and biting at ankles
+    const grounded = arms < 2;
+    return { crawling: grounded, speed: grounded ? 0.3 : 1, attackTime: 1, damage: K.damage, reach: K.reach * (grounded ? 1 : 1.6), bites: true };
+  }
+  if (K.swims) {
+    // without its tail it can barely swim; without its claws it only bites
+    const tail = !b.parts.legL.gone;
+    return { crawling: false, speed: tail ? 1 : 0.35, attackTime: arms === 2 ? 1 : 1.3, damage: arms > 0 ? K.damage : K.bite, reach: K.reach, bites: arms === 0 };
+  }
   if (K.legs8) {
     // eight legs: losing a few slows it, never floors it
     const lost = 4 - arms - legs;

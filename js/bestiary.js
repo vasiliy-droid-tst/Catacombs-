@@ -3,7 +3,7 @@
 // and the first great foe, the Golden Knight, with a blade as long as a man is tall.
 // Everything hangs off the joints skeleton.js makes, and is baked into a few meshes per joint afterwards; pieces that
 // must stay apart (eyes, the bowstring, armour that can be knocked off, the knight's blade) are marked keep.
-import { MeshBuilder, StandardMaterial, Color3, TransformNode } from '../vendor/babylon.js';
+import { MeshBuilder, StandardMaterial, Color3, TransformNode, Mesh, VertexData } from '../vendor/babylon.js';
 import { V, deform, limb, tube, curve, bump, smooth, lathe, loft, bladeSection } from './shapes.js';
 import { makeSurface } from './textures.js';
 import { zombieMats } from './models.js';
@@ -80,7 +80,20 @@ export function bestMats(scene) {
     plume: mk('kPlume', new Color3(0.62, 0.08, 0.06), 0.05),
     kEye: glowMat('kEye', new Color3(1, 0.85, 0.4)),
     blade: mk('kBlade', new Color3(0.78, 0.76, 0.72), 1, 80),
+    // bat: dark brown fur, thin leathery wings the torchlight shows through, red eyes
+    fur: surf(mk('batFur', new Color3(0.2, 0.15, 0.12), 0.02), 'hair', { tile: 2 }),
+    membrane: mk('batWing', new Color3(0.2, 0.13, 0.11), 0.15, 20),
+    batEye: glowMat('batEye', new Color3(1, 0.2, 0.12)),
+    // the drowned eel: pale, slick, grey-green, a darker back with spots; needle teeth; sickly yellow eyes
+    eel: mk('eelSkin', new Color3(0.5, 0.56, 0.5), 0.55, 46),
+    eelBack: mk('eelBack', new Color3(0.2, 0.26, 0.24), 0.5, 40),
+    eelFin: mk('eelFin', new Color3(0.34, 0.4, 0.38), 0.3, 30),
+    tooth: mk('eelTooth', new Color3(0.85, 0.82, 0.7), 0.5, 50),
+    mouth: mk('eelMouth', new Color3(0.25, 0.06, 0.07), 0.2),
+    eelEye: glowMat('eelEye', new Color3(0.85, 1, 0.3)),
   };
+  BM.membrane.backFaceCulling = false; BM.membrane.emissiveColor = new Color3(0.03, 0.01, 0.01);
+  BM.eelFin.backFaceCulling = false; BM.eelFin.alpha = 0.85;
   BM.blade.specularColor = new Color3(1, 0.95, 0.85);
   return BM;
 }
@@ -494,4 +507,132 @@ export function buildKnight(scene, M, sk, glow) {
   steel.material = S.blade.clone('kBlade' + sk.id);
   if (glow) glow.addIncludedOnlyMesh(steel);
   steel.material.emissiveColor = new Color3(0, 0, 0);
+}
+
+// ------------------------------------------------------------------ the cave bat (its own rig)
+// sk.nodes: body (it flies: the body is the root of everything, at the height of sk.hop above the floor), head, jaw,
+// wingL/wingR (shoulders, zones armL/armR) each with a wrist (the outer wing folds there), footL/footR (zones legL/legR)
+// a flat polygon (points in the node's x-z plane, y up), both sides, as one mesh
+function sheet(scene, name, pts, sag = 0) {
+  const pos = [], idx = [], nrm = [], uv = [];
+  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  pos.push(cx, -sag, cz); nrm.push(0, 1, 0); uv.push(0.5, 0.5);
+  for (const [x, z] of pts) { pos.push(x, 0, z); nrm.push(0, 1, 0); uv.push(x, z); }
+  for (let i = 1; i <= pts.length; i++) idx.push(0, i, i % pts.length + 1);
+  const m = new Mesh(name, scene), vd = new VertexData();
+  vd.positions = pos; vd.indices = idx; vd.normals = nrm; vd.uvs = uv; vd.applyToMesh(m);
+  return m;
+}
+export function buildBat(scene, M, sk, glow, hitbox) {
+  const S = bestMats(scene), root = sk.root, N = sk.nodes;
+  const body = node(scene, 'batBody', root, V(0, 0, 0));
+  const head = node(scene, 'batHead', body, V(0, 0.02, 0.13));
+  Object.assign(N, { body, head, hips: body, spine: body, neck: head });
+  // a furry body, round chest and a short tapering rump
+  const ch = part(body, ball(scene, 0.17, 12), V(0, 0, 0.02), S.fur); ch.scaling.set(1, 0.9, 1.2);
+  const rump = part(body, ball(scene, 0.13, 10), V(0, -0.01, -0.09), S.fur); rump.scaling.set(0.9, 0.85, 1.3);
+  for (let i = 0; i < 14; i++) {          // ruffled fur at the collar
+    const a = i / 14 * Math.PI * 2;
+    part(body, cone(scene, 0.04, 0.03, 4), V(Math.cos(a) * 0.075, Math.sin(a) * 0.065, 0.08), S.fur).rotation.set(Math.PI / 2 - 0.4, 0, a);
+  }
+  // the head: a pug snout with a leaf nose, big ears, red eyes; a jaw with fangs
+  const hd = part(head, ball(scene, 0.11, 10), V(0, 0, 0), S.fur); hd.scaling.set(1, 0.9, 1.05);
+  part(head, ball(scene, 0.06, 8), V(0, -0.008, 0.05), S.membrane).scaling.set(1, 0.8, 0.8);
+  part(head, cone(scene, 0.03, 0.025, 4), V(0, 0.018, 0.075), S.membrane).rotation.x = -0.4;
+  for (const sx of [-1, 1]) {
+    const ear = part(head, cone(scene, 0.12, 0.07, 5), V(sx * 0.035, 0.07, -0.005), S.membrane);
+    ear.rotation.set(-0.25, 0, -sx * 0.35); ear.scaling.z = 0.45;
+    const e = keep(part(head, ball(scene, 0.022, 6), V(sx * 0.026, 0.017, 0.047), S.batEye)); sk.eyes.push(e); if (glow) glow.addIncludedOnlyMesh(e);
+  }
+  const jaw = node(scene, 'batJaw', head, V(0, -0.02, 0.03)); N.jaw = jaw;
+  part(jaw, ball(scene, 0.05, 6), V(0, -0.005, 0.02), S.fur).scaling.set(1, 0.5, 1);
+  for (const sx of [-1, 1]) part(jaw, cone(scene, 0.025, 0.008, 4), V(sx * 0.014, 0.01, 0.042), S.tooth).rotation.x = Math.PI;
+  for (const sx of [-1, 1]) part(head, cone(scene, 0.03, 0.009, 4), V(sx * 0.016, -0.015, 0.06), S.tooth).rotation.x = Math.PI;
+  // wings: an arm bone out to the wrist, fingers fanning back from it, a sagging membrane between them
+  sk.wings = [];
+  for (const [side, sx] of [['L', -1], ['R', 1]]) {
+    const sh = node(scene, 'batWing' + side, body, V(sx * 0.06, 0.03, 0.04));
+    const wr = node(scene, 'batWrist' + side, sh, V(sx * 0.24, 0, 0.04));
+    part(sh, tube(scene, 'batArm', [V(0, 0, 0), V(sx * 0.12, 0.015, 0.05), V(sx * 0.24, 0, 0.04)], 0.011, 5), null, S.membrane);
+    part(sh, sheet(scene, 'batMemIn', [[0, 0.02], [sx * 0.24, 0.04], [sx * 0.2, -0.16], [sx * 0.08, -0.13], [0, -0.14]].map(([x, z]) => [x, z]), 0.02), null, S.membrane);
+    const tips = [[sx * 0.3, 0.06], [sx * 0.33, -0.1], [sx * 0.2, -0.22], [sx * 0.04, -0.21]];
+    for (const [x, z] of tips) part(wr, tube(scene, 'batFinger', [V(0, 0, 0), V(x * 0.5, 0.01, z * 0.5), V(x, 0, z)], t => 0.007 * (1 - t * 0.6), 4), null, S.membrane);
+    part(wr, sheet(scene, 'batMemOut', [[0, 0.01], ...tips.map(([x, z], i) => [x, z]), [sx * -0.04, -0.2]], 0.03), null, S.membrane);
+    part(wr, cone(scene, 0.035, 0.012, 4), V(0, 0.01, 0.02), S.tooth).rotation.x = Math.PI / 2;     // the thumb claw
+    N['wing' + side] = sh; N['wrist' + side] = wr;
+    sk.wings.push({ sh, wr, sx });
+    (sk.hitboxes['arm' + side] ||= []).push(hitbox(scene, 'hbBatWing', sh, [0.26, 0.08, 0.22], V(sx * 0.13, 0, -0.04), 'arm' + side, sk), hitbox(scene, 'hbBatTip', wr, [0.3, 0.07, 0.3], V(sx * 0.15, 0, -0.07), 'arm' + side, sk));
+  }
+  // little hooked feet under the rump
+  for (const [side, sx] of [['L', -1], ['R', 1]]) {
+    const ft = node(scene, 'batFoot' + side, body, V(sx * 0.03, -0.04, -0.14));
+    part(ft, tube(scene, 'batLeg', [V(0, 0, 0), V(sx * 0.01, -0.03, -0.03), V(sx * 0.01, -0.02, -0.07)], 0.007, 4), null, S.membrane);
+    for (let i = 0; i < 3; i++) part(ft, cone(scene, 0.02, 0.006, 3), V(sx * 0.01 + (i - 1) * 0.006, -0.02, -0.075), S.tooth).rotation.x = -2.2;
+    N['foot' + side] = ft;
+    sk.hitboxes['leg' + side] = [hitbox(scene, 'hbBatFoot', ft, [0.06, 0.06, 0.1], V(0, -0.02, -0.04), 'leg' + side, sk)];
+  }
+  sk.hitboxes.torso = [hitbox(scene, 'hbBatBody', body, [0.2, 0.17, 0.32], V(0, 0, -0.03), 'torso', sk)];
+  sk.hitboxes.head = [hitbox(scene, 'hbBatHead', head, [0.13, 0.13, 0.13], V(0, 0.01, 0.01), 'head', sk)];
+  sk.limbNode = { head, armL: N.wingL, armR: N.wingR, legL: N.footL, legR: N.footR };
+}
+
+// ------------------------------------------------------------------ the drowned eel (its own rig)
+// A long pale body in a chain of segments (seg[0] behind the head, the last ones the tail), a wide head with a jaw of
+// needle teeth, two thin webbed claws behind the head. The root sits on the bottom of the pool; the body floats
+// just under the surface (main sets the height), and rears up out of the water to strike.
+// Zones: head; torso = the front of the body; armL/armR = the claws; legL = the tail (from seg[3] back).
+export function buildLurker(scene, M, sk, glow, hitbox) {
+  const S = bestMats(scene), root = sk.root, N = sk.nodes;
+  const body = node(scene, 'eelBody', root, V(0, 0.6, 0));
+  const neck = node(scene, 'eelNeck', body, V(0, 0, 0.1));
+  const head = node(scene, 'eelHead', neck, V(0, 0, 0.3));
+  Object.assign(N, { body, head, neck, hips: body, spine: body });
+  // the head: broad and flat, a hooked upper lip, eyes set high on the sides
+  const sk1 = part(head, ball(scene, 0.34, 14), V(0, 0.02, 0.06), S.eel); sk1.scaling.set(1, 0.6, 1.35);
+  deform(sk1, (x, y, z) => [x * (1 - 0.25 * smooth(0, 0.2, z)), y + 0.03 * smooth(-0.1, 0.2, z) * (y > 0 ? 1 : 0), z]);
+  const top = part(head, ball(scene, 0.3, 12), V(0, 0.05, 0.02), S.eelBack); top.scaling.set(0.95, 0.35, 1.3);
+  for (const sx of [-1, 1]) {
+    const e = keep(part(head, ball(scene, 0.06, 8), V(sx * 0.12, 0.07, 0.12), S.eelEye)); sk.eyes.push(e); if (glow) glow.addIncludedOnlyMesh(e);
+    part(head, ball(scene, 0.075, 8), V(sx * 0.12, 0.075, 0.115), S.eelBack).scaling.set(1, 0.5, 1.2);       // the brow over it
+  }
+  // teeth along the upper jaw
+  for (let i = 0; i < 10; i++) { const a = (i / 9 - 0.5) * 2.2; part(head, cone(scene, 0.06, 0.016, 4), V(Math.sin(a) * 0.13, -0.035, 0.12 + Math.cos(a) * 0.14), S.tooth).rotation.x = Math.PI; }
+  const jaw = node(scene, 'eelJaw', head, V(0, -0.04, -0.05)); N.jaw = jaw;
+  const lj = part(jaw, ball(scene, 0.3, 12), V(0, -0.03, 0.12), S.eel); lj.scaling.set(0.9, 0.35, 1.3);
+  part(jaw, ball(scene, 0.24, 10), V(0, 0.005, 0.13), S.mouth).scaling.set(0.85, 0.2, 1.25);
+  for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 2.0; part(jaw, cone(scene, 0.05, 0.014, 4), V(Math.sin(a) * 0.11, 0.025, 0.14 + Math.cos(a) * 0.11), S.tooth); }
+  for (const sx of [-1, 1]) part(jaw, tube(scene, 'eelBarbel', [V(sx * 0.09, -0.06, 0.2), V(sx * 0.12, -0.16, 0.18), V(sx * 0.1, -0.26, 0.12)], t => 0.01 * (1 - t * 0.8), 4), null, S.eelFin);
+  // the body: segments shrinking towards the tail, a dark spotted back, a fin along the spine
+  sk.segs = [];
+  let parent = body;
+  const n = 7;
+  for (let i = 0; i < n; i++) {
+    const r = 0.17 - i * 0.017, L = 0.42;
+    const sg = node(scene, 'eelSeg' + i, parent, V(0, 0, i === 0 ? 0 : -L));
+    const m = part(sg, ball(scene, r * 2, 12), V(0, 0, -L / 2), S.eel); m.scaling.set(1, 0.9, (L + r) / (r * 2) * 0.95);
+    const bk = part(sg, ball(scene, r * 1.9, 10), V(0, r * 0.25, -L / 2), S.eelBack); bk.scaling.set(0.85, 0.55, (L + r) / (r * 2) * 0.9);
+    for (let k = 0; k < 2; k++) part(sg, ball(scene, 0.04, 5), V((hash(i * 3 + k) - 0.5) * r, r * 0.75, -L * (0.25 + k * 0.5)), S.eel).scaling.y = 0.4;
+    const fin = part(sg, MeshBuilder.CreatePlane('eelFin', { width: L, height: 0.12 + (i > 3 ? 0.04 : 0) }, scene), V(0, r * 0.9 + 0.05, -L / 2), S.eelFin); fin.rotation.y = Math.PI / 2;
+    sk.segs.push(sg);
+    if (i === 0) N.seg0 = sg;
+    if (i === 3) N.tail = sg;
+    parent = sg;
+  }
+  // a fan of fin at the end of the tail
+  part(sk.segs[n - 1], MeshBuilder.CreatePlane('eelTailFin', { width: 0.4, height: 0.35 }, scene), V(0, 0.04, -0.6), S.eelFin).rotation.y = Math.PI / 2;
+  // the claws: thin arms with webbed, hooked fingers
+  for (const [side, sx] of [['L', -1], ['R', 1]]) {
+    const sh = node(scene, 'eelArm' + side, neck, V(sx * 0.13, -0.06, -0.05), V(0.3, sx * 0.6, 0));
+    part(sh, limb(scene, 'eelArmL', 0.36, 0.035, 0.022, { tess: 7 }), V(0, 0, 0.18), S.eel, V(Math.PI / 2, 0, 0));
+    const hand = node(scene, 'eelHand' + side, sh, V(0, 0, 0.36));
+    for (let f = 0; f < 3; f++) { const a = (f - 1) * 0.4; part(hand, tube(scene, 'eelFinger', [V(0, 0, 0), V(Math.sin(a) * 0.06, -0.02, 0.07), V(Math.sin(a) * 0.08, -0.07, 0.1)], t => 0.009 * (1 - t * 0.7), 4), null, S.eel); }
+    part(hand, sheet(scene, 'eelWeb', [[-0.07, 0.08], [0.07, 0.08], [0, 0]], 0), V(0, -0.03, 0), S.eelFin).rotation.x = -0.5;
+    N['arm' + side] = sh;
+    sk.hitboxes['arm' + side] = [hitbox(scene, 'hbEelArm', sh, [0.1, 0.1, 0.44], V(0, 0, 0.2), 'arm' + side, sk)];
+  }
+  sk.hitboxes.head = [hitbox(scene, 'hbEelHead', head, [0.34, 0.24, 0.44], V(0, 0, 0.08), 'head', sk)];
+  sk.hitboxes.torso = [hitbox(scene, 'hbEelNeck', neck, [0.32, 0.3, 0.3], V(0, 0, 0.08), 'torso', sk), ...sk.segs.slice(0, 3).map(sg => hitbox(scene, 'hbEelBody', sg, [0.34, 0.32, 0.46], V(0, 0, -0.21), 'torso', sk))];
+  sk.hitboxes.legL = sk.segs.slice(3).map(sg => hitbox(scene, 'hbEelTail', sg, [0.24, 0.24, 0.46], V(0, 0, -0.21), 'legL', sk));
+  sk.hitboxes.legR = [];
+  sk.limbNode = { head, armL: N.armL, armR: N.armR, legL: N.tail, legR: null };
 }

@@ -12,6 +12,8 @@
 // stairways cut into the rock (walls you cannot walk into): D  the way down to the next floor  U  the way you came
 // and a ledge on the mountain face, open to the sky:
 //   e  ledge           8  goblin (e)     ~  open air beyond the edge (nobody walks there)
+// the graveyard on the surface (floors.js), open to the sky at ground level:
+//   y  grass           j  gravel path    Y  a sarcophagus in the open    q  a dead tree
 export const MAP = [
   '####N#######T####N###',
   '#P................S.#',
@@ -68,6 +70,11 @@ const DEEPER = new Set(['d', 'o', '1', '2', '3', '4', 'e', '8']);
 export const isWater = ch => ch === 'w' || ch === 'W' || ch === '5' || ch === '6';
 export const isLedge = ch => ch === 'e' || ch === '8';
 export const isVoid = ch => ch === '~';
+// out under the sky at ground level (the graveyard): no roof, and the walls round it are only so high
+const OPEN = new Set(['y', 'j', 'Y', 'q']);
+export const isOpen = ch => OPEN.has(ch);
+export const TREE_R = 0.28;                    // a dead tree's trunk
+export const YARD_WALL = 2.4, HOUSE_WALL = 3.7;   // the graveyard wall, and a building's walls seen from outside
 // floor height of a cell type
 const baseH = ch => FLOOR[ch] ?? (LOWER.has(ch) ? LOW : DEEPER.has(ch) ? DEEP : 0);
 const SPAWNS = { S: 'skeleton', s: 'skeleton', '1': 'skeleton', '6': 'skeleton', Z: 'zombie', z: 'zombie', '2': 'zombie', '5': 'zombie',
@@ -76,7 +83,7 @@ const SPAWNS = { S: 'skeleton', s: 'skeleton', '1': 'skeleton', '6': 'skeleton',
 export function parseMap(rows = MAP) {
   const H = rows.length, W = rows[0].length;
   const grid = rows.map(r => r.split(''));
-  const level = { W, H, grid, start: null, skeletons: [], torches: [], niches: [], bones: [], pillars: [], tombs: [], ramps: {}, stairs: [] };
+  const level = { W, H, grid, start: null, skeletons: [], torches: [], niches: [], bones: [], pillars: [], tombs: [], ramps: {}, stairs: [], trees: [], surface: false };
   for (let r = 0; r < H; r++) {
     if (rows[r].length !== W) throw new Error(`map row ${r} has ${rows[r].length} cells, expected ${W}`);
     for (let c = 0; c < W; c++) {
@@ -87,7 +94,9 @@ export function parseMap(rows = MAP) {
       if (ch === 'N') level.niches.push({ c, r });
       if (ch === 'B' || ch === 'b') level.bones.push({ c, r });
       if (ch === 'O' || ch === 'o') level.pillars.push({ c, r });
-      if (ch === 'X') level.tombs.push({ c, r });
+      if (ch === 'X' || ch === 'Y') level.tombs.push({ c, r });
+      if (ch === 'q') level.trees.push({ c, r });
+      if (OPEN.has(ch)) level.surface = true;
       if (ch === 'D' || ch === 'U') level.stairs.push({ c, r, down: ch === 'D' });
     }
   }
@@ -111,7 +120,7 @@ export function charAt(level, c, r) {
 }
 export const isWall = (level, c, r) => WALLS.has(charAt(level, c, r));
 // walkable for navigation (pillars and tombs block a whole cell for the AI)
-export const isWalkable = (level, c, r) => { const ch = charAt(level, c, r); return !WALLS.has(ch) && ch !== 'O' && ch !== 'o' && ch !== 'X' && ch !== '~'; };
+export const isWalkable = (level, c, r) => { const ch = charAt(level, c, r); return !WALLS.has(ch) && ch !== 'O' && ch !== 'o' && ch !== 'X' && ch !== 'Y' && ch !== 'q' && ch !== '~'; };
 
 // floor height at world position (x, z)
 export function heightAt(level, x, z) {
@@ -122,9 +131,9 @@ export function heightAt(level, x, z) {
     const t = Math.min(1, Math.max(0, z / CELL - r));
     return rp.top + (rp.bottom - rp.top) * t;
   }
-  if (ch === 'X') {                        // standing on a sarcophagus lid
+  if (ch === 'X' || ch === 'Y') {          // standing on a sarcophagus lid
     const px = (c + 0.5) * CELL, pz = (r + 0.5) * CELL;
-    if (Math.abs(x - px) <= TOMB.hx + 0.06 && Math.abs(z - pz) <= TOMB.hz + 0.06) return LOW + TOMB.top;
+    if (Math.abs(x - px) <= TOMB.hx + 0.06 && Math.abs(z - pz) <= TOMB.hz + 0.06) return baseH(ch) + TOMB.top;
   }
   return baseH(ch);
 }
@@ -137,7 +146,7 @@ export function waterDepth(level, x, z) {
 // roof, the cavern has its own lower one, a ramp down to it slopes its roof with the floor, the ledge has only sky
 export function ceilAt(level, c, r, floorH) {
   const ch = charAt(level, c, r);
-  if (isLedge(ch)) return SKY;
+  if (isLedge(ch) || OPEN.has(ch)) return SKY;
   if (ch === 'v') return floorH >= LOW - 0.01 ? CEIL : Math.min(CEIL, floorH + 4);
   return baseH(ch) < LOW - 0.01 ? DEEP_CEIL : CEIL;
 }
