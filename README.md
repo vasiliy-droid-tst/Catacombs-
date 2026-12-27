@@ -505,12 +505,12 @@ js/level.js      builds walls (brick, rough earth, wet cave rock), niches, ribs,
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
 js/textures.js   procedural stone, rock, earth, cave rock, grass, gravel, ripple, bone, flame, cobweb, wood, leather, metal and cloth textures
 js/audio.js      synthesised sound with a stone-hall reverb
-vendor/babylon.js  the parts of Babylon.js the game uses, bundled into one file
+vendor/babylon.js  the whole of Babylon.js 9.40.0 and its glTF loader, bundled into one file
 tests/zones-test.js  `npm test`: damage rules, map connectivity, collision
 ```
 
 To rebuild `vendor/peerjs.js`: `npx esbuild tools/peerjs-entry.js --bundle --format=esm --minify --outfile=vendor/peerjs.js`.
 To test co-op without the internet, run a local PeerJS server and add `?peer=127.0.0.1:9000` to the address.
 
-To rebuild `vendor/babylon.js` (only needed when using more of Babylon): `npm install`, then `npm run vendor`.
+To rebuild `vendor/babylon.js` (for another Babylon version): `tools/build-engine.sh 9.40.0` (Linux, no Node needed), or `npm install`, then `npm run vendor`.
 When you change any file, bump `VERSION` in `sw.js` so installed copies update.

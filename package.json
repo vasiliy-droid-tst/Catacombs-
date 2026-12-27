@@ -5,11 +5,12 @@
   "description": "First-person catacomb crawler with hit-zone damage. Babylon.js, runs in the browser.",
   "scripts": {
     "test": "node tests/zones-test.js",
-    "vendor": "esbuild tools/babylon-entry.js --bundle --format=esm --minify --legal-comments=eof --outfile=vendor/babylon.js",
+    "vendor": "esbuild tools/babylon-full.js --bundle --format=esm --minify --legal-comments=eof --outfile=vendor/babylon.js",
     "serve": "npx --yes http-server -c-1 -p 8080 ."
   },
   "devDependencies": {
-    "@babylonjs/core": "9.39.0",
+    "@babylonjs/core": "9.40.0",
+    "@babylonjs/loaders": "9.40.0",
     "esbuild": "^0.28.2",
     "peerjs": "1.5.5"
   }
