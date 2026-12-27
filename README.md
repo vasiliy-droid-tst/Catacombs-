@@ -431,6 +431,11 @@ Walking, the hips sway and drop on the side of the stepping leg, the shoulders t
 the head stays steady. Standing about, players shift their weight from foot to foot, breathe and glance around.
 They tuck their legs in a jump and keep their feet on the steps.
 
+Under the clothes is a real skeleton: one continuous skin bends over 19 bones, moved by recorded human movement (standing, walking,
+jogging, sprinting, crouching, jumping, landing, falling) that blends with speed and direction. Sideways the hips turn the way you go
+while the chest looks ahead. The recordings are from the [Universal Animation Library](https://quaternius.com) by Quaternius (CC0);
+`tools/make-anims.py` turns them into `js/anims.js`, and `js/rig.js` mixes them and builds the skin.
+
 Everyone (the dead, your partners and you) is drawn at 85% of the modelled size, so the halls feel roomier. Your eye
 sits exactly where your character's eyes are, standing, crouched or peeking, so first and third person show the same
 place: about 1.38 m up for the man and 1.31 m for the woman.
@@ -486,6 +491,8 @@ js/main.js       scene, player, crossbow, HUD, game loop
 js/map.js        the level grid (one character per 3 m cell), heights, pathfinding, line of sight
 js/physics.js    grid collision for the player and skeletons (no Babylon: can run on a co-op host)
 js/zones.js      hit-zone damage rules (no Babylon)
+js/rig.js        the players' skeleton: mixes the recorded movements, builds the bending skin
+js/anims.js      the recorded movements (made by tools/make-anims.py)
 js/skeleton.js   the dead: hitboxes, AI, animation, flinching, deaths, falling bones
 js/models.js     sculpted skeleton, zombie, goblin and brute models (and the shared rig)
 js/shapes.js     modelling helpers: lathes, tapered limbs, tubes, sculpting, merging meshes per joint

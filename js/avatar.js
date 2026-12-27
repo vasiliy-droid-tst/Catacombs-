@@ -3,10 +3,11 @@
 // gloved hands, boots. A torch and crossbow, a shotgun, or a sword and shield; the weapon not in hand is carried.
 // It moves like a person: breathes, shifts its weight, carries its weapon low until it aims or shoots, runs with
 // its arms, keeps its feet on stairs and slopes, and tucks its legs in a jump.
-import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, PointLight, Mesh, VertexData } from '../vendor/babylon.js';
+import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, Quaternion, PointLight, Mesh, VertexData } from '../vendor/babylon.js';
 import { makeFlame } from './level.js';
 import { makeSurface } from './textures.js';
 import { V, deform, limb, lathe, tube, curve, bump, smooth, bake, loft } from './shapes.js';
+import { Sampler, B, CLIPS, gait, buildSkin, rotX, rotY, rotZ, mul, inv, pitchOf, bendOf } from './rig.js';
 import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildShotgun, buildPump, buildPumpSlide, PUMPG, buildRifle, buildMag, RIFLEG, buildPistol, buildPistolSlide, buildPistolMag, PISTOLG, buildFist, XBOW } from './gear.js';
 
 export const COLORS = ['#3fb6a8', '#e6a03c', '#9a7ff0', '#e0607a', '#6cbf45', '#4f8fe6', '#d9cc4a', '#d9d4c8'];   // up to 8 players
@@ -105,6 +106,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     if (pos) m.position.copyFrom(pos); if (rot) m.rotation.copyFrom(rot);
     return m;
   };
+  const soft = (m, kind) => { m.metadata = { ...(m.metadata || {}), soft: kind }; return m; };     // skin that bends over several bones (see weigh)
   const node = (n, parent, pos) => { const t = new TransformNode(n, scene); t.parent = parent; if (pos) t.position.copyFrom(pos); return t; };
   // a cloth surface rows x cols, seen from both sides, whose vertices are set each frame (pos: one side, then the other)
   const grid = (name, mat, parent, rows, cols) => {
@@ -144,33 +146,33 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const legs = {}, bs = F ? 0.88 : 1;    // her boots are smaller
   for (const [side, sx] of [['L', -1], ['R', 1]]) {
     const hip = node('ahip' + side, hips, V(sx * (F ? 0.088 : 0.095), -0.06, 0));
-    mk(limb(scene, 'athigh', 0.42, F ? 0.066 : 0.068, F ? 0.046 : 0.05, { bulge: F ? 0.1 : 0.08, at: 0.25, tess: 16 }), S.dleather, hip, V(0, -0.21, 0));
+    const TR = F ? [[0, 0.045], [0.1, 0.054], [0.3, 0.052], [0.62, 0.045], [0.7, 0.047], [0.85, 0.05], [1, 0.043]] : [[0, 0.05], [0.1, 0.058], [0.3, 0.06], [0.45, 0.064], [0.62, 0.055], [0.7, 0.052], [0.85, 0.055], [1, 0.047]];
+    soft(mk(lathe(scene, 'atrouser', 0.68, profile(TR), { tess: 16, steps: 26, round: 0.2 }), S.dleather, hip, V(0, -0.31, 0)), 'leg' + side);
     const knee = node('aknee' + side, hip, V(0, -0.43, 0));
-    mk(ball('akneem', F ? 0.09 : 0.1, 10), S.dleather, knee, V(0, 0, 0.008)).scaling.set(1, 1, 0.95);
-    mk(limb(scene, 'ashin', 0.2, F ? 0.046 : 0.05, F ? 0.042 : 0.046, { tess: 14 }), S.dleather, knee, V(0, -0.1, 0));
     // the boot: swelling over the calf, narrowing to the ankle, a cuff turned down at the top
-    mk(lathe(scene, 'aboot', 0.25, t => bs * (0.054 + 0.007 * Math.exp(-(((t - 0.3) / 0.22) ** 2)) - 0.01 * smooth(0.55, 1, t)), { tess: 16, steps: 12, round: 0.1 }), S.leather, knee, V(0, -0.31, 0));
+    soft(mk(lathe(scene, 'aboot', 0.25, t => bs * (0.054 + 0.007 * Math.exp(-(((t - 0.3) / 0.22) ** 2)) - 0.01 * smooth(0.55, 1, t)), { tess: 16, steps: 12, round: 0.1 }), S.leather, knee, V(0, -0.31, 0)), 'boot' + side);
     mk(lathe(scene, 'acuff', 0.055, t => bs * (0.066 - 0.008 * t), { tess: 16, steps: 3, round: 0.15 }), S.leather, knee, V(0, -0.2, 0));
     // the foot rolls at the ankle: heel and toe, a sole under it
     const ankle = node('aankle' + side, knee, V(0, -0.405, 0)); ankle.scaling.setAll(bs);
+    const toe = node('atoe' + side, ankle, V(0, -0.045, 0.1));
     const FT = [[-0.058, 0.046, 0.044, -0.012], [-0.048, 0.07, 0.066, -0.016], [0.0, 0.078, 0.066, -0.022], [0.06, 0.086, 0.054, -0.03], [0.11, 0.088, 0.044, -0.036], [0.15, 0.077, 0.036, -0.04], [0.175, 0.056, 0.028, -0.043], [0.19, 0.03, 0.018, -0.045]];
-    mk(loft(scene, 'afoot', FT.map(([t, w, h, cy]) => ({ t, c: [0, cy], pts: sqr(w, h, 0.6) }))), S.leather, ankle);
-    mk(loft(scene, 'asole', FT.map(([t, w]) => ({ t: t * 1.02, c: [0, -0.052], pts: sqr(w + 0.008, 0.016, 0.4) }))), S.sole, ankle);
-    legs[side] = { hip, knee, ankle };
+    mk(loft(scene, 'afoot', FT.map(([t, w, h, cy]) => ({ t, c: [0, cy], pts: sqr(w, h, 0.6) }))), S.leather, ankle).metadata = { soft: 'foot' + side };
+    mk(loft(scene, 'asole', FT.map(([t, w]) => ({ t: t * 1.02, c: [0, -0.052], pts: sqr(w + 0.008, 0.016, 0.4) }))), S.sole, ankle).metadata = { soft: 'foot' + side };
+    legs[side] = { hip, knee, ankle, toe };
   }
   // the skirt: a ring of cloth from the hips, flaring to the hem with folds; rebuilt each frame (drawSkirt) so the
   // legs push it forward and back, it parts and lifts a little as they stride, and its hem lags behind turns
-  const SK = F ? { len: 0.64, r0: 0.19, r1: 0.31, top: 0.03 } : { len: 0.36, r0: 0.178, r1: 0.22, top: 0.04 };
+  const SK = F ? { len: 0.64, r0: 0.19, r1: 0.31, top: 0.03 } : { len: 0.36, r0: 0.18, r1: 0.245, top: 0.04 };
   const skirt = grid('askirt', tunic, hips, 13, 33);
   const skBase = [];
   for (let r = 0; r < skirt.rows; r++) {
     const t = r / (skirt.rows - 1), y = SK.top - SK.len * t, rad = SK.r0 + (SK.r1 - SK.r0) * Math.pow(t, 1.3);
     for (let c = 0; c < skirt.cols; c++) {
       const a = Math.PI + (c / (skirt.cols - 1)) * Math.PI * 2, fold = 1 + t * (0.035 * Math.sin(a * 10) + 0.015 * Math.sin(a * 17 + 1));
-      skBase.push([Math.sin(a) * rad * fold, y, Math.cos(a) * rad * fold * 0.8]);
+      skBase.push([Math.sin(a) * rad * fold, y, Math.cos(a) * rad * fold * 0.86]);
     }
   }
-  const drawSkirt = (hl, hr, kl, kr, sway = 0) => {
+  const drawSkirt = (hl, hr, kl, kr, sway = 0, xl = 0, xr = 0, lines = null) => {      // xl, xr: how far each thigh leans out to its side; lines: where each leg runs (hip, knee, ankle)
     const legZ = (h, k, d) => -Math.sin(h) * Math.min(d, 0.43) - Math.sin(h + k) * Math.max(0, d - 0.43);
     const lift = (h, d) => (1 - Math.cos(h)) * Math.min(d, 0.43);
     const { pos, cols, rows } = skirt, n = rows * cols;
@@ -181,9 +183,21 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c, [bx, by, bz] = skBase[i], wr = smooth(-0.13, 0.13, bx);
         const dz = (zl * (1 - wr) + zr * wr) * push;
-        const x = bx * (1 + 0.3 * Math.abs(zl - zr) * t), z = bz + dz, y = by + (ll * (1 - wr) + lr * wr) * 0.6 * push;
+        const x = bx * (1 + 0.3 * Math.abs(zl - zr) * t) + (Math.min(0, xl) * (1 - wr) + Math.max(0, xr) * wr) * d * 1.1, z = bz + dz, y = by + (ll * (1 - wr) + lr * wr) * 0.6 * push;
+        let X = x * cs + z * sn, Z = -x * sn + z * cs;
+        // the cloth stays outside the legs: a point inside one is moved straight out from the body until it clears it
+        if (lines) { const l = Math.hypot(bx, bz) || 1, dx = bx / l, dy = bz / l;
+          for (const [H, K, A] of lines) {
+            { const h2 = 0.0081 - (y - K.y) ** 2, cx = X - K.x, cz = Z - K.z, bq = cx * dx + cz * dy, D = bq * bq - (cx * cx + cz * cz - h2);      // round the knee
+              if (h2 > 0 && D > 0) { const o = -bq + Math.sqrt(D); if (o > 0) { X += dx * o; Z += dy * o; } } }
+            const top = y > K.y, a0 = top ? H : K, a1 = top ? K : A, dv = a0.y - a1.y; if (dv < 0.05) continue;
+            const u = Math.max(0, Math.min(1, (a0.y - y) / dv)), cx = X - (a0.x + (a1.x - a0.x) * u), cz = Z - (a0.z + (a1.z - a0.z) * u);
+            const slant = Math.min(2.3, Math.hypot(1, (a1.z - a0.z) / dv)), rr = (F ? 0.092 : 0.097) * (top ? 1 - 0.2 * u : 0.8) * slant * smooth(-0.1, -0.03, -0.06 - y), bq = cx * dx + cz * dy, D = bq * bq - (cx * cx + cz * cz - rr * rr);
+            if (D > 0) { const out = -bq + Math.sqrt(D); if (out > 0) { X += dx * out; Z += dy * out; } }
+          }
+        }
         const k = i * 3;
-        pos[k] = x * cs + z * sn; pos[k + 1] = y; pos[k + 2] = -x * sn + z * cs;
+        pos[k] = X; pos[k + 1] = y; pos[k + 2] = Z;
         pos[n * 3 + k] = pos[k]; pos[n * 3 + k + 1] = pos[k + 1]; pos[n * 3 + k + 2] = pos[k + 2];
       }
     }
@@ -194,6 +208,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // ---- torso: a shaped body. His: a tunic, a laced leather jerkin, a mantle round the shoulders. Hers: a dress
   // with a scooped neckline, the bust and a slim waist, a laced bodice, a capelet open at the front
   const torso = node('atorso', hips, V(0, 0.08, 0));
+  const chestN = node('achest', torso, V(0, 0.24, 0)), up = node('aup', chestN, V(0, -0.24, 0));   // the upper spine; up: the torso's frame, carried by it
   const bodyProf = F ? profile([[0, 0.078], [0.1, 0.15], [0.28, 0.166], [0.45, 0.142], [0.7, 0.122], [1, 0.17]])
     : profile([[0, 0.09], [0.1, 0.195], [0.3, 0.205], [0.75, 0.165], [1, 0.172]]);
   // shapes in the torso's frame (Y is height in it): the chest, her bust, and the neckline (k 1 inside it)
@@ -270,7 +285,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // cloak: one continuous sheet hung from the shoulders, bent along its length by three hinges (cape, capeSegs),
   // so it swings and trails when they run, turn and jump without opening seams between panels.
   // Rebuilt each frame from the hinge angles (drawCloak); the cape node sits on the back, just behind the mantle.
-  const cape = node('acape', torso, V(0, 0.58, -0.22));
+  const cape = node('acape', up, V(0, 0.58, -0.22));
   const capeSegs = [cape, node('acapeseg', cape), node('acapeseg', cape)];
   const CL = { len: 1.08, rows: 13, cols: 17, wrap: 1.3, hem: 0.045 };
   const capeW = t => 0.25 + 0.1 * t, capeD = t => 0.09 + 0.03 * t;   // half-width and curl depth, flaring to the hem
@@ -330,7 +345,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   for (let i = 0; i < 5; i++) mk(box('afletch', 0.02, 0.07, 0.004), S.linen, quiver, V(-0.02 + (i % 3) * 0.02, 0.25, -0.015 + (i >> 1) * 0.02), V(0, i * 0.7, 0));
 
   // ---- head: a sculpted face, eyes, ears, hair (and a beard), all inside a deep hood
-  const neck = node('aneck', torso, V(0, 0.62, 0.01));
+  const neck = node('aneck', up, V(0, 0.62, 0.01));
   mk(limb(scene, 'aneckm', F ? 0.12 : 0.12, F ? 0.038 : 0.045, F ? 0.043 : 0.05, { tess: 14 }), S.skin, neck, V(0, F ? 0.025 : 0.03, 0));
   const head = node('ahead', neck, V(0, F ? 0.13 : 0.14, 0));
   const face = mk(ball('aface', 0.215, 28), S.skin, head, V(0, 0, 0.005));
@@ -447,26 +462,27 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // ---- arms: leather pauldrons, sleeves, bracers and gloved hands that close round a grip
   const arms = {};
   for (const [side, sx] of [['L', -1], ['R', 1]]) {
-    const sh = node('ashoulder' + side, torso, V(sx * (F ? 0.185 : 0.23), 0.52, 0));
+    const clav = node('aclav' + side, up, V(sx * 0.05, 0.5, 0)), mount = node('amount' + side, clav, V(sx * ((F ? 0.185 : 0.225) - 0.05), 0.02, 0));
+    const sh = node('ashoulder' + side, mount, V(0, 0, 0));
     if (F) {
       // a gathered sleeve cap, and a slim arm
-      const puff = mk(ball('apuff', 0.112, 16), tunic, sh, V(sx * 0.006, -0.018, 0));
+      const puff = soft(mk(ball('apuff', 0.112, 16), tunic, sh, V(sx * 0.006, -0.018, 0)), 'cap' + side);
       deform(puff, (x, y, z) => { const a = Math.atan2(z, x), k = 1 + 0.07 * Math.sin(a * 9) * smooth(0.02, -0.05, y); return [x * k, y * (y > 0 ? 0.7 : 1), z * k * 0.92]; });
     } else {
-      const pd = mk(ball('apauldron', 0.16, 12), S.leather, sh, V(sx * 0.01, 0.01, 0));
+      const pd = soft(mk(ball('apauldron', 0.16, 12), S.leather, sh, V(sx * 0.004, 0.006, 0)), 'cap' + side);
       deform(pd, (x, y, z) => [x, y < 0 ? y * 0.35 : y * 0.8, z]);
     }
-    mk(limb(scene, 'aupper', 0.27, F ? 0.045 : 0.058, F ? 0.039 : 0.048, { bulge: F ? 0.05 : 0.12, at: 0.25, tess: 16 }), tunic, sh, V(0, -0.14, 0));
+    const SL = F ? [[0, 0.036], [0.08, 0.045], [0.3, 0.046], [0.72, 0.037], [0.8, 0.038], [1, 0.036]] : [[0, 0.048], [0.08, 0.06], [0.3, 0.062], [0.72, 0.049], [0.8, 0.05], [1, 0.046]];
+    soft(mk(lathe(scene, 'asleeve', 0.37, profile(SL), { tess: 16, steps: 20, round: 0.3 }), tunic, sh, V(0, -0.165, 0)), 'arm' + side);
     const el = node('aelbow' + side, sh, V(0, -0.28, 0));
-    mk(ball('aelb', F ? 0.08 : 0.098, 10), tunic, el, V(0, 0.0, -0.004));
-    mk(limb(scene, 'afore', 0.22, F ? 0.04 : 0.049, F ? 0.032 : 0.039, { bulge: 0.1, at: 0.2, tess: 16 }), S.linen, el, V(0, -0.1, 0));
+    soft(mk(lathe(scene, 'afore', 0.2, t => (F ? 0.037 : 0.046) - (F ? 0.007 : 0.009) * t, { tess: 16, steps: 8, round: 0.05 }), S.linen, el, V(0, -0.11, 0)), 'arm' + side);
     mk(lathe(scene, 'abracer', 0.13, t => (F ? 0.043 : 0.053) - 0.006 * t, { tess: 16, round: 0.05 }), S.leather, el, V(0, -0.17, 0));
     for (const y of [-0.13, -0.21]) mk(torus('abstrap', F ? 0.087 : 0.107, 0.009, 16), S.dleather, el, V(0, y, 0));
     // a gloved fist closed round a grip that runs out of the palm side (+z), thumb that way: what the hand holds
     // is put on that grip (grip, below), the wrist at the end of the bracer
     const hs = F ? 0.8 : 0.86, grip = V(-sx * 0.035 * hs, -0.225 - 0.078 * hs, 0);
     buildFist(scene, gadd, el, { at: grip, axis: V(0, 0, 1), toElbow: V(0, 1, 0), right: sx > 0, r: 0.019, s: hs });
-    arms[side] = { sh, el, grip };
+    arms[side] = { clav, mount, sh, el, grip };
   }
   const { sh: shL, el: elL, grip: gripL } = arms.L, { sh: shR, el: elR, grip: gripR } = arms.R;
 
@@ -558,6 +574,29 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     hb('leg' + side, legs[side].knee, [0.14, 0.48, 0.15], V(0, -0.22, 0.01));
   }
 
+  // the skin: how each vertex shares itself between the bones (x, y, z in the resting body)
+  const J = [body, hips, torso, chestN, up, neck, head, arms.L.clav, arms.L.mount, shL, elL, arms.R.clav, arms.R.mount, shR, elR,
+    legs.L.hip, legs.L.knee, legs.L.ankle, legs.L.toe, legs.R.hip, legs.R.knee, legs.R.ankle, legs.R.toe];
+  const bs1 = F ? 0.94 : 1, by1 = F ? 0.96 : 1, spine = Y => {       // the trunk: hips, lower spine, chest (Y in the torso's frame)
+    const c = smooth(0.1, 0.38, Y), h = smooth(0.1, -0.06, Y); return [[hips, h], [torso, (1 - h) * (1 - c)], [chestN, (1 - h) * c]]; };
+  const weigh = (m, own, x0, y0, z0) => {
+    const x = x0 / bs1, y = y0 / by1, z = z0 / bs1, k = m.metadata?.soft, side = k?.slice(-1), Y = y - 1.01;
+    if (own === torso || own === hips && y > 0.95) {
+      const w = spine(Y), r = Math.abs(x), A = x < 0 ? arms.L : arms.R;
+      const sh = smooth(0.13, 0.25, r) * smooth(0.36, 0.5, Y) * 0.55;                // the shoulder of the garment goes with the arm
+      return sh > 0.01 ? [...w.map(([j, q]) => [j, q * (1 - sh)]), [A.clav, sh * 0.6], [A.sh, sh * 0.4]] : w;
+    }
+    if (own === neck) { const h = smooth(0.62, 0.74, Y); return [[chestN, 1 - smooth(0.55, 0.63, Y)], [neck, smooth(0.55, 0.63, Y) * (1 - h)], [head, h]]; }
+    if (!k) return null;
+    const A = arms[side], Lg = legs[side];
+    if (k.startsWith('arm')) { const e = smooth(0.055, -0.055, Y - 0.24), c = smooth(0.49, 0.56, Y) * 0.4; return [[A.clav, c], [A.sh, (1 - c) * (1 - e)], [A.el, (1 - c) * e]]; }
+    if (k.startsWith('cap')) { const c = 0.45 + 0.35 * smooth(0.5, 0.58, Y); return [[A.clav, c], [A.sh, 1 - c]]; }
+    if (k.startsWith('leg')) { const n = smooth(0.07, -0.07, y - 0.44), h = smooth(0.82, 0.92, y) * 0.6; return [[hips, h], [Lg.hip, (1 - h) * (1 - n)], [Lg.knee, (1 - h) * n]]; }
+    if (k.startsWith('boot')) { const f = smooth(0.1, 0.03, y) * 0.8; return [[Lg.knee, 1 - f], [Lg.ankle, f]]; }
+    if (k.startsWith('foot')) { const f = smooth(0.075, 0.125, z / (bs)); return [[Lg.ankle, 1 - f], [Lg.toe, f]]; }
+    return null;
+  };
+  const skin = buildSkin(scene, 'av' + id + (self ? 's' : ''), root, J, new Set([torch, shield, bow, sword, sheath, slung, gun, pmp, rfl, pst, cape]), weigh);
   const meshes = bake(root, scene);       // merge per joint and material: a detailed body in a few draw calls
   meshes.push(flameAt);
 
@@ -582,9 +621,9 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // the torch shows (and burns) while it's lit: in the free left hand, or with the shield's grip in the same fist
   const ARM = { upper: 0.28, fore: 0.27 };
   function reachL(tn) {
-    for (const n of [root, body, hips, torso, shR, elR, gun, gunG, pmp, pmpG, rfl, rflG, tn]) n.computeWorldMatrix(true);
-    const inv = torso.getWorldMatrix().clone().invert();
-    const t = Vector3.TransformCoordinates(tn.getAbsolutePosition(), inv).subtractInPlace(shL.position);
+    for (const n of [root, body, hips, torso, chestN, up, arms.L.clav, arms.L.mount, arms.R.clav, arms.R.mount, shR, elR, gun, gunG, pmp, pmpG, rfl, rflG, tn]) n.computeWorldMatrix(true);
+    const im = arms.L.mount.getWorldMatrix().clone().invert();
+    const t = Vector3.TransformCoordinates(tn.getAbsolutePosition(), im);
     const L1 = ARM.upper, L2 = ARM.fore, D = Math.max(0.05, Math.min(L1 + L2 - 1e-3, t.length()));
     const e = -Math.acos(Math.max(-1, Math.min(1, (D * D - L1 * L1 - L2 * L2) / (2 * L1 * L2))));
     const cy = -L1 - L2 * Math.cos(e), cz = -L2 * Math.sin(e);
@@ -614,7 +653,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   };
   setWeapon(0);
 
-  const lerp = (a, b, k) => a + (b - a) * k;
+  const lerp = (a, b, k) => a + (b - a) * k, mix = new Sampler();
   const a = {
     id, name, look, root, tag, light, flame, flameAt, meshes, cur: null, phase: 0,
     setName(n) { a.name = n; tag.textContent = n; },
@@ -632,7 +671,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     update(target, dt, time, snap = false) {
       if (!a.cur || snap) { const prev = a.cur; a.cur = { ...target }; if (prev && snap) a.prevH = prev.h; }
       const k = Math.min(1, dt * 12), kd = Math.min(1, dt * 8);
-      const moved = Math.hypot(target.x - a.cur.x, target.z - a.cur.z);
+      const mx0 = target.x - a.cur.x, mz0 = target.z - a.cur.z;
       const h0 = a.prevH ?? a.cur.h;
       a.cur.x += (target.x - a.cur.x) * k; a.cur.z += (target.z - a.cur.z) * k; a.cur.h += (target.h - a.cur.h) * k;
       let dy = target.yaw - a.cur.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
@@ -645,12 +684,11 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       a.prevH = a.cur.h;
       root.position.set(a.cur.x, a.cur.h, a.cur.z);
       root.rotation.y = a.cur.yaw;
-      // walk / run cycle driven by how fast they move
-      const speed = snap ? (target.speed || 0) : moved / Math.max(dt, 1e-3);
-      a.walk = lerp(a.walk || 0, Math.min(1, speed / 2.5), kd);
-      a.run = lerp(a.run || 0, Math.max(0, Math.min(1, (speed - 3.2) / 2.2)), kd);
-      a.phase += dt * (4 + Math.min(speed, 6.5) * 1.55) * (a.walk > 0.05 ? 1 : 0);
-      const w = a.walk, rk = a.run, s = Math.sin(a.phase), c = Math.cos(a.phase);
+      // how fast they move, and which way compared with where they look (the smoothed position covers k of the way each time)
+      const vx = snap ? target.vx || 0 : mx0 * k / Math.max(dt, 1e-3), vz = snap ? target.vz || 0 : mz0 * k / Math.max(dt, 1e-3);
+      const speed = snap ? (target.speed || 0) : Math.hypot(vx, vz), cyaw = Math.cos(a.cur.yaw), syaw = Math.sin(a.cur.yaw);
+      a.v = lerp(a.v || 0, speed / root.scaling.y, Math.min(1, dt * 9));
+      if (speed > 0.3) { const kk = Math.min(1, dt * 9); a.df = lerp(a.df ?? 1, snap && target.vx == null ? 1 : (vx * syaw + vz * cyaw) / speed, kk); a.ds = lerp(a.ds || 0, snap && target.vx == null ? 0 : (vx * cyaw - vz * syaw) / speed, kk); }
       const down = target.down ?? target.dead;
       const sw = target.w === 1;
       setWeapon(target.w || 0);
@@ -667,90 +705,106 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       a.aimK = lerp(a.aimK || 0, aimed ? 1 : 0, Math.min(1, dt * 10));
       const ck = a.crouchK, air = a.air, ak = a.aimK;
       const breath = Math.sin(time * 1.7 + id * 1.3);
+      // ---- the recordings, mixed: standing, walking, jogging, sprinting by speed; crouching; in the air; landing.
+      // Backwards they run in reverse, and sideways the hips turn towards the way they go while the chest looks ahead.
+      const g = gait(a.v), w = 1 - g.w.idle, rk = g.w.sprint + g.w.jog * 0.5, mc = Math.min(1, a.v / 0.7);
+      if (a.back ? (a.df ?? 1) > 0.05 : (a.df ?? 1) < -0.2) a.back = !a.back;
+      const rate = lerp(g.rate, Math.min(1.3, a.v / CLIPS.sneak.len), ck);
+      a.phase += dt * rate * (a.back ? -1 : 1);
+      if (air > 0.6) a.fall = Math.max(a.fall || 0, -a.vh); else if (a.fall && air < 0.5) { a.landAt = time; a.landK = Math.min(1, 0.25 + a.fall * 0.12); a.fall = 0; }
+      const lt = time - (a.landAt ?? -9), land = a.landK * smooth(0.5, 0.12, lt) * (1 - air) || 0;
+      mix.begin();
+      if (down) { a.downAt ??= a.up ? time : time - 9; mix.add('death', (time - a.downAt) / CLIPS.death.t, 1); }
+      else {
+        a.downAt = null; a.up = true;
+        const G = 1 - air, st = G * (1 - ck), u = a.phase;
+        mix.add('idle', time / CLIPS.idle.t + id * 0.37, g.w.idle * st);
+        mix.add('walk', u + CLIPS.walk.off, g.w.walk * st); mix.add('jog', u + CLIPS.jog.off, g.w.jog * st); mix.add('sprint', u + CLIPS.sprint.off, g.w.sprint * st);
+        mix.add('crouch', time / CLIPS.crouch.t + id * 0.37, (1 - mc) * ck * G); mix.add('sneak', u + CLIPS.sneak.off, mc * ck * G);
+        mix.add('air', time / CLIPS.air.t, air);
+        mix.add('land', 0.12 + lt / CLIPS.land.t, land * 1.6);
+      }
+      const { q: Q, p: HP } = mix.end();
+      if (ck > 0.01 && !down) for (const n of ['torso', 'chest', 'neck']) Quaternion.SlerpToRef(Q[B[n]], Quaternion.Identity(), 0.45 * ck, Q[B[n]]);     // crouching: less of a hunch
+      hips.position.set(HP.x, 0.93 + HP.y, HP.z);
+      a.hy = lerp(a.hy || 0, down ? 0 : Math.max(-1.05, Math.min(1.05, Math.atan2(a.ds || 0, Math.abs(a.df ?? 1)) * (a.back ? -1 : 1))) * Math.min(1, a.v / 1.2), Math.min(1, dt * 8));
+      const set = (n, q) => { (n.rotationQuaternion ||= new Quaternion()).copyFrom(q); };
       if (down) {
-        body.rotation.set(-Math.PI / 2 + 0.15, 0, 0); body.position.y = 0.22; body.position.x = 0;
-        for (const L of Object.values(legs)) { L.hip.rotation.set(0, 0, 0); L.knee.rotation.x = 0; L.ankle.rotation.x = 0.3; }
-        hips.rotation.set(0, 0, 0); drawSkirt(0, 0, 0, 0);
-        shL.rotation.set(-0.3, 0, -0.5); shR.rotation.set(-0.3, 0, 0.5); elL.rotation.x = elR.rotation.x = -0.2;
-        head.rotation.set(0.2, 0, 0.4); cape.rotation.x = 0.1; torso.scaling.y = 1;
+        body.position.set(0, 0, 0);
+        const all = { hips, torso, chest: chestN, neck, head, clavL: arms.L.clav, clavR: arms.R.clav };
+        for (const n in all) set(all[n], Q[B[n]]);
+        for (const [sd, A] of [['L', arms.L], ['R', arms.R]]) {
+          set(A.mount, rotY(0)); A.sh.rotation.copyFrom(Q[B['arm' + sd]].toEulerAngles()); A.el.rotation.x = bendOf(Q[B['fore' + sd]]);
+          const l = legs[sd]; set(l.hip, Q[B['hip' + sd]]); set(l.knee, Q[B['knee' + sd]]); set(l.ankle, Q[B['ankle' + sd]]); set(l.toe, Q[B['toe' + sd]]);
+        }
+        drawSkirt(pitchOf(Q[B.hipL]), pitchOf(Q[B.hipR]), bendOf(Q[B.kneeL]), bendOf(Q[B.kneeR]), 0);
+        cape.rotation.set(0.1, 0, 0);
         for (const sg of capeSegs.slice(1)) sg.rotation.set(0, 0, 0);
         drawCloak();
       } else {
-        body.rotation.set(0, 0, 0);
         const idle = (1 - w) * (1 - ck);
-        // the gait. The hips ride highest as the legs pass and lowest with both feet down (in a run, highest in
-        // the flight); crouching: hips drop, thighs forward, shins back, a forward lean (feet stay on the ground)
-        body.position.y = lerp(-0.06 * s * s, -0.08 + 0.05 * s * s, rk) * w * (1 - ck) - 0.38 * ck;
-        const stride = (0.4 + 0.4 * rk) * (1 - ck * 0.6), lift = 0.7 + 0.8 * rk;
-        let hipL = s * stride * w - 1.1 * ck, hipR = -s * stride * w - 1.1 * ck;
-        // knees: fold as the foot leaves the ground, straighten before it lands, give a little as it takes the weight
-        const ph = a.phase, knee = (q) => lift * Math.max(0, -Math.cos(q + 0.3)) + (0.14 + 0.2 * rk) * Math.max(0, Math.cos(q + 0.97)) ** 4;
-        let knL = knee(ph) * w * (1 - ck) + 0.05 + 1.9 * ck;
-        let knR = knee(ph + Math.PI) * w * (1 - ck) + 0.05 + 1.9 * ck;
-        // standing still: the weight on one foot, then the other, now and then; the free knee eases and its hip
-        // drops, the shoulders tilt against it
-        const ws = Math.max(-1, Math.min(1, Math.sin(time * 0.23 + id * 1.7) * 2.2)) * idle;   // - on the left foot
-        knL += Math.max(0, ws) * 0.16; knR += Math.max(0, -ws) * 0.16;
-        hipL -= Math.max(0, ws) * 0.06; hipR -= Math.max(0, -ws) * 0.06;
-        // walking, the pelvis drops on the side of the swinging leg and turns with the stride, and the body rides
-        // over the foot bearing the weight; more of both in her walk
-        const list = (F ? 0.065 : 0.035) * (1 - 0.5 * rk), swayX = (F ? 0.026 : 0.016) * (1 - 0.6 * rk);
-        const hipZ = (-c * list * w + ws * (F ? 0.055 : 0.04)) * (1 - ck);
-        hips.rotation.set(0, s * (F ? 0.13 : 0.08) * w, hipZ);
-        const bodyX = (-c * swayX * w + ws * (F ? 0.03 : 0.022)) * (1 - ck);
-        // in the air: knees tucked
-        hipL -= 0.75 * air; hipR -= 0.45 * air; knL += 1.1 * air; knR += 0.7 * air;
-        // feet on the ground where it isn't flat (stairs, slopes, a tomb lid): drop the hips to the lower foot
-        // and bend the other leg up to its step
+        // the legs, as recorded; then the feet onto the ground where it isn't flat (stairs, slopes, a tomb lid):
+        // drop the hips to the lower foot and bend the other leg up to its step
+        let hipL = pitchOf(Q[B.hipL]), hipR = pitchOf(Q[B.hipR]), knL = bendOf(Q[B.kneeL]), knR = bendOf(Q[B.kneeR]);
+        const s = Math.max(-1, Math.min(1, (hipL - hipR) / 1.3));            // the stride: + with the left leg behind
+        const ik = [[0, 0], [0, 0]];
         if (ground && air < 0.5) {
-          const cy = Math.cos(a.cur.yaw), sy = Math.sin(a.cur.yaw);
+          const cy = Math.cos(a.cur.yaw + a.hy), sy = Math.sin(a.cur.yaw + a.hy);
           const dh = [-1, 1].map((sx, i) => {
             const lx = sx * 0.095 + body.position.x, lz = -Math.sin(i ? hipR : hipL) * 0.85;
-            const gx = a.cur.x + lx * cy + lz * sy, gz = a.cur.z - lx * sy + lz * cy;
+            const gx = a.cur.x + (lx * cy + lz * sy) * root.scaling.x, gz = a.cur.z + (-lx * sy + lz * cy) * root.scaling.x;
             return Math.max(-0.45, Math.min(0.45, ground(gx, gz) - a.cur.h)) / root.scaling.y;
           });
           const drop = Math.min(0, dh[0], dh[1]);
           a.drop = lerp(a.drop || 0, drop, Math.min(1, dt * 12));
-          body.position.y += a.drop;
           a.ikL = lerp(a.ikL || 0, dh[0] - drop, Math.min(1, dt * 12)); a.ikR = lerp(a.ikR || 0, dh[1] - drop, Math.min(1, dt * 12));
-          const [hl, kl] = legIK(knL, a.ikL), [hr, kr] = legIK(knR, a.ikR);
-          hipL += hl; knL += kl; hipR += hr; knR += kr;
+          ik[0] = legIK(knL, a.ikL); ik[1] = legIK(knR, a.ikR);
+        } else a.drop = lerp(a.drop || 0, 0, Math.min(1, dt * 12));
+        for (const [i, sd] of ['L', 'R'].entries()) {
+          const l = legs[sd], [h, n] = ik[i];
+          if (F && idle > 0.01) { const zq = (i ? -1 : 1) * 0.09 * idle; Q[B['hip' + sd]] = mul(rotZ(zq), Q[B['hip' + sd]]); Q[B['ankle' + sd]] = mul(Q[B['ankle' + sd]], rotZ(-zq)); }     // she stands with her feet closer together
+          set(l.hip, mul(rotX(h), Q[B['hip' + sd]])); set(l.knee, mul(Q[B['knee' + sd]], rotX(n)));
+          set(l.ankle, mul(rotX(-h - n), Q[B['ankle' + sd]])); set(l.toe, Q[B['toe' + sd]]);
         }
-        legs.L.hip.rotation.x = hipL; legs.R.hip.rotation.x = hipR;
-        legs.L.knee.rotation.x = knL; legs.R.knee.rotation.x = knR;
-        // the legs stay upright under the tilting pelvis, and hers step close to the line
-        const inward = F ? 0.03 : 0.008;
-        legs.L.hip.rotation.z = inward - hipZ; legs.R.hip.rotation.z = -inward - hipZ;
-        // the feet: flat on the ground, the toes up as the heel strikes, rolling up onto the toes to push off,
-        // pointed in the air
-        const heel = lerp(0.22, 0.08, rk), toeOff = lerp(0.45, 0.75, rk);
-        const footP = (u, swing) => swing ? toeOff * smooth(0.5, 1, u) - heel * (1 - smooth(0, 0.4, u)) : -heel * (1 - smooth(0, 0.25, u)) + toeOff * smooth(0.6, 1, u);
-        const fk = w * (1 - ck) * (1 - air);
-        legs.L.ankle.rotation.x = footP((s + 1) / 2, c < 0) * fk + 0.35 * air - (hipL + knL);
-        legs.R.ankle.rotation.x = footP((1 - s) / 2, c > 0) * fk + 0.35 * air - (hipR + knR);
+        hipL += ik[0][0]; knL += ik[0][1]; hipR += ik[1][0]; knR += ik[1][1];
         // the skirt: pushed by the legs, its hem lagging behind turns
         a.skSway = lerp(a.skSway || 0, Math.max(-0.4, Math.min(0.4, -a.turn * 0.07)), Math.min(1, dt * 4));
-        drawSkirt(hipL, hipR, knL, knR, a.skSway);
+        const out = q => -2 * (q.x * q.y - q.z * q.w);           // the thigh's lean to the side
+        const line = (l, sx) => { const H = V(sx * (F ? 0.088 : 0.095), -0.06, 0), K = V(0, -0.43, 0).applyRotationQuaternion(l.hip.rotationQuaternion).addInPlace(H);
+          return [H, K, V(0, -0.42, 0).applyRotationQuaternion(mul(l.hip.rotationQuaternion, l.knee.rotationQuaternion)).addInPlace(K)]; };
+        drawSkirt(hipL, hipR, knL, knR, a.skSway, out(Q[B.hipL]) + (F ? 0.09 * idle : 0), out(Q[B.hipR]) - (F ? 0.09 * idle : 0), [line(legs.L, -1), line(legs.R, 1)]);
         // peeking round a corner: a half step to the side and a bend at the hips, so the head ends up where
         // the player's eye is (lean is the eye's sideways offset in metres, + is right)
         a.lean = lerp(a.lean || 0, (target.lean || 0) / root.scaling.x, Math.min(1, dt * 12));   // metres in the world, whatever the model's size
         const step = a.lean * 0.5, bend = Math.asin(Math.max(-0.9, Math.min(0.9, (a.lean - step) / (0.78 + 0.05 * ck))));
-        body.position.x = step + bodyX;
-        // the shoulders turn against the hips and stay level over them
-        torso.rotation.set(0.05 + w * 0.08 + rk * 0.16 + 0.3 * ck + air * 0.1, -hips.rotation.y - s * (0.05 + 0.07 * rk) * w, -bend - hipZ * 1.15);
-        torso.scaling.y = 1 + breath * 0.012;
-        // the cloak: lifts and streams behind with speed and jumps, sways on turns, settles in stages
-        const capeT = 0.06 + w * 0.16 + rk * 0.2 + air * 0.32 + ck * 0.15;
+        body.position.set(step, a.drop, 0);
+        const pitch = Math.max(-0.6, Math.min(0.6, a.cur.pitch));
+        // turning on the run they lean into it, like a runner does
+        a.bank = lerp(a.bank || 0, Math.max(-0.16, Math.min(0.16, -a.turn * 0.045)) * w * (1 - ck), Math.min(1, dt * 6));
+        // the trunk: hips turned the way they go, the spine turning back so the chest looks ahead
+        set(hips, mul(rotY(a.hy), mul(rotZ(a.bank * 0.6), Q[B.hips])));
+        set(torso, mul(rotY(-a.hy * 0.5), mul(rotZ(-bend * 0.5), Q[B.torso])));
+        set(chestN, mul(rotY(-a.hy * 0.5), mul(rotZ(-bend * 0.5), mul(rotX(pitch * 0.22), Q[B.chest]))));
+        set(neck, Q[B.neck]); set(arms.L.clav, Q[B.clavL]); set(arms.R.clav, Q[B.clavR]);
+        const Gc = mul(mul(hips.rotationQuaternion, torso.rotationQuaternion), chestN.rotationQuaternion);
+        // the arms hold what they carry steady while the body moves under them: their mounts undo most of the trunk's turning
+        const Rt = Quaternion.FromEulerAngles((0.05 + w * 0.05 + rk * 0.12 + 0.2 * ck) * (1 - ak), -s * 0.07 * w * (1 - ak), -bend), Ri = inv(Rt), GL = mul(Gc, Q[B.clavL]);
+        set(arms.L.mount, mul(inv(GL), Rt)); set(arms.R.mount, mul(inv(mul(Gc, Q[B.clavR])), Rt));
+        const freeArm = () => { shL.rotation.copyFrom(mul(Ri, mul(GL, Q[B.armL])).toEulerAngles()); elL.rotation.x = Math.min(-0.05, bendOf(Q[B.foreL])); };   // an empty hand swings as recorded
+        // the cloak: hangs from the shoulders whatever the trunk does; lifts and streams behind with speed and jumps,
+        // sways on turns, settles in stages
+        const lean = pitchOf(Gc), capeT = 0.06 + w * 0.12 + rk * 0.34 + air * 0.32 + ck * 0.1;
         a.cape = lerp(a.cape || 0, capeT, Math.min(1, dt * 5));
         a.capeZ = lerp(a.capeZ || 0, Math.max(-0.35, Math.min(0.35, -a.turn * 0.06)), Math.min(1, dt * 4));
-        cape.rotation.set(a.cape + Math.sin(time * 2.3 + id) * 0.03, 0, a.capeZ * 0.5);
-        capeSegs[1].rotation.set(a.cape * 0.25 + Math.sin(time * 2.9 + id + 1) * 0.04 * (0.4 + w), 0, a.capeZ * 0.3);
-        capeSegs[2].rotation.set(a.cape * 0.2 + Math.sin(time * 3.4 + id + 2) * 0.05 * (0.4 + w), 0, a.capeZ * 0.3);
+        cape.rotation.set(Math.max(0.02, a.cape - lean * 0.8) + Math.sin(time * 2.3 + id) * 0.03, 0, a.capeZ * 0.5);
+        const droop = Math.max(0, lean - a.cape - 0.1);           // bent forward, it lies along the back and then falls
+        capeSegs[1].rotation.set(a.cape * 0.25 - droop * 0.55 + Math.sin(time * 2.9 + id + 1) * 0.04 * (0.4 + w), 0, a.capeZ * 0.3);
+        capeSegs[2].rotation.set(a.cape * 0.2 - droop * 0.5 + Math.sin(time * 3.4 + id + 2) * 0.05 * (0.4 + w), 0, a.capeZ * 0.3);
         drawCloak();
-        const pitch = Math.max(-0.6, Math.min(0.6, a.cur.pitch));
         // the head holds steady while the body moves under it; standing about, it glances round now and then
-        const g = time * 0.17 + id * 2.3, glance = (Math.sin(time * 0.37 + id) * 0.1 + 0.32 * (smooth(0.8, 0.97, Math.sin(g)) - smooth(0.8, 0.97, Math.sin(g + 2.6)))) * idle * (1 - ak);
-        head.rotation.set(pitch * 0.8 - rk * 0.05 - torso.rotation.x * 0.5, glance - hips.rotation.y - torso.rotation.y, -bend * 0.4 + hipZ * 0.15 + ws * 0.04);
+        const gt = time * 0.17 + id * 2.3, glance = (Math.sin(time * 0.37 + id) * 0.1 + 0.32 * (smooth(0.8, 0.97, Math.sin(gt)) - smooth(0.8, 0.97, Math.sin(gt + 2.6)))) * idle * (1 - ak);
+        const Gn = mul(Gc, Q[B.neck]), look = mul(mul(rotY(glance), rotX(pitch * 0.8)), rotZ(-bend * 1.2));
+        set(head, mul(inv(Gn), mul(look, Quaternion.Slerp(Quaternion.Identity(), mul(Gn, Q[B.head]), 0.35))));
         if (!sw) {
           // crossbow / shotgun: carried low, swinging a little as they walk; raised along the look when aiming
           const carryX = -0.42 + s * 0.06 * w, carryE = -0.8 - rk * 0.25;
@@ -761,10 +815,10 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
             // the fore-end; raised to the eye when aiming. Pitch + is looking down.
             shR.rotation.set(lerp(-0.25 + s * 0.05 * w, -0.5, ak), 0, lerp(-0.62, -0.66, ak)); elR.rotation.x = lerp(-0.9 - rk * 0.2, -1.07 + pitch, ak);
           }
-          const sA = Math.sin(a.phase - 0.35);     // the free arm swings against its leg, trailing it a little
+          const sA = s;
           if (torchShown && (target.w < 3 || target.w === 5)) { shL.rotation.set(-0.85 - sA * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55 - breath * 0.02; }
           else if (target.w >= 2 && target.w <= 4) reachL(target.w === 4 ? rflFore : target.w === 3 ? pmpFore : gunFore);   // both hands on the shotgun: the left one on the fore-end, wherever it points
-          else { shL.rotation.set(-0.1 - sA * (0.3 + 0.35 * rk) * w, 0, -0.08 - air * 0.3 - (F ? 0.02 : 0)); elL.rotation.x = -0.2 - rk * 0.9 * w - 0.3 * Math.max(0, sA) * w; }   // torch put away
+          else freeArm();   // torch put away
           // reloading the crossbow (seconds since the shot): it comes down across the chest, the left hand draws the
           // string back, reaches over the shoulder to the quiver and lays a new bolt in
           const re = xbReload;
@@ -809,7 +863,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       light.position.copyFrom(flameAt.getAbsolutePosition());
       light.intensity = !torchShown ? 0 : down ? 0.35 : 0.95 + Math.sin(time * 13 + id) * 0.08;
     },
-    dispose() { tag.remove(); flame.ps.dispose(); flame.sp.dispose(); light.dispose(); root.dispose(); cloth.dispose(); tunic.dispose(); },
+    dispose() { tag.remove(); flame.ps.dispose(); flame.sp.dispose(); light.dispose(); skin.skeleton.dispose(); root.dispose(); cloth.dispose(); tunic.dispose(); },
   };
   return a;
 }

@@ -1256,6 +1256,9 @@ function readyWeapon() {
   if (exped() && player.boltKind === 'fire' && !player.pack.has('fire')) player.boltKind = 'bolt';
   showWeapon();
 }
+// the weapon in hand was dropped or given away: take up another (what's loaded in the others stays loaded)
+function nextWeapon() { if (!hasWeapon(player.weapon)) { player.weapon = WEAPONS.find(hasWeapon) || player.weapon; showWeapon(); } }
+const lastWeapon = id => ITEMS[id].kind === 'weapon' && WEAPONS.filter(hasWeapon).length <= 1 && player.pack.has(id);
 function addToPack(item, n, why = '') {
   const got = player.pack.add(item, n, true);
   if (got > 0 && why) logLine(`${why} ${got} ${ITEMS[item].name.toLowerCase()}`);
@@ -1440,8 +1443,9 @@ function takeItem(id, n) {
   if (got) addToPack(id, got);
 }
 function dropItem(id, n) {
+  if (lastWeapon(id)) { logLine('That is your only weapon'); return; }
   const k = player.pack.take(id, n); if (!k) return;
-  if (WEAPON_ITEM[player.weapon] === id) readyWeapon();
+  if (WEAPON_ITEM[player.weapon] === id) nextWeapon();
   const fx = Math.sin(player.face) * 0.6, fz = Math.cos(player.face) * 0.6, x = player.x + fx, z = player.z + fz, h = heightAt(level, x, z);
   if (isGuest()) net.send({ t: 'drop', x, z, h, items: [[id, k]] });
   else lootDrop(x, z, h, [[id, k]]);
@@ -1449,8 +1453,9 @@ function dropItem(id, n) {
 }
 function giveItem(id, n) {
   const pal = nearPartner(); if (!pal) return;
+  if (lastWeapon(id)) { logLine('That is your only weapon'); return; }
   const k = player.pack.take(id, n); if (!k) return;
-  if (WEAPON_ITEM[player.weapon] === id) readyWeapon();
+  if (WEAPON_ITEM[player.weapon] === id) nextWeapon();
   if (isGuest()) net.send({ t: 'give', to: pal.id, item: id, n: k });
   else net.sendTo(pal.id, { t: 'gift', from: myId, item: id, n: k });
   logLine(`You give ${pal.name} ${k} ${ITEMS[id].name.toLowerCase()}`);
@@ -2501,7 +2506,7 @@ $('again').onclick = () => startRound();
 let rushWanted = false;
 function startRound() {
   setDiff($('diffSel').value);
-  setMode(party() ? $('modeSel').value : rushWanted ? 'rush' : 'coop');
+  setMode(rushWanted && !net ? 'rush' : party() ? $('modeSel').value : 'coop');     // the Boss rush button counts with bots along too
   reveal = !party() || $('revealBox').checked;
   newGame();
   if (net) net.send({ t: 'start', mode: modeName(), reveal, seed: run.seed, ff: ffMode, diff });
@@ -2799,7 +2804,7 @@ function render(dt, cmd) {
     selfAv.root.setEnabled(true);
     selfAv.root.scaling.setAll(BODY);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon),
-      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz) }, dt, time, true);
+      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz), vx: player.vx, vz: player.vz }, dt, time, true);
     // too close (backed against a wall): step out of the camera's way rather than fill the screen
     if (view3 && camDist < TP.near && !mirrors.some(m => m.on)) selfAv.root.setEnabled(false);
   } else selfAv.root.setEnabled(false);
