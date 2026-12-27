@@ -103,7 +103,7 @@ export function buildSkin(scene, name, root, joints, skip, weigh) {
       d.transform(m.computeWorldMatrix(true).multiply(toRoot));
       const p = d.positions;
       for (let i = 0; i < p.length; i += 3) {
-        let w = weigh?.(m, own, p[i], p[i + 1], p[i + 2]) || [[own, 1]];
+        let w = weigh?.(m, own, p[i], p[i + 1], p[i + 2], i / 3) || [[own, 1]];
         w = w.filter(q => q[1] > 0.004).sort((a, b) => b[1] - a[1]).slice(0, 4);
         const s = w.reduce((q, e) => q + e[1], 0);
         for (let k = 0; k < 4; k++) { mi.push(w[k] ? index.get(w[k][0]) : 0); mw.push(w[k] ? w[k][1] / s : 0); }

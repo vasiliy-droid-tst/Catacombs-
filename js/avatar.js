@@ -1,47 +1,40 @@
 // A player as others see them (and as you see yourself in a mirror): a hooded adventurer, man or woman, sculpted
-// rather than boxy: a real face under the hood, a shaped body in tunic and jerkin, a three-part cloak that swings,
-// gloved hands, boots. A torch and crossbow, a shotgun, or a sword and shield; the weapon not in hand is carried.
+// rather than boxy: a real face (heads.js), a shaped body in tunic and jerkin, a cloak that lies on the shoulders and
+// swings, gloved hands, boots. A torch and crossbow, a shotgun, or a sword and shield; the weapon not in hand is carried.
 // It moves like a person: breathes, shifts its weight, carries its weapon low until it aims or shoots, runs with
 // its arms, keeps its feet on stairs and slopes, and tucks its legs in a jump.
-import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, Quaternion, PointLight, Mesh, VertexData } from '../vendor/babylon.js';
+import { MeshBuilder, TransformNode, StandardMaterial, Texture, RawTexture, Color3, Vector3, Quaternion, PointLight, Mesh, VertexData } from '../vendor/babylon.js';
 import { makeFlame } from './level.js';
 import { makeSurface } from './textures.js';
 import { V, deform, limb, lathe, tube, curve, bump, smooth, bake, loft } from './shapes.js';
 import { Sampler, B, CLIPS, gait, buildSkin, rotX, rotY, rotZ, mul, inv, pitchOf, bendOf } from './rig.js';
+import { HEADS } from './heads.js';
 import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildShotgun, buildPump, buildPumpSlide, PUMPG, buildRifle, buildMag, RIFLEG, buildPistol, buildPistolSlide, buildPistolMag, PISTOLG, buildFist, XBOW } from './gear.js';
 
 export const COLORS = ['#3fb6a8', '#e6a03c', '#9a7ff0', '#e0607a', '#6cbf45', '#4f8fe6', '#d9cc4a', '#d9d4c8'];   // up to 8 players
 
+const CLOTH = 14, PER_M = 1 / (CLOTH * 0.1);      // the weave repeats every 10 cm; PER_M: texture units a metre
 let shared = null, clothTex = null;
 function sharedMats(scene) {
   if (shared) return shared;
   const mk = (n, c, sp = 0.04) => { const m = new StandardMaterial(n, scene); m.diffuseColor = c; m.specularColor = new Color3(sp, sp, sp); m.maxSimultaneousLights = 10; return m; };
   shared = {
-    skin: mk('avSkin', new Color3(0.78, 0.6, 0.47), 0.08),
     leather: mk('avLeather', new Color3(0.32, 0.2, 0.11), 0.12),
     dleather: mk('avLeatherD', new Color3(0.17, 0.11, 0.07), 0.1),
     sole: mk('avSole', new Color3(0.09, 0.06, 0.04), 0.05),
     linen: mk('avLinen', new Color3(0.55, 0.5, 0.42)),
-    hair: mk('avHair', new Color3(0.2, 0.13, 0.08), 0.12),
     brass: mk('avBrass', new Color3(0.6, 0.45, 0.2), 0.5),
     steel: mk('avSteel', new Color3(0.5, 0.52, 0.55), 0.8),
-    eye: mk('avEye', new Color3(0.05, 0.04, 0.03), 0.4),
-    white: mk('avWhite', new Color3(0.8, 0.77, 0.72), 0.2),
-    auburn: mk('avAuburn', new Color3(0.42, 0.17, 0.08), 0.15),
-    lips: mk('avLips', new Color3(0.74, 0.27, 0.33), 0.3),
-    iris: mk('avIris', new Color3(0.26, 0.38, 0.22), 0.6),       // hers: green
-    irisM: mk('avIrisM', new Color3(0.32, 0.21, 0.12), 0.6),     // his: brown
-    lash: mk('avLash', new Color3(0.05, 0.035, 0.03), 0.15),
   };
-  shared.skin.emissiveColor = new Color3(0.05, 0.025, 0.018);       // a little warmth where the light doesn't reach
   // woven and grained surfaces, with normal maps (the colours brighten to make up for the texture's grey)
   const tex = (m, kind, tile, level = 0.8) => {
     const t = makeSurface(scene, kind, { tile, strength: 3 });
     m.diffuseTexture = t.diffuse; m.bumpTexture = t.normal; m.bumpTexture.level = level; m.diffuseColor = m.diffuseColor.scale(1.25);
   };
-  tex(shared.leather, 'leather', 3); tex(shared.dleather, 'leather', 3); tex(shared.sole, 'leather', 2);
-  tex(shared.linen, 'cloth', 5, 0.6); tex(shared.hair, 'hair', 2, 0.7); tex(shared.auburn, 'hair', 2, 0.7);
-  clothTex = makeSurface(scene, 'cloth', { tile: 6, strength: 3 });
+  tex(shared.leather, 'leather', 5, 0.45); tex(shared.dleather, 'leather', 6, 0.4); tex(shared.sole, 'leather', 4, 0.4);
+  tex(shared.linen, 'cloth', 10, 0.4);
+  clothTex = makeSurface(scene, 'cloth', { tile: CLOTH, strength: 3 }); clothTex.normal.level = 0.45;
+  for (const t of [clothTex.diffuse, clothTex.normal]) t.anisotropicFilteringLevel = 4;
   return shared;
 }
 
@@ -84,13 +77,68 @@ function surfaceZ(mesh) {
   };
 }
 
+let shadeM = null;
+function shadeMat(scene) {
+  if (shadeM) return shadeM;
+  const S = 64, px = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const r = Math.hypot(x - 31.5, y - 31.5) / 31.5; px[(y * S + x) * 4 + 3] = 255 * smooth(1, 0.1, r) ** 1.5; }
+  const t = RawTexture.CreateRGBATexture(px, S, S, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE); t.hasAlpha = true;
+  shadeM = new StandardMaterial('avShade', scene); shadeM.diffuseColor = Color3.Black(); shadeM.specularColor = Color3.Black(); shadeM.emissiveColor = Color3.Black(); shadeM.disableLighting = true;
+  shadeM.opacityTexture = t; shadeM.zOffset = -2; shadeM.disableDepthWrite = true;
+  return shadeM;
+}
+
+// every mesh gets a second, coarser list of triangles behind its own: corners closer together than a few centimetres
+// fall onto one, triangles that vanish are left out. Returns a switch between the two (nothing is loaded or copied then).
+function farVersions(meshes) {
+  const list = [];
+  for (const m of meshes) {
+    const n = m.getTotalIndices?.(); if (!n || n < 240 || m.subMeshes?.length !== 1) continue;
+    const p = m.getVerticesData('position'), ix = m.getIndices(), box = new Map(), to = new Int32Array(p.length / 3), out = [];
+    let lo = 1e9, hi = -1e9; for (let i = 0; i < p.length; i++) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
+    const g = Math.max(0.018, Math.min(0.034, (hi - lo) / 22));
+    for (let i = 0; i < to.length; i++) { const k = ((Math.round(p[i * 3] / g) + 512) * 1024 + Math.round(p[i * 3 + 1] / g) + 512) * 1024 + Math.round(p[i * 3 + 2] / g) + 512; if (!box.has(k)) box.set(k, i); to[i] = box.get(k); }
+    const seen = new Set(), N = to.length;
+    for (let i = 0; i < ix.length; i += 3) { const a = to[ix[i]], b = to[ix[i + 1]], c = to[ix[i + 2]]; if (a === b || b === c || a === c) continue; const l = Math.min(a, b, c), h = Math.max(a, b, c), k = (l * N + a + b + c - l - h) * N + h; if (seen.has(k)) continue; seen.add(k); out.push(a, b, c); }
+    if (out.length > n * 0.7 || !out.length) continue;
+    const all = new (to.length > 65535 ? Uint32Array : Uint16Array)(n + out.length); all.set(ix); all.set(out, n);
+    const mat = m.metadata; m.setIndices(all, to.length, !!m.isVertexBufferUpdatable?.('position')); m.metadata = mat;
+    const sm = m.subMeshes[0]; sm.indexStart = 0; sm.indexCount = n; list.push([sm, n, out.length]);
+  }
+  return on => { for (const [sm, n, k] of list) { sm.indexStart = on ? n : 0; sm.indexCount = on ? k : n; } };
+}
+
+// the heads: made by tools/make-heads.py, unpacked once each
+const headData = {}, headMat = {};
+function headMesh(scene, look, k) {
+  const D = headData[look + k] ||= (() => {
+    const d = HEADS[look][k], raw = b => Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer;
+    const p = new Uint16Array(raw(d.p)), n = new Int8Array(raw(d.m)), t = new Uint16Array(raw(d.t));
+    return { p: Float32Array.from(p, (v, i) => d.lo[i % 3] + v / 65535 * d.sz[i % 3]), n: Float32Array.from(n, v => v / 127), t: Float32Array.from(t, v => v / 65535),
+      w: Float32Array.from(new Uint8Array(raw(d.w)), v => v / 255), i: Array.from(new Uint16Array(raw(d.i))) };
+  })();
+  const m = new Mesh('ahead-' + k, scene), vd = new VertexData();
+  vd.positions = D.p.slice(); vd.normals = D.n.slice(); vd.uvs = D.t.slice(); vd.indices = D.i.slice(); vd.applyToMesh(m, true);
+  return m;
+}
+function headMats(scene, look) {
+  if (headMat[look]) return headMat[look];
+  const face = new Texture('img/face-' + look + '.webp', scene), hairT = new Texture('img/hair-' + look + '.webp', scene);
+  face.anisotropicFilteringLevel = hairT.anisotropicFilteringLevel = 4; hairT.hasAlpha = true;
+  const mk = (n, t, sp, pw) => { const m = new StandardMaterial(n + look, scene); m.diffuseTexture = t; m.specularColor = new Color3(sp, sp, sp); m.specularPower = pw; m.maxSimultaneousLights = 10; return m; };
+  const skin = mk('avFace', face, 0.09, 18), eyes = mk('avEyes', face, 0.9, 120), hair = mk('avHead', hairT, 0.16, 26);
+  skin.emissiveColor = new Color3(0.045, 0.022, 0.016); eyes.emissiveColor = new Color3(0.03, 0.03, 0.03);
+  hair.transparencyMode = 3; hair.alphaCutOff = 0.12; hair.useAlphaFromDiffuseTexture = true; hair.forceDepthWrite = true; hair.backFaceCulling = false; hair.twoSidedLighting = true;
+  return headMat[look] = { skin, eyes, hair };
+}
+
 export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm', ground = null } = {}) {
   const S = sharedMats(scene);
   const F = look === 'f';   // woman: slimmer build, long braided hair, a belted tunic-dress
   const col = Color3.FromHexString(COLORS[id % COLORS.length]);
   const cloth = new StandardMaterial('cloak' + id + (self ? 's' : ''), scene);
   cloth.diffuseColor = col.scale(0.55 * 1.25); cloth.specularColor = new Color3(0.04, 0.04, 0.04); cloth.maxSimultaneousLights = 10;
-  cloth.diffuseTexture = clothTex.diffuse; cloth.bumpTexture = clothTex.normal;
+  cloth.diffuseTexture = clothTex.diffuse; cloth.bumpTexture = clothTex.normal; cloth.backFaceCulling = false; cloth.twoSidedLighting = true;
   const tunic = new StandardMaterial('tunic' + id + (self ? 's' : ''), scene);
   tunic.diffuseColor = col.scale(0.3).add(new Color3(0.12, 0.1, 0.08)).scale(1.25); tunic.specularColor = Color3.Black(); tunic.maxSimultaneousLights = 10;
   tunic.diffuseTexture = clothTex.diffuse; tunic.bumpTexture = clothTex.normal;
@@ -109,10 +157,10 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const soft = (m, kind) => { m.metadata = { ...(m.metadata || {}), soft: kind }; return m; };     // skin that bends over several bones (see weigh)
   const node = (n, parent, pos) => { const t = new TransformNode(n, scene); t.parent = parent; if (pos) t.position.copyFrom(pos); return t; };
   // a cloth surface rows x cols, seen from both sides, whose vertices are set each frame (pos: one side, then the other)
-  const grid = (name, mat, parent, rows, cols) => {
+  const grid = (name, mat, parent, rows, cols, wide = 1, long = 1) => {
     const n = rows * cols, idx = [], uv = [];
     for (let side = 0; side < 2; side++) {
-      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) uv.push(c / (cols - 1), r / (rows - 1));
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) uv.push(c / (cols - 1) * wide * PER_M, r / (rows - 1) * long * PER_M);
       for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
         const i = side * n + r * cols + c, q = [i, i + 1, i + cols, i + 1, i + cols + 1, i + cols];
         if (side) [q[1], q[2], q[4], q[5]] = [q[2], q[1], q[5], q[4]];
@@ -128,6 +176,28 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       update() { VertexData.ComputeNormals(g.pos, g.idx, g.nrm); m.updateVerticesData('position', g.pos); m.updateVerticesData('normal', g.nrm); } };
     return g;
   };
+  // a piece of hanging cloth: rows x cols points from fn(v, u) (0..1 each), one layer (its material shows both sides);
+  // shade(v, u) darkens it (dirt at a hem, the deep of a fold)
+  const drape = (name, mat, parent, rows, cols, fn, shade = null) => {
+    const pos = [], uv = [], idx = [], nrm = [], col2 = [];
+    let len = 0;
+    for (let r = 0; r < rows; r++) {
+      let w = 0;
+      for (let c = 0; c < cols; c++) {
+        const v = r / (rows - 1), u = c / (cols - 1), q = fn(v, u), k = pos.length;
+        if (c) w += Math.hypot(q[0] - pos[k - 3], q[1] - pos[k - 2], q[2] - pos[k - 1]);
+        else if (r) len += Math.hypot(q[0] - pos[k - cols * 3], q[1] - pos[k - cols * 3 + 1], q[2] - pos[k - cols * 3 + 2]);
+        pos.push(...q); uv.push(w * PER_M, len * PER_M); const s = shade ? shade(v, u) : 1; col2.push(s, s, s, 1);
+        if (r && c) { const i = (r - 1) * cols + c - 1; idx.push(i, i + 1, i + cols, i + 1, i + cols + 1, i + cols); }
+      }
+    }
+    VertexData.ComputeNormals(pos, idx, nrm);
+    // a closed ring: the seam shares its normals
+    for (let r = 0; r < rows; r++) { const a = r * cols * 3, b = a + (cols - 1) * 3; if (Math.hypot(pos[a] - pos[b], pos[a + 1] - pos[b + 1], pos[a + 2] - pos[b + 2]) < 1e-4) for (let k = 0; k < 3; k++) nrm[a + k] = nrm[b + k] = nrm[a + k] + nrm[b + k]; }
+    const m = new Mesh(name, scene), vd = new VertexData(); vd.positions = pos; vd.indices = idx; vd.uvs = uv; vd.normals = nrm; vd.applyToMesh(m);
+    return mk(m, mat, parent);
+  };
+  const keys = (K, t, j) => { for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return K[i - 1][j] + (K[i][j] - K[i - 1][j]) * (t - K[i - 1][0]) / (K[i][0] - K[i - 1][0]); return K[K.length - 1][j]; };
   const sqr = (w, h, p = 0.5, n = 20) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2, c = Math.cos(a), si = Math.sin(a); return [Math.sign(c) * Math.abs(c) ** p * w / 2, Math.sign(si) * Math.abs(si) ** p * h / 2]; });
   const gadd = (m, k, p) => mk(m, k === 'face' ? faceMat : k === 'glove' ? S.leather : GM[k], p);
   const cyl = (n, h, top, bot, tess = 10) => MeshBuilder.CreateCylinder(n, { height: h, diameterTop: top, diameterBottom: bot, tessellation: tess }, scene);
@@ -139,8 +209,8 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // ankle; a skirt hangs from the hips (his tunic's, her long dress's) and the legs push it about as they walk
   const hips = node('ahips', body, V(0, 0.93, 0));
   mk(lathe(scene, 'apelvis', 0.22, profile([[0, 0.165], [0.5, F ? 0.2 : 0.18], [1, F ? 0.19 : 0.165]]), { tess: 18 }), tunic, hips, V(0, -0.02, 0)).scaling.z = 0.7;
-  mk(torus('abelt', F ? 0.3 : 0.35, F ? 0.03 : 0.045, 24), S.leather, hips, V(0, 0.08, 0)).scaling.z = 0.72;
-  mk(box('abuckle', F ? 0.04 : 0.06, F ? 0.035 : 0.05, 0.02), S.brass, hips, V(0, 0.08, F ? 0.118 : 0.13));
+  mk(lathe(scene, 'abelt', F ? 0.034 : 0.044, t => (F ? 0.168 : 0.19) + 0.003 * Math.sin(Math.PI * t), { tess: 28, steps: 3, round: 0.02 }), S.leather, hips, V(0, 0.075, 0)).scaling.z = 0.7;
+  mk(box('abuckle', F ? 0.04 : 0.06, F ? 0.035 : 0.05, 0.02), S.brass, hips, V(0, 0.075, F ? 0.12 : 0.136));
   mk(box('apouch', 0.09, 0.1, 0.05), S.dleather, hips, V(0.175, 0.0, 0.07)).rotation.y = -0.6;
   mk(ball('apouchflap', 0.09, 8), S.leather, hips, V(0.18, 0.04, 0.085)).scaling.set(1, 0.3, 0.65);
   const legs = {}, bs = F ? 0.88 : 1;    // her boots are smaller
@@ -162,28 +232,31 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   }
   // the skirt: a ring of cloth from the hips, flaring to the hem with folds; rebuilt each frame (drawSkirt) so the
   // legs push it forward and back, it parts and lifts a little as they stride, and its hem lags behind turns
-  const SK = F ? { len: 0.64, r0: 0.19, r1: 0.31, top: 0.03 } : { len: 0.36, r0: 0.18, r1: 0.245, top: 0.04 };
-  const skirt = grid('askirt', tunic, hips, 13, 33);
-  const skBase = [];
+  const SK = F ? { len: 0.68, r0: 0.178, r1: 0.275, top: 0.07 } : { len: 0.4, r0: 0.183, r1: 0.232, top: 0.07 };
+  const skirt = grid('askirt', tunic, hips, 13, 45, F ? 1.5 : 1.3, SK.len);
+  const skBase = [], skShade = [];
   for (let r = 0; r < skirt.rows; r++) {
     const t = r / (skirt.rows - 1), y = SK.top - SK.len * t, rad = SK.r0 + (SK.r1 - SK.r0) * Math.pow(t, 1.3);
     for (let c = 0; c < skirt.cols; c++) {
-      const a = Math.PI + (c / (skirt.cols - 1)) * Math.PI * 2, fold = 1 + t * (0.035 * Math.sin(a * 10) + 0.015 * Math.sin(a * 17 + 1));
+      const a = Math.PI + (c / (skirt.cols - 1)) * Math.PI * 2, fold = 1 + Math.pow(t, 0.7) * (F ? 1.35 : 1.1) * (0.07 * Math.sin(a * 9 + 0.6 * Math.sin(a * 2)) + 0.03 * Math.sin(a * 5 + 1));
+      skShade.push(fold - 1);
       skBase.push([Math.sin(a) * rad * fold, y, Math.cos(a) * rad * fold * 0.86]);
     }
   }
+  { const one = skShade.flatMap((f, i) => { const g = (0.84 + 0.22 * smooth(-0.09, 0.09, f)) * (1 - 0.35 * smooth(0.9, 1, Math.floor(i / skirt.cols) / (skirt.rows - 1))); return [g, g, g, 1]; }); skirt.m.setVerticesData('color', [...one, ...one]); }
   const drawSkirt = (hl, hr, kl, kr, sway = 0, xl = 0, xr = 0, lines = null) => {      // xl, xr: how far each thigh leans out to its side; lines: where each leg runs (hip, knee, ankle)
     const legZ = (h, k, d) => -Math.sin(h) * Math.min(d, 0.43) - Math.sin(h + k) * Math.max(0, d - 0.43);
     const lift = (h, d) => (1 - Math.cos(h)) * Math.min(d, 0.43);
     const { pos, cols, rows } = skirt, n = rows * cols;
     for (let r = 0; r < rows; r++) {
       const t = r / (rows - 1), d = Math.max(0, -0.06 - skBase[r * cols][1]) + 0.02;
-      const zl = legZ(hl, kl, d), zr = legZ(hr, kr, d), ll = lift(hl, d), lr = lift(hr, d);
+      const up1 = h => 0.6 + 0.4 * smooth(0.5, 1, -h), over = h => Math.max(0, -Math.sin(h)) * smooth(0.5, 1, -h);
+      const zl = legZ(hl, kl, d), zr = legZ(hr, kr, d), ll = lift(hl, d) * up1(hl), lr = lift(hr, d) * up1(hr), ol = over(hl), or = over(hr);
       const sw = sway * t * t, cs = Math.cos(sw), sn = Math.sin(sw), push = smooth(0, 0.14, d);
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c, [bx, by, bz] = skBase[i], wr = smooth(-0.13, 0.13, bx);
         const dz = (zl * (1 - wr) + zr * wr) * push;
-        const x = bx * (1 + 0.3 * Math.abs(zl - zr) * t) + (Math.min(0, xl) * (1 - wr) + Math.max(0, xr) * wr) * d * 1.1, z = bz + dz, y = by + (ll * (1 - wr) + lr * wr) * 0.6 * push;
+        const x = bx * (1 + 0.3 * Math.abs(zl - zr) * t) + (Math.min(0, xl) * (1 - wr) + Math.max(0, xr) * wr) * d * 1.1, z = bz + dz, y = by + (ll * (1 - wr) + lr * wr + Math.max(-0.02, Math.min(0.115, bz)) * (ol * (1 - wr) + or * wr)) * push;
         let X = x * cs + z * sn, Z = -x * sn + z * cs;
         // the cloth stays outside the legs: a point inside one is moved straight out from the body until it clears it
         if (lines) { const l = Math.hypot(bx, bz) || 1, dx = bx / l, dy = bz / l;
@@ -192,7 +265,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
               if (h2 > 0 && D > 0) { const o = -bq + Math.sqrt(D); if (o > 0) { X += dx * o; Z += dy * o; } } }
             const top = y > K.y, a0 = top ? H : K, a1 = top ? K : A, dv = a0.y - a1.y; if (dv < 0.05) continue;
             const u = Math.max(0, Math.min(1, (a0.y - y) / dv)), cx = X - (a0.x + (a1.x - a0.x) * u), cz = Z - (a0.z + (a1.z - a0.z) * u);
-            const slant = Math.min(2.3, Math.hypot(1, (a1.z - a0.z) / dv)), rr = (F ? 0.092 : 0.097) * (top ? 1 - 0.2 * u : 0.8) * slant * smooth(-0.1, -0.03, -0.06 - y), bq = cx * dx + cz * dy, D = bq * bq - (cx * cx + cz * cz - rr * rr);
+            const slant = Math.min(2.3, Math.hypot(1, (a1.z - a0.z) / dv)), rr = (F ? 0.092 : 0.097) * (top ? 1 - 0.1 * u : 0.92) * slant * smooth(-0.1, -0.03, -0.06 - y), bq = cx * dx + cz * dy, D = bq * bq - (cx * cx + cz * cz - rr * rr);
             if (D > 0) { const out = -bq + Math.sqrt(D); if (out > 0) { X += dx * out; Z += dy * out; } }
           }
         }
@@ -209,7 +282,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // with a scooped neckline, the bust and a slim waist, a laced bodice, a capelet open at the front
   const torso = node('atorso', hips, V(0, 0.08, 0));
   const chestN = node('achest', torso, V(0, 0.24, 0)), up = node('aup', chestN, V(0, -0.24, 0));   // the upper spine; up: the torso's frame, carried by it
-  const bodyProf = F ? profile([[0, 0.078], [0.1, 0.15], [0.28, 0.166], [0.45, 0.142], [0.7, 0.122], [1, 0.17]])
+  const bodyProf = F ? profile([[0, 0.104], [0.1, 0.158], [0.28, 0.166], [0.45, 0.142], [0.7, 0.122], [1, 0.17]])
     : profile([[0, 0.09], [0.1, 0.195], [0.3, 0.205], [0.75, 0.165], [1, 0.172]]);
   // shapes in the torso's frame (Y is height in it): the chest, her bust, and the neckline (k 1 inside it)
   const chest = (x, Y, z) => {
@@ -219,13 +292,13 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   };
   // her neckline: a U round the front, dipping to just above the bust, level round the back of the neck
   // (an edge height for each angle round the body, 0 at the front)
-  const neckEdge = ph => 0.408 + 0.147 * Math.min(1, (Math.abs(ph) / 1.2) ** 2);
+  const neckEdge = ph => 0.43 + 0.125 * Math.min(1, (Math.abs(ph) / 1.2) ** 2);
   const neckline = (x, Y, z) => {
     if (!F) return 0;
     const e = neckEdge(Math.atan2(x, z));
     return smooth(e - 0.005, e + 0.005, Y);
   };
-  const tun = mk(lathe(scene, 'atunic', 0.56, bodyProf, { tess: F ? 48 : 32, steps: F ? 60 : 36 }), tunic, torso, V(0, 0.28, 0));
+  const tun = mk(lathe(scene, 'atunic', 0.56, bodyProf, { tess: F ? 40 : 28, steps: F ? 36 : 22 }), tunic, torso, V(0, 0.28, 0));
   tun.scaling.z = 0.66;
   deform(tun, (x, y, z) => {
     const Y = y + 0.28, k = neckline(x, Y, z);
@@ -234,22 +307,13 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     return [x * (1 - 0.09 * k), y, nz * (1 - 0.12 * k)];                            // inside the neckline the dress sinks under the skin
   });
   if (F) {
-    // the skin of her chest and the cleavage, showing inside the neckline (the same shape, just inside the dress)
-    const skinR = Y => (Y > 0.56 ? 0.042 + (bodyProf(0) - 0.045) * smooth(0.6, 0.56, Y) : bodyProf((0.56 - Y) / 0.56) - 0.003);   // up into the neck
-    const skin = mk(lathe(scene, 'adecol', 0.25, t => skinR(0.6 - 0.25 * t), { tess: 32, steps: 22, round: 0.02 }), S.skin, torso, V(0, 0.475, 0));
-    skin.scaling.z = 0.66;
-    deform(skin, (x, y, z) => [x, y, z + chest(x, y + 0.475, z) - 0.006 * bump(Math.abs(x), y + 0.475, z, 0, 0.405, 0.15, 0.018)]);
-    // a linen edging along the neckline (hides where the dress meets the skin), and a fine chain with a drop
+    // a linen edging along the neckline (hides where the dress meets the skin)
     const onBody = (ph, Y, R, out) => {
       const x = R * Math.sin(ph), zl = R * Math.cos(ph);
       return V(x * (1 + out / R), Y, (zl + chest(x, Y, zl) + out * Math.cos(ph)) * 0.66);
     };
     const loop = (f, n = 72) => { const pts = []; for (let i = 0; i <= n; i++) pts.push(f(-Math.PI + (i / n) * 2 * Math.PI)); return pts; };
     mk(tube(scene, 'aneckhem', loop(ph => { const Y = neckEdge(ph); return onBody(ph, Y, bodyProf((0.56 - Y) / 0.56), 0.003); }), 0.0062, 8), S.linen, torso);
-    const chainY = ph => 0.598 - 0.118 * Math.cos(ph / 2) ** 6;
-    mk(tube(scene, 'achain', loop(ph => { const Y = chainY(ph); return onBody(ph, Y, skinR(Y), 0.0035); }), 0.0019, 5), S.brass, torso);
-    const drop = mk(ball('adrop', 0.014, 10), S.brass, torso, onBody(0, chainY(0) - 0.012, skinR(chainY(0) - 0.012), 0.006));
-    drop.scaling.set(0.8, 1.25, 0.55);
     // the laced bodice, from under the bust to the hips, pointed at the front
     const bod = mk(lathe(scene, 'abodice', 0.3, t => bodyProf(0.43 + t * 0.55) + 0.011, { tess: 28, steps: 14, round: 0.03 }), S.leather, torso, V(0, 0.168, 0));
     bod.scaling.z = 0.68;
@@ -258,13 +322,15 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       const y = 0.3 - i * 0.052, zf = (bodyProf((0.56 - y) / 0.56) + 0.011) * 0.68 + 0.003;
       for (const sx of [-1, 1]) mk(tube(scene, 'alace', [V(-sx * 0.022, y, zf), V(sx * 0.022, y - 0.04, zf)], 0.0032, 5), S.dleather, torso);
     }
-    // the capelet: round the back and shoulders, open at the front
-    const cap = mk(MeshBuilder.CreateLathe('acapelet', { shape: [V(0.22, -0.08, 0), V(0.205, -0.03, 0), V(0.17, 0.03, 0), V(0.12, 0.07, 0), V(0.095, 0.085, 0)], tessellation: 28, arc: 0.6, closed: false, sideOrientation: Mesh.DOUBLESIDE }, scene), cloth, torso, V(0, 0.56, -0.01));
-    let cx = 0, cz = 0;
-    { const p = cap.getVerticesData('position'); for (let i = 0; i < p.length; i += 3) { cx += p[i]; cz += p[i + 2]; } }
-    cap.rotation.y = Math.PI - Math.atan2(cx, cz);    // its middle (where the vertices lean) to the back
-    cap.scaling.set(0.95, 1, 0.74);
-    for (const sx of [-1, 1]) mk(ball('aclasp', 0.026, 8), S.brass, torso, V(sx * 0.105, 0.6, 0.04)).scaling.z = 0.6;
+    // the cloak's two clasps and the chain between them
+    for (const sx of [-1, 1]) mk(ball('aclasp', 0.026, 8), S.brass, torso, V(sx * 0.082, 0.572, 0.083)).scaling.z = 0.6;
+    mk(tube(scene, 'achain2', curve(V(-0.082, 0.576, 0.088), V(0, 0.53, 0.135), V(0.082, 0.576, 0.088), 12), 0.0028, 5), S.brass, torso);
+    // her hood lies folded down behind the neck
+    drape('ahooddown', cloth, torso, 11, 33, (v, u) => {
+      const p = (u * 2 - 1) * 2.15, back = Math.cos(p * 0.73), q = v * Math.PI * 2, rr = 0.011 + 0.03 * Math.max(0, back), sag = Math.max(0, back) ** 2;
+      const x = Math.sin(p) * (0.094 + 0.02 * back), z = -Math.cos(p) * (0.082 + 0.03 * back) - 0.008, cr = Math.cos(q), sr = Math.sin(q);
+      const out = rr * cr * (1 + 0.12 * Math.sin(p * 9)), dn = sr < 0 ? 1 + 1.5 * sag : 0.85;
+      return [x + Math.sin(p) * out, 0.607 + 0.028 * back + sr * rr * dn, z - Math.cos(p) * out]; }).metadata = { soft: 'mantle' };
   } else {
     const jerk = mk(lathe(scene, 'ajerkin', 0.42, t => bodyProf(0.12 + t * 0.73) + 0.012, { tess: 20, steps: 14, round: 0.05 }), S.leather, torso, V(0, 0.29, 0));
     jerk.scaling.z = 0.68;
@@ -276,206 +342,138 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       const y = 0.42 - i * 0.065;
       for (const sx of [-1, 1]) mk(tube(scene, 'alace', [V(-sx * 0.03, y, 0.142), V(sx * 0.03, y - 0.05, 0.138)], 0.004, 4), S.dleather, torso);
     }
-    mk(box('astrap', 0.05, 0.62, 0.03), S.dleather, torso, V(0, 0.3, 0.15), V(0, 0, 0.62));
-    const mantle = mk(lathe(scene, 'amantle', 0.17, t => 0.11 + 0.15 * smooth(0, 1, t), { tess: 24, round: 0.05 }), cloth, torso, V(0, 0.55, -0.005));
-    mantle.scaling.z = 0.74;
-    mk(torus('acollar', 0.21, 0.04, 20), cloth, torso, V(0, 0.625, 0.0)).scaling.z = 0.8;
-    mk(ball('aclasp', 0.04, 8), S.brass, torso, V(0, 0.6, 0.085)).scaling.z = 0.5;
+    // the strap of the quiver: over the left shoulder, across the chest to the right hip, lying on the jerkin
+    { const f1 = surfaceZ(jerk), f2 = surfaceZ(tun), f = (x, y) => Math.max(0.05, y > 0.08 && y < 0.5 ? f1(x, y) : -1, f2(x, y)), pts = [];
+      for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push([0.125 - 0.255 * t, 0.09 + 0.445 * t]); }
+      const m = drape('astrap', S.dleather, torso, 5, 17, (v, u) => { const i = Math.min(15, Math.floor(u * 16)), k = u * 16 - i, A = pts[i], B = pts[i + 1], w = (v - 0.5) * 0.04, x = A[0] + (B[0] - A[0]) * k + w * 0.87, y = A[1] + (B[1] - A[1]) * k + w * 0.5; return [x, y, f(x, y) + 0.003 + 0.004 * Math.sin(v * Math.PI)]; }); m.metadata = null; }
+    // the cloth of the hood bunched round the neck
+    for (const [ry, rr, dy, sq] of [[0.092, 0.022, 0.0, 1], [0.081, 0.018, 0.026, 1.2]]) drape('acollar', cloth, torso, 9, 33, (v, u) => {
+      const a = u * Math.PI * 2, q = v * Math.PI * 2, r2 = rr * (1 + 0.18 * Math.sin(a * 5 + dy * 90) + 0.1 * Math.sin(a * 9)), R = ry + Math.cos(q) * r2;
+      return [Math.sin(a) * R, 0.628 + dy - 0.022 * Math.cos(a) + Math.sin(q) * r2 * sq, Math.cos(a) * R * 0.95 - 0.004]; }).metadata = { soft: 'mantle' };
+    mk(ball('aclasp', 0.04, 8), S.brass, torso, V(0, 0.588, 0.112)).scaling.z = 0.5;
   }
-  // cloak: one continuous sheet hung from the shoulders, bent along its length by three hinges (cape, capeSegs),
-  // so it swings and trails when they run, turn and jump without opening seams between panels.
-  // Rebuilt each frame from the hinge angles (drawCloak); the cape node sits on the back, just behind the mantle.
-  const cape = node('acape', up, V(0, 0.58, -0.22));
+  // cloak: one piece of cloth from the neck over the shoulders to the calves, open in front (its edges run from the
+  // clasps back past the arms). The part on the shoulders stays on them; below that it hangs from the cape node and is
+  // bent along its length by three hinges (cape, capeSegs), so it swings and trails; and it lies over the arms wherever
+  // they go (drawCloak, each frame, in the upper spine's frame).
+  const cw = F ? 0.84 : 1, HANG = F ? 0.5 : 0.49;           // hers is narrower; below HANG it swings
+  const cape = node('acape', up, V(0, HANG, F ? -0.135 : -0.15));
   const capeSegs = [cape, node('acapeseg', cape), node('acapeseg', cape)];
-  const CL = { len: 1.08, rows: 13, cols: 17, wrap: 1.3, hem: 0.045 };
-  const capeW = t => 0.25 + 0.1 * t, capeD = t => 0.09 + 0.03 * t;   // half-width and curl depth, flaring to the hem
-  const sheet = (name, mat, s0, s1, rows, out) => {
-    const n = rows * CL.cols, idx = [], uv = [];
-    for (let side = 0; side < 2; side++) {
-      for (let r = 0; r < rows; r++) for (let c = 0; c < CL.cols; c++) uv.push(c / (CL.cols - 1), r / (rows - 1));
-      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < CL.cols - 1; c++) {
-        const i = side * n + r * CL.cols + c, q = [i, i + 1, i + CL.cols, i + 1, i + CL.cols + 1, i + CL.cols];
-        if (side) [q[1], q[2], q[4], q[5]] = [q[2], q[1], q[5], q[4]];   // the inside: same cloth, facing the body
-        idx.push(...q);
+  const CL = { len: F ? 1.16 : 1.2, rows: 21, cols: 33 };
+  const cloak = (() => {
+    const n = CL.rows * CL.cols, idx = [], uv = [], col2 = [], rest = [], lift = F ? 0.012 : 0;
+    // down the cloth (metres): half-width, depth, height; and how far round from the back its edges reach
+    const SH = [[0, 0.084, 0.08, 0.632], [0.06, 0.14, 0.108, 0.612], [0.13, 0.21, 0.135, 0.575], [0.2, 0.272, 0.156, 0.52], [0.28, 0.3, 0.17, 0.445], [0.45, 0.307, 0.185, 0.28], [0.8, 0.322, 0.235, -0.07], [1.2, 0.35, 0.275, -0.47]];
+    const ED = [[0, 2.35], [0.1, 2.28], [0.18, 2.12], [0.28, 1.86], [0.42, 1.62], [0.7, 1.5], [1.2, 1.42]];
+    for (let r = 0; r < CL.rows; r++) {
+      const q = r / (CL.rows - 1), sv = CL.len * (0.62 * q + 0.38 * q * q), t = sv / CL.len, g = 1 - 0.45 * smooth(0.88, 1, t);      // closer rows on the shoulders
+      const W = keys(SH, sv, 1) * cw, D = keys(SH, sv, 2) * (F ? 0.96 : 1) + (F ? 0.05 * smooth(0.35, 0.8, t) : 0), Y = keys(SH, sv, 3) + lift, E = keys(ED, sv, 1);
+      for (let c = 0; c < CL.cols; c++) {
+        const e = c / (CL.cols - 1) * 2 - 1, ph = e * E, ae = Math.abs(e);
+        // folds: fine ones gathered at the neck fan out over the shoulders and deepen to the hem; the edges hang quieter
+        const fall = smooth(0.07, 0.62, t), fz = (fall * (0.032 * Math.sin(e * 11.5 + 0.8 * Math.sin(t * 2.5 + id)) + 0.014 * Math.sin(e * 19 + 1.3)) + 0.0035 * Math.sin(e * 21 + 2) * smooth(0, 0.04, t) * (1 - fall)) * (1 - 0.4 * ae * ae);
+        const sag = 0.02 * Math.exp(-(((sv - 0.13) / 0.07) ** 2)) * Math.cos(ph * 2);            // dips between the shoulder blades
+        const x = (W + fz) * Math.sin(ph), z = -(D + fz) * Math.cos(ph) - 0.012, y = Y - sag - 0.016 * ae * smooth(0.2, 0, t) - 0.02 * fall * Math.sin(e * 11.5) * t;
+        rest.push([x, y, z, Math.max(0, HANG - y)]);
+        const sh = g * (0.8 + 0.2 * smooth(-0.03, 0.022, fz) + 0.2 * smooth(0, 0.035, fz)) * (1 - 0.3 * smooth(0.05, 0, sv));      // the deep of a fold is darker, its ridge lighter
+        uv.push(e * E * 0.27 * PER_M, sv * PER_M); col2.push(sh, sh * 0.985, sh * (0.94 + 0.04 * g), 1);
+        if (r && c) { const i = (r - 1) * CL.cols + c - 1; idx.push(i, i + 1, i + CL.cols, i + 1, i + CL.cols + 1, i + CL.cols); }
       }
     }
-    const m = new Mesh(name, scene);
-    const vd = new VertexData(); vd.positions = new Float32Array(n * 6); vd.indices = idx; vd.uvs = uv; vd.normals = new Float32Array(n * 6);
-    vd.applyToMesh(m, true);
-    m.metadata = { keep: true }; m.alwaysSelectAsActiveMesh = true;
-    mk(m, mat, cape);
-    return { m, s0, s1, rows, out, pos: vd.positions, nrm: vd.normals, idx };
-  };
-  const cloakParts = [sheet('acloak', cloth, 0, CL.len, CL.rows, 0), sheet('ahem', S.dleather, CL.len - CL.hem, CL.len, 2, 0.004)];
-  const drawCloak = () => {
-    // bend along the length: hinge k's angle eases in around its segment's middle, so the sheet curves smoothly
-    const seg = CL.len / 3, ax = [0, capeSegs[1].rotation.x, capeSegs[2].rotation.x], az = [0, capeSegs[1].rotation.z, capeSegs[2].rotation.z];
-    const cum = (arr, sv) => { let t = 0; for (let k = 1; k < 3; k++) t += arr[k] * smooth(k * seg - seg * 0.5, k * seg + seg * 0.5, sv); return t; };
-    const steps = 24, path = [];
+    const m = new Mesh('acloak', scene), vd = new VertexData(); vd.positions = new Float32Array(n * 3); vd.normals = new Float32Array(n * 3); vd.indices = idx; vd.uvs = uv; vd.colors = col2;
+    vd.applyToMesh(m, true); m.metadata = { keep: true }; m.alwaysSelectAsActiveMesh = true; mk(m, cloth, up);
+    return { m, idx, rest, pos: vd.positions, nrm: vd.normals };
+  })();
+  const drawCloak = (limbs = null) => {
+    // how far it has swung, h metres below the shoulders: a table of the back's line and its angles
+    const N = 24, HL = CL.len, d = HL / N, seg = HL / 3, T = [], rx = capeSegs.map(n => n.rotation.x), rz = capeSegs.map(n => n.rotation.z);
+    const ang = (A, h) => A[0] * smooth(-0.02, 0.12, h) + A[1] * smooth(seg * 0.5, seg * 1.5, h) + A[2] * smooth(seg * 1.5, seg * 2.5, h);
     let x = 0, y = 0, z = 0;
-    for (let i = 0; i <= steps; i++) {
-      const sv = (i / steps) * CL.len; path.push([sv, x, y, z]);
-      const th = cum(ax, sv + CL.len / steps / 2), ps = cum(az, sv + CL.len / steps / 2), d = CL.len / steps;
+    for (let i = 0; i <= N; i++) {
+      const h = i * d, th = ang(rx, h + d / 2), ps = ang(rz, h + d / 2), t0 = ang(rx, h);
+      T.push([x, y, z, Math.cos(t0), Math.sin(t0)]);
       x += Math.sin(ps) * d; y -= Math.cos(th) * Math.cos(ps) * d; z -= Math.sin(th) * Math.cos(ps) * d;
     }
-    const at = sv => { const f = Math.min(steps - 1e-6, (sv / CL.len) * steps), i = Math.floor(f), u = f - i, A = path[i], B = path[i + 1];
-      return [A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u, A[3] + (B[3] - A[3]) * u]; };
-    for (const P of cloakParts) {
-      const n = P.rows * CL.cols;
-      for (let r = 0; r < P.rows; r++) {
-        const sv = P.s0 + (P.s1 - P.s0) * (r / (P.rows - 1)), t = sv / CL.len, [px, py, pz] = at(sv);
-        const W = capeW(t) + P.out, D = capeD(t) + P.out;
-        for (let c = 0; c < CL.cols; c++) {
-          const ph = (c / (CL.cols - 1) - 0.5) * 2 * CL.wrap, k = (r * CL.cols + c) * 3;
-          P.pos[k] = px + W * Math.sin(ph); P.pos[k + 1] = py;
-          P.pos[k + 2] = pz + D * (1 - Math.cos(ph));   // the middle on the cape line, the edges curling forward round the sides
-          P.pos[n * 3 + k] = P.pos[k]; P.pos[n * 3 + k + 1] = P.pos[k + 1]; P.pos[n * 3 + k + 2] = P.pos[k + 2];
+    const { pos, nrm, rest } = cloak, z0 = cape.position.z, n = rest.length;
+    for (let i = 0; i < n; i++) {
+      const q = rest[i], h = q[3], k = i * 3;
+      let X = q[0], Y = q[1], Z = q[2];
+      if (h > 0) {
+        const f = Math.min(N - 0.001, h / d), j = Math.floor(f), u = f - j, A = T[j], B = T[j + 1], cs = A[3] + (B[3] - A[3]) * u, sn = A[4] + (B[4] - A[4]) * u, o = q[2] - z0;
+        X += A[0] + (B[0] - A[0]) * u; Y = HANG + A[1] + (B[1] - A[1]) * u + o * sn; Z = z0 + A[2] + (B[2] - A[2]) * u + o * cs;
+      }
+      if (limbs) {
+        // the arms push it out: a point inside one is moved away from the body until it lies on top
+        const l = Math.hypot(q[0], q[2]) || 1, up2 = smooth(0.42, 0.56, q[1]) * 0.9; let nx = q[0] / l * (1 - up2), ny = up2, nz = q[2] / l * (1 - up2); const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+        for (const [a0, a1, r] of limbs) {
+          if ((a0.x > 0) !== (X > 0) && Math.abs(X) > 0.06 || Y > Math.max(a0.y, a1.y) + r || Y < Math.min(a0.y, a1.y) - r) continue;
+          const dx = a1.x - a0.x, dy = a1.y - a0.y, dz = a1.z - a0.z, u = Math.max(0, Math.min(1, ((X - a0.x) * dx + (Y - a0.y) * dy + (Z - a0.z) * dz) / (dx * dx + dy * dy + dz * dz)));
+          const cx = X - a0.x - dx * u, cy = Y - a0.y - dy * u, cz = Z - a0.z - dz * u, bq = cx * nx + cy * ny + cz * nz, D = bq * bq - (cx * cx + cy * cy + cz * cz - r * r);
+          if (D > 0) { const o = Math.sqrt(D) - bq; if (o > 0 && o < 0.3) { X += nx * o; Y += ny * o; Z += nz * o; } }
         }
       }
-      VertexData.ComputeNormals(P.pos, P.idx, P.nrm);
-      P.m.updateVerticesData('position', P.pos); P.m.updateVerticesData('normal', P.nrm);
+      pos[k] = X; pos[k + 1] = Y; pos[k + 2] = Z;
     }
+    // one smoothing pass where arms push, so they show as a soft shape under the cloth
+    if (limbs) { const C = CL.cols; for (let r = 1; r < CL.rows - 1; r++) for (let c = 1; c < C - 1; c++) { const k = (r * C + c) * 3; for (let j = 0; j < 3; j++) pos[k + j] = pos[k + j] * 0.6 + (pos[k + j - 3] + pos[k + j + 3] + pos[k + j - C * 3] + pos[k + j + C * 3]) * 0.1; } }
+    VertexData.ComputeNormals(pos, cloak.idx, nrm);
+    cloak.m.updateVerticesData('position', pos); cloak.m.updateVerticesData('normal', nrm);
   };
   drawCloak();
+  // where the arms are, in the upper spine's frame
+  const armLines = () => {
+    for (const n of [root, body, hips, torso, chestN, up, arms.L.clav, arms.L.mount, arms.L.sh, arms.L.el, arms.R.clav, arms.R.mount, arms.R.sh, arms.R.el]) n.computeWorldMatrix(true);
+    const im = up.getWorldMatrix().clone().invert(), at = (p, n) => Vector3.TransformCoordinates(Vector3.TransformCoordinates(p, n.getWorldMatrix()), im), O = Vector3.Zero(), out = [];
+    for (const A of [arms.L, arms.R]) { const s0 = at(O, A.sh), e0 = at(O, A.el), h0 = at(V(0, -0.27, 0), A.el); out.push([s0, e0, F ? 0.07 : 0.086], [e0, h0, F ? 0.062 : 0.072]); }
+    return out;
+  };
 
   // quiver of bolts on the back
-  const quiver = node('aquiver', cape, V(0.12, -0.26, -0.06)); quiver.rotation.z = -0.35;   // hung over the cloak (not inside it), moving with it
+  const load = node('aload', up, V(0, 0.56, F ? -0.135 : -0.15));
+  const quiver = node('aquiver', load, V(0.09, -0.22, -0.075)); quiver.rotation.z = -0.35;   // hung over the cloak (not inside it), moving with it
   mk(lathe(scene, 'aquivc', 0.42, t => 0.045 - 0.006 * t, { tess: 10, round: 0.1 }), S.leather, quiver);
   mk(torus('aqband', 0.095, 0.012, 10), S.brass, quiver, V(0, 0.18, 0));
   for (let i = 0; i < 5; i++) mk(box('afletch', 0.02, 0.07, 0.004), S.linen, quiver, V(-0.02 + (i % 3) * 0.02, 0.25, -0.015 + (i >> 1) * 0.02), V(0, i * 0.7, 0));
 
   // ---- head: a sculpted face, eyes, ears, hair (and a beard), all inside a deep hood
   const neck = node('aneck', up, V(0, 0.62, 0.01));
-  mk(limb(scene, 'aneckm', F ? 0.12 : 0.12, F ? 0.038 : 0.045, F ? 0.043 : 0.05, { tess: 14 }), S.skin, neck, V(0, F ? 0.025 : 0.03, 0));
   const head = node('ahead', neck, V(0, F ? 0.13 : 0.14, 0));
-  const face = mk(ball('aface', 0.215, 28), S.skin, head, V(0, 0, 0.005));
-  deform(face, (x, y, z) => {
-    const ax = Math.abs(x), front = smooth(-0.05, 0.05, z);     // eases in, so there's no crease where the front starts
-    let nx = x * (F ? 0.86 : 0.9), ny = y * (F ? 1.05 : 1.08), nz = z;
-    if (F) {
-      // a soft oval: full cheeks, a small rounded chin, a smooth brow, shallow eyes
-      nx *= 1 - 0.36 * smooth(0.01, -0.105, y) * front;
-      nx += Math.sign(x) * 0.009 * bump(ax, y, z, 0.058, -0.018, 0.065, 0.05);
-      nz += 0.007 * bump(ax, y, z, 0.05, -0.02, 0.08, 0.04);                      // the apples of the cheeks
-      nz += 0.008 * bump(ax, y, z, 0.0, -0.088, 0.075, 0.03);                     // chin
-      nz += 0.004 * bump(ax, y, z, 0.0, 0.07, 0.085, 0.06);                       // rounded forehead
-      nz -= 0.006 * bump(ax, y, z, 0.037, 0.02, 0.098, 0.025);                    // eyes
-      nx *= 1 - 0.04 * bump(ax, y, z, 0.1, 0.03, 0.02, 0.05);
-    } else {
-      nx *= 1 - 0.22 * smooth(0.0, -0.1, y) * front;                              // jaw line narrows to the chin
-      nz += 0.012 * bump(ax, y, z, 0.0, -0.085, 0.08, 0.045);                     // chin
-      nx += Math.sign(x) * 0.01 * bump(ax, y, z, 0.07, 0.0, 0.06, 0.045);        // cheekbones
-      nz += 0.01 * bump(ax, y, z, 0.04, 0.045, 0.095, 0.04);                      // brow
-      nz -= 0.012 * bump(ax, y, z, 0.04, 0.02, 0.1, 0.028);                       // eye sockets
-      nx *= 1 - 0.05 * bump(ax, y, z, 0.1, 0.03, 0.02, 0.05);                     // temples
-    }
-    return [nx, ny, nz];
-  });
-  if (F) {
-    // a small nose with an upturned tip
-    mk(tube(scene, 'anose', curve(V(0, 0.034, 0.094), V(0, 0.004, 0.107), V(0, -0.009, 0.111), 6), t => 0.0068 + 0.0035 * t * t, 10), S.skin, head);
-    mk(ball('anosetip', 0.017, 10), S.skin, head, V(0, -0.008, 0.106)).scaling.set(1, 0.85, 0.9);
-    mk(ball('anostril', 0.024, 8), S.skin, head, V(0, -0.014, 0.1)).scaling.set(1, 0.55, 0.6);
-  } else {
-    mk(tube(scene, 'anose', curve(V(0, 0.035, 0.093), V(0, 0.005, 0.112), V(0, -0.016, 0.118), 5), t => 0.011 + 0.007 * t * t, 8), S.skin, head);
-    mk(ball('anostril', 0.036, 8), S.skin, head, V(0, -0.018, 0.103)).scaling.set(1, 0.55, 0.6);
+  // the face, neck, eyes, brows, lashes and hair (heads.js), in the torso's frame; the eyes turn and the lids close
+  const HM = headMats(scene, look), HD = HEADS[look], eyes = {};
+  for (const side of ['L', 'R']) {
+    const [ex, ey, ez] = HD['eye' + side], at = V(ex, ey - (F ? 0.75 : 0.76), ez - 0.01);
+    eyes[side] = { eye: node('aeye' + side, head, at), lid: node('alid' + side, head, at) };
   }
-  for (const sx of [-1, 1]) {
-    // eyes: the white, a coloured iris, the pupil and a glint; an upper lid line (with lashes flicking out at her
-    // outer corners)
-    const ex = sx * (F ? 0.037 : 0.038), ey = F ? 0.02 : 0.022, er = F ? 0.0155 : 0.013, ez = F ? 0.083 : 0.085;
-    mk(ball('aeyew', er * 2, 10), S.white, head, V(ex, ey, ez));
-    mk(ball('aeye', er * 1.25, 10), F ? S.iris : S.irisM, head, V(ex, ey, ez + er - 0.0035)).scaling.set(1, 1, 0.45);
-    mk(ball('apupil', er * 0.55, 8), S.eye, head, V(ex, ey, ez + er - 0.0003)).scaling.set(1, 1, 0.4);
-    mk(ball('aglint', 0.0035, 5), S.white, head, V(ex + 0.003, ey + 0.004, ez + er + 0.0004));
-    const lid = [];
-    for (let i = 0; i <= 6; i++) {
-      const u = i / 6, a = -1.25 + u * 2.5, lx = ex + sx * Math.sin(a) * er * 1.05, ly = ey + Math.cos(a) * er * (F ? 0.78 : 0.62);
-      lid.push(V(lx, ly, ez + Math.sqrt(Math.max(0, er * er * 1.1 - (lx - ex) ** 2 - (ly - ey) ** 2 * 0.4)) + 0.0006));
-    }
-    if (F) lid.push(V(ex + sx * er * 1.45, ey + er * 0.42, ez + 0.002));      // the flick at the outer corner
-    mk(tube(scene, 'alid', lid, t => (F ? 0.0028 : 0.0019) * (F ? 0.7 + 0.6 * Math.sin(Math.PI * Math.min(1, t * 1.15)) : 1), 6), S.lash, head);
-    // brows: hers thin and arched, his heavy and straight
-    if (F) mk(tube(scene, 'abrow', curve(V(sx * 0.016, 0.044, 0.099), V(sx * 0.04, 0.062, 0.1), V(sx * 0.064, 0.047, 0.087), 8), t => 0.0036 - 0.0018 * t, 6), S.auburn, head);
-    else mk(tube(scene, 'abrow', curve(V(sx * 0.018, 0.045, 0.1), V(sx * 0.04, 0.05, 0.103), V(sx * 0.062, 0.042, 0.093), 4), 0.006, 5), S.hair, head);
-    mk(ball('aear', F ? 0.046 : 0.052, 8), S.skin, head, V(sx * 0.098, 0.008, -0.004)).scaling.set(0.32, 1, 0.65);
-    if (F) mk(ball('aearring', 0.016, 6), S.brass, head, V(sx * 0.1, -0.026, 0.0));
-  }
-  if (F) {
-    // full lips laid on the face: an upper lip with a cupid's bow, a fuller lower lip, the corners turned up a
-    // touch and a fine line between them. Each lip is a tube along the mouth, pressed flat against the face.
-    const fz = surfaceZ(face);
-    const lip = (name, mat, w, yc, r, dip = 0) => {
-      const pts = [];
-      for (let i = 0; i <= 14; i++) {
-        const u = i / 14 * 2 - 1, x = u * w, y = yc(u) - dip * Math.exp(-((x / 0.0045) ** 2));
-        pts.push(V(x, y, fz(x, y) - 0.0012));
-      }
-      const m = tube(scene, name, pts, r, 10);
-      deform(m, (x, y, z) => { const s = fz(x, y) - 0.0012; return [x, y, s + (z - s) * (z > s ? 0.62 : 0.3)]; });
-      return mk(m, mat, head);
+  const headPart = (k, mat) => { const m = mk(headMesh(scene, look, k), mat, torso); m.metadata = { soft: 'head-' + k }; return m; };
+  headPart('skin', HM.skin); headPart('eyes', HM.eyes); headPart('hair', HM.hair);
+  // his hood: arches of cloth from the face back over the head, closing behind; straight down past the ears to the
+  // shoulders, a sagging point behind, a leather edge round the face (hers lies on her back)
+  if (!F) {
+    const arch = (k, p) => {
+      const b = Math.max(0, (k - 0.42) / 0.58) * Math.PI / 2, s = (1 + 0.05 * Math.min(1, k / 0.42)) * Math.max(0, Math.cos(b)) ** 0.75, z = k < 0.42 ? 0.088 - 0.118 * (k / 0.42) : -0.03 - 0.108 * Math.sin(b);
+      const q = Math.abs(p), sg = Math.sign(p) || 1, W = 0.121 * s, yc = 0.035, H = 0.128;
+      let x, y, zz = z;
+      if (q < 0.6) { const al = q / 0.6 * Math.PI / 2; x = W * Math.sin(al) ** 0.9; y = yc + H * (0.12 + 0.88 * s ** 0.8) * Math.cos(al) ** 0.85; }
+      else { const d = (q - 0.6) / 0.4; y = yc - 0.185 * d; x = W * (1 - 0.1 * d * (1 - k) + 0.17 * d * k); zz = z - 0.03 * d * d * (1 - k) + 0.012 * d * k; }
+      const tip = Math.exp(-(((k - 1) / 0.3) ** 2)) * Math.exp(-((q / 0.4) ** 2)), wr = 0.004 * Math.sin(k * 17 + q * 5) * smooth(0.55, 1, q) + 0.003 * Math.sin(k * 9 - q * 7);
+      return [sg * (x + wr * Math.min(1, s * 3)), y + wr * (1 - k) - 0.028 * k * k * (1 - q), zz - 0.006 * tip];
     };
-    lip('alipu', S.lips, 0.0215, u => -0.0388 - 0.0014 * u * u + 0.0016 * u ** 4, t => 0.0007 + 0.0043 * Math.sin(Math.PI * t) ** 0.7, 0.0007);
-    lip('alipl', S.lips, 0.0195, u => -0.0482 + 0.0034 * u * u, t => 0.0007 + 0.0056 * Math.sin(Math.PI * t) ** 0.6);
-    lip('amouth', S.lash, 0.022, u => -0.0432 + 0.0022 * u ** 4, t => 0.0006 + 0.0004 * Math.sin(Math.PI * t));
-    // hair: a cap with a centre parting, a fringe swept to the sides, locks framing the face, hair down the back
-    // and a braid over the right shoulder
-    const cap = mk(ball('ahaircap', 0.23, 18), S.auburn, head, V(0, 0.012, -0.008));
-    deform(cap, (x, y, z) => {
-      if (z > 0.04 && y < 0.06) return [x * 0.9, y, z * 0.55];
-      return [x, y - (y > 0.04 && z > -0.04 ? 0.005 * Math.exp(-((x / 0.008) ** 2)) : 0), z];
-    });
-    for (const sx of [-1, 1]) {
-      mk(tube(scene, 'afringe', curve(V(sx * 0.004, 0.105, 0.07), V(sx * 0.045, 0.098, 0.096), V(sx * 0.082, 0.055, 0.082), 10), t => 0.016 * (1 - 0.55 * t), 10), S.auburn, head);
-      mk(tube(scene, 'afringe2', curve(V(sx * 0.03, 0.11, 0.05), V(sx * 0.075, 0.085, 0.08), V(sx * 0.092, 0.03, 0.07), 10), t => 0.017 * (1 - 0.5 * t), 10), S.auburn, head);
-      const lock = mk(tube(scene, 'alock', curve(V(sx * 0.082, 0.06, 0.06), V(sx * 0.1, -0.03, 0.075), V(sx * 0.088, -0.15, 0.045), 14), t => 0.019 * (1 - 0.5 * t) * (0.85 + 0.15 * Math.sin(t * 9)), 10), S.auburn, head);
-      deform(lock, (x, y, z) => [sx * 0.092 + (x - sx * 0.092) * 0.6, y, z]);      // flat, lying against the cheek
-    }
-    const back = mk(ball('ahairback', 1, 14), S.auburn, head, V(0, -0.15, -0.075));
-    deform(back, (x, y, z) => [x * 0.23 * (1 - 0.3 * (0.5 - y)), y * 0.46, z * 0.1 + 0.02 * Math.cos(x * 6)]);
-    back.rotation.x = 0.14;
-    mk(tube(scene, 'abraid', curve(V(0.07, -0.06, 0.02), V(0.14, -0.2, 0.08), V(0.15, -0.42, 0.12), 18), t => 0.028 * (1 - 0.45 * t) * (0.78 + 0.22 * Math.abs(Math.sin(t * 34))), 10), S.auburn, head);
-    mk(lathe(scene, 'abraidtie', 0.025, () => 0.02, { tess: 10, round: 0.1 }), S.leather, head, V(0.15, -0.43, 0.12));
-  } else {
-    // short hair, a full beard round the jaw and a moustache
-    const cap = mk(ball('ahaircap', 0.226, 16), S.hair, head, V(0, 0.014, -0.008));
-    deform(cap, (x, y, z) => (z > 0.035 && y < 0.07 ? [x * 0.9, y, z * 0.5] : y < -0.02 && z > -0.06 ? [x * 0.9, y * 0.5, z * 0.8] : [x, y, z]));
-    const beard = mk(ball('abeard', 0.2, 14), S.hair, head, V(0, -0.058, 0.03));
-    deform(beard, (x, y, z) => [x * 0.88, y * 0.55 - 0.012 * smooth(0, 0.08, z), z * 0.78 + 0.008 * smooth(0, 0.08, z)]);
-    mk(tube(scene, 'amous', curve(V(-0.03, -0.042, 0.1), V(0, -0.03, 0.118), V(0.03, -0.042, 0.1), 6), t => 0.007 * (0.6 + 0.4 * Math.sin(t * Math.PI)), 6), S.hair, head);
+    drape('ahood', cloth, head, 15, 33, (v, u) => arch(v, u * 2 - 1)).metadata = { soft: 'hood' };
+    { const m = head.getChildren().find(c => c.name === 'ahood'), n = m.getVerticesData('normal'); for (let i = 14 * 33; i < 15 * 33; i++) { const l = Math.hypot(n[i * 3 + 1], n[i * 3 + 2]) || 1; n[i * 3] = 0; n[i * 3 + 1] /= l; n[i * 3 + 2] /= l; } m.setVerticesData('normal', n); }      // no crease where the two sides meet
+    const rim = []; for (let i = 0; i <= 32; i++) { const q = arch(0, i / 16 - 1); rim.push(V(q[0], q[1], q[2])); }
+    mk(tube(scene, 'ahoodrim', rim, 0.0065, 7), cloth, head).metadata = { soft: 'hood' };
   }
-  // hood: a sphere with its front opened up round the face, a point at the back, falling onto the shoulders
-  const hood = mk(MeshBuilder.CreateSphere('ahood', { diameter: 0.29, segments: 16, arc: 0.7, sideOrientation: Mesh.DOUBLESIDE }, scene), cloth, head, V(0, 0.02, -0.015));
-  // find which way the gap in the sphere's arc faces (the vertices' average points away from it) and turn it to the front
-  let mx = 0, mz = 0;
-  { const p = hood.getVerticesData('position'); for (let i = 0; i < p.length; i += 3) { const l = Math.hypot(p[i], p[i + 2]) || 1; mx += p[i] / l; mz += p[i + 2] / l; } }
-  const turn = -Math.PI / 2 - Math.atan2(mz, mx), tc = Math.cos(turn), ts = Math.sin(turn);
-  deform(hood, (x0, y, z0) => {
-    const x = x0 * tc - z0 * ts, z = x0 * ts + z0 * tc;
-    let nx = x, ny = y, nz = z;
-    nz -= 0.035 * bump(x, y, z, 0, 0.1, -0.1, 0.09);                                   // point at the back
-    ny += 0.02 * bump(x, y, z, 0, 0.1, -0.1, 0.09);
-    if (y < -0.02) { const k = smooth(-0.02, -0.14, y); nx *= 1 + 0.35 * k; nz = nz * (1 + 0.25 * k) - 0.02 * k; ny -= 0.04 * k; }   // drapes out onto the shoulders
-    return [nx, ny, nz];
-  });
 
   // ---- arms: leather pauldrons, sleeves, bracers and gloved hands that close round a grip
   const arms = {};
   for (const [side, sx] of [['L', -1], ['R', 1]]) {
     const clav = node('aclav' + side, up, V(sx * 0.05, 0.5, 0)), mount = node('amount' + side, clav, V(sx * ((F ? 0.185 : 0.225) - 0.05), 0.02, 0));
     const sh = node('ashoulder' + side, mount, V(0, 0, 0));
-    if (F) {
-      // a gathered sleeve cap, and a slim arm
-      const puff = soft(mk(ball('apuff', 0.112, 16), tunic, sh, V(sx * 0.006, -0.018, 0)), 'cap' + side);
-      deform(puff, (x, y, z) => { const a = Math.atan2(z, x), k = 1 + 0.07 * Math.sin(a * 9) * smooth(0.02, -0.05, y); return [x * k, y * (y > 0 ? 0.7 : 1), z * k * 0.92]; });
-    } else {
-      const pd = soft(mk(ball('apauldron', 0.16, 12), S.leather, sh, V(sx * 0.004, 0.006, 0)), 'cap' + side);
-      deform(pd, (x, y, z) => [x, y < 0 ? y * 0.35 : y * 0.8, z]);
-    }
     const SL = F ? [[0, 0.036], [0.08, 0.045], [0.3, 0.046], [0.72, 0.037], [0.8, 0.038], [1, 0.036]] : [[0, 0.048], [0.08, 0.06], [0.3, 0.062], [0.72, 0.049], [0.8, 0.05], [1, 0.046]];
-    soft(mk(lathe(scene, 'asleeve', 0.37, profile(SL), { tess: 16, steps: 20, round: 0.3 }), tunic, sh, V(0, -0.165, 0)), 'arm' + side);
+    const slv = soft(mk(lathe(scene, 'asleeve', 0.37, profile(SL), { tess: 16, steps: 24, round: 0.3 }), tunic, sh, V(0, -0.165, 0)), 'arm' + side);
+    deform(slv, (x, y, z) => { const a = Math.atan2(z, x), k = 1 + 0.03 * Math.sin(y * 85 + 2.4 * Math.sin(a + sx) + a) * smooth(0.12, -0.02, y) + 0.025 * Math.sin(y * 48 + a * 2); return [x * k, y, z * k]; });
     const el = node('aelbow' + side, sh, V(0, -0.28, 0));
-    soft(mk(lathe(scene, 'afore', 0.2, t => (F ? 0.037 : 0.046) - (F ? 0.007 : 0.009) * t, { tess: 16, steps: 8, round: 0.05 }), S.linen, el, V(0, -0.11, 0)), 'arm' + side);
+    soft(mk(lathe(scene, 'afore', 0.2, t => (F ? 0.0325 : 0.041) - (F ? 0.003 : 0.004) * t, { tess: 16, steps: 8, round: 0.05 }), S.linen, el, V(0, -0.11, 0)), 'arm' + side);
     mk(lathe(scene, 'abracer', 0.13, t => (F ? 0.043 : 0.053) - 0.006 * t, { tess: 16, round: 0.05 }), S.leather, el, V(0, -0.17, 0));
     for (const y of [-0.13, -0.21]) mk(torus('abstrap', F ? 0.087 : 0.107, 0.009, 16), S.dleather, el, V(0, y, 0));
     // a gloved fist closed round a grip that runs out of the palm side (+z), thumb that way: what the hand holds
@@ -499,7 +497,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   buildShield(scene, gadd, shieldG, { R: 0.275, grip: false });
   // on the back: the grip the fist closes on, and the strap round the forearm below the elbow
   mk(cyl('ashgrip', 0.11, 0.028, 0.028, 10), GM.leather, elL, gripL, V(Math.PI / 2, 0, 0));
-  const strap = mk(torus('ashstrap2', 0.125, 0.014, 12), S.dleather, elL, V(-0.01, -0.06, 0)); strap.scaling.x = 1.25;
+  const strap = mk(torus('ashstrap2', F ? 0.088 : 0.108, 0.01, 14), S.dleather, elL, V(-0.01, -0.06, 0)); strap.position.x = 0;
 
   // right hand: crossbow (along the arm, so it aims where the arm points) or sword
   // the gear's frame (forward +z, up +y) turned onto the forearm's (forward down the arm, -y; up out of the palm, +z),
@@ -523,7 +521,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const hilt = node('ahilt', sheath, V(0, 0.09 * 0.95, 0)); hilt.rotation.z = Math.PI; hilt.scaling.setAll(0.95);
   buildSword(scene, gadd, hilt, { blade: false });
   buildScabbard(scene, gadd, node('ascab', sheath, V(0, -0.1, 0)));
-  const slung = node('aslung', cape, V(-0.05, -0.23, -0.07)); slung.rotation.set(0, 0, 2.3);   // slung over the cloak, so it never cuts through it
+  const slung = node('aslung', load, V(-0.05, -0.2, -0.062)); slung.rotation.set(0, 0, 2.3);   // slung over the cloak, so it never cuts through it
   const slungG = node('aslungg', slung); slungG.rotation.set(Math.PI / 2, Math.PI, 0);   // lying flat on the back, its top outwards
   buildCrossbow(scene, gadd, slungG);
   mk(tube(scene, 'astring3', [V(-T.x, T.y, T.z), V(T.x, T.y, T.z)], 0.003, 4), GM.cord, slungG);
@@ -576,11 +574,22 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
 
   // the skin: how each vertex shares itself between the bones (x, y, z in the resting body)
   const J = [body, hips, torso, chestN, up, neck, head, arms.L.clav, arms.L.mount, shL, elL, arms.R.clav, arms.R.mount, shR, elR,
-    legs.L.hip, legs.L.knee, legs.L.ankle, legs.L.toe, legs.R.hip, legs.R.knee, legs.R.ankle, legs.R.toe];
+    legs.L.hip, legs.L.knee, legs.L.ankle, legs.L.toe, legs.R.hip, legs.R.knee, legs.R.ankle, legs.R.toe, eyes.L.eye, eyes.L.lid, eyes.R.eye, eyes.R.lid];
   const bs1 = F ? 0.94 : 1, by1 = F ? 0.96 : 1, spine = Y => {       // the trunk: hips, lower spine, chest (Y in the torso's frame)
     const c = smooth(0.1, 0.38, Y), h = smooth(0.1, -0.06, Y); return [[hips, h], [torso, (1 - h) * (1 - c)], [chestN, (1 - h) * c]]; };
-  const weigh = (m, own, x0, y0, z0) => {
+  const lidOf = { skin: headData[look + 'skin'].w, hair: headData[look + 'hair'].w };
+  const weigh = (m, own, x0, y0, z0, vi) => {
     const x = x0 / bs1, y = y0 / by1, z = z0 / bs1, k = m.metadata?.soft, side = k?.slice(-1), Y = y - 1.01;
+    if (k?.startsWith('head-')) {
+      const E = x < 0 ? eyes.L : eyes.R, part = k.slice(5);
+      if (part === 'eyes') return [[E.eye, 1]];
+      const h = smooth(0.58, 0.69, Y + 0.7 * z), n = smooth(0.55, 0.64, Y), l = lidOf[part]?.[vi] || 0;
+      if (h > 0.999) return l > 0.01 ? [[head, 1 - l], [E.lid, l]] : [[head, 1]];
+      const low = (1 - h) * (1 - n); return [[head, h], [neck, (1 - h) * n], ...spine(Y).map(([j, q]) => [j, q * low])];
+    }
+    if (k === 'hood') { const h = smooth(0.6, 0.73, Y); return [[head, h], [chestN, 1 - h]]; }
+    if (k === 'mantle') { const w = spine(Y), A = x < 0 ? arms.L : arms.R, q = smooth(0.12, F ? 0.23 : 0.27, Math.abs(x)) * 0.85, h = smooth(0.6, 0.67, Y) * 0.4;
+      return [...w.map(([j, e]) => [j, e * (1 - q) * (1 - h)]), [head, h * (1 - q)], [A.clav, q * 0.4], [A.sh, q * 0.6]]; }
     if (own === torso || own === hips && y > 0.95) {
       const w = spine(Y), r = Math.abs(x), A = x < 0 ? arms.L : arms.R;
       const sh = smooth(0.13, 0.25, r) * smooth(0.36, 0.5, Y) * 0.55;                // the shoulder of the garment goes with the arm
@@ -596,9 +605,13 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     if (k.startsWith('foot')) { const f = smooth(0.075, 0.125, z / (bs)); return [[Lg.ankle, 1 - f], [Lg.toe, f]]; }
     return null;
   };
-  const skin = buildSkin(scene, 'av' + id + (self ? 's' : ''), root, J, new Set([torch, shield, bow, sword, sheath, slung, gun, pmp, rfl, pst, cape]), weigh);
+  const skin = buildSkin(scene, 'av' + id + (self ? 's' : ''), root, J, new Set([torch, shield, bow, sword, sheath, slung, gun, pmp, rfl, pst, cape, load]), weigh);
   const meshes = bake(root, scene);       // merge per joint and material: a detailed body in a few draw calls
   meshes.push(flameAt);
+
+  // a soft dark patch where they stand, fading as they leave the ground
+  const spot = MeshBuilder.CreateGround('ashade', { width: 1.15, height: 1.15 }, scene); spot.parent = root; spot.material = shadeMat(scene); spot.isPickable = false; spot.position.y = 0.012; meshes.push(spot);
+  const far = farVersions(meshes); let isFar = false;
 
   const light = new PointLight('atorchL' + id + (self ? 's' : ''), Vector3.Zero(), scene);
   light.diffuse = new Color3(1, 0.62, 0.32); light.specular = new Color3(0.3, 0.2, 0.1);
@@ -740,7 +753,6 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         drawSkirt(pitchOf(Q[B.hipL]), pitchOf(Q[B.hipR]), bendOf(Q[B.kneeL]), bendOf(Q[B.kneeR]), 0);
         cape.rotation.set(0.1, 0, 0);
         for (const sg of capeSegs.slice(1)) sg.rotation.set(0, 0, 0);
-        drawCloak();
       } else {
         const idle = (1 - w) * (1 - ck);
         // the legs, as recorded; then the feet onto the ground where it isn't flat (stairs, slopes, a tomb lid):
@@ -800,7 +812,6 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         const droop = Math.max(0, lean - a.cape - 0.1);           // bent forward, it lies along the back and then falls
         capeSegs[1].rotation.set(a.cape * 0.25 - droop * 0.55 + Math.sin(time * 2.9 + id + 1) * 0.04 * (0.4 + w), 0, a.capeZ * 0.3);
         capeSegs[2].rotation.set(a.cape * 0.2 - droop * 0.5 + Math.sin(time * 3.4 + id + 2) * 0.05 * (0.4 + w), 0, a.capeZ * 0.3);
-        drawCloak();
         // the head holds steady while the body moves under it; standing about, it glances round now and then
         const gt = time * 0.17 + id * 2.3, glance = (Math.sin(time * 0.37 + id) * 0.1 + 0.32 * (smooth(0.8, 0.97, Math.sin(gt)) - smooth(0.8, 0.97, Math.sin(gt + 2.6)))) * idle * (1 - ak);
         const Gn = mul(Gc, Q[B.neck]), look = mul(mul(rotY(glance), rotX(pitch * 0.8)), rotZ(-bend * 1.2));
@@ -859,6 +870,18 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           }
         }
       }
+      spot.visibility = 0.62 * (1 - air) * (1 - Math.min(1, Math.abs(a.drop || 0) * 4)); spot.position.y = 0.012 + (a.drop || 0);
+      // from a distance: a few thousand triangles instead of tens of thousands, and the cloak redrawn less often
+      const cam = scene.activeCamera?.globalPosition, dist2 = cam ? (cam.x - a.cur.x) ** 2 + (cam.z - a.cur.z) ** 2 : 0;
+      if (isFar ? dist2 < 11 ** 2 : dist2 > 12.5 ** 2) { isFar = !isFar; far(isFar); }
+      a.tick = (a.tick || 0) + 1;
+      load.rotation.set(Math.max(0, cape.rotation.x + capeSegs[1].rotation.x * 0.3) * 0.62, 0, cape.rotation.z * 0.7);
+      if (snap || a.tick % (isFar ? 3 : dist2 > 25 ? 2 : 1) === 0) drawCloak(armLines());
+      // blinking every few seconds, the eyes drifting to a new spot now and then
+      const bt = (time + id * 1.7) % (3.4 + (id % 3) * 0.6), shutK = down ? 0.95 : 0.06 + 0.94 * smooth(0, 0.06, bt) * smooth(0.2, 0.09, bt);
+      const gs = Math.floor(time * 0.8 + id * 0.37), gx = Math.sin(gs * 12.9898 + id) * 0.16, gy = Math.sin(gs * 78.233 + id) * 0.05;
+      a.gx = lerp(a.gx || 0, down ? 0 : gx, Math.min(1, dt * 22)); a.gy = lerp(a.gy || 0, down ? 0 : gy, Math.min(1, dt * 22));
+      for (const sd of ['L', 'R']) { eyes[sd].eye.rotation.set(a.gy, a.gx, 0); eyes[sd].lid.rotation.x = shutK * 0.78 + a.gy * 0.5; }
       flameAt.computeWorldMatrix(true);
       light.position.copyFrom(flameAt.getAbsolutePosition());
       light.intensity = !torchShown ? 0 : down ? 0.35 : 0.95 + Math.sin(time * 13 + id) * 0.08;

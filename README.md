@@ -447,6 +447,12 @@ jogging, sprinting, crouching, jumping, landing, falling) that blends with speed
 while the chest looks ahead. The recordings are from the [Universal Animation Library](https://quaternius.com) by Quaternius (CC0);
 `tools/make-anims.py` turns them into `js/anims.js`, and `js/rig.js` mixes them and builds the skin.
 
+Their heads (faces, necks, eyes, hair) come from [MakeHuman](http://www.makehumancommunity.org)'s free (CC0) human model:
+`tools/make-heads.py` mixes two invented faces, paints the skin, grows the beard, lays the braid over the shoulder and
+writes `js/heads.js` and `img/`. They blink and glance about. The cloak is one piece of cloth from the neck over the
+shoulders to the calves: it swings, streams behind a runner and lies over the arms wherever they go (`drawCloak` in
+`js/avatar.js`). Beyond about 12 metres each body switches to a version with a fifth of the triangles.
+
 Everyone (the dead, your partners and you) is drawn at 85% of the modelled size, so the halls feel roomier. Your eye
 sits exactly where your character's eyes are, standing, crouched or peeking, so first and third person show the same
 place: about 1.38 m up for the man and 1.31 m for the woman.
