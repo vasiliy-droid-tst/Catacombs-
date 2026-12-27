@@ -196,6 +196,16 @@ at camp cannot be used below, and its ammo counts only if you packed it.
 **Floors.** Floor 1 is above ground: **the old graveyard**, a walled yard at night under the moon, with crooked
 headstones, crosses, stone sarcophagi, dead trees and broken walls. Lamps burn at the gate and on the walls; the dead
 wander among the graves and bats circle overhead. The way down is inside the mausoleum at the far end.
+
+**One connected world.** The floors down to the next Gilded Hall lie side by side in one map, each deeper than the last, joined by
+square stairwells you really walk: down round the walls, and back up whenever you like. Nothing loads on the way: the next floor is
+built while you are on the stairs. What you killed stays dead and what you emptied stays empty when you come back. Only past a great
+foe do you leave for the next five floors.
+
+**Rooms.** Every room has its own kind, its own walls and its own light: painted chapels with pews and an altar, ossuaries walled with
+skulls, cellars, libraries, prison cells, burial niches, cisterns, columned tombs, black marble treasuries, and in the rock below them
+mines, mushroom caves, crystal caves, mossy ruins and buried temples. Corridors have vaulted roofs.
+
 Floor 2 is the old catacombs. Every floor below it is new for each expedition, and the deeper you go the less of it
 is built by hand:
 
@@ -205,9 +215,10 @@ is built by hand:
 - **Floor 9 and below: the drowned caves.** Wet, glistening rock, stalactites and stalagmites, and most of the floor
   under underground water: shallow streams along the tunnels and deep black pools in the caves.
 
-Every fifth floor is a great foe's hall. Each new floor is larger, with more and tougher dead and fewer wall torches. Each
-floor has a stairway down marked with glowing cyan runes (also cyan on the map). Stand at it and press F. In co-op
-nobody goes down alone: everyone still standing must be within 7 m of the stairs.
+Every fifth floor is a great foe's hall. Each new floor is larger, with more and tougher dead and fewer wall torches. The
+stairs to the next floor start in the east of each floor: just walk down. Behind each great foe is a gate marked with glowing cyan
+runes (also cyan on the map), to the next five floors. Stand at it and press F. In co-op nobody goes through it alone: everyone still
+standing must be within 7 m of it.
 
 **Treasure and supplies.** Chests, urns and the remains of earlier adventurers hold coins, gems, rings, goblets,
 crowns, idols, and supplies: food, bolts, shells, torches, bandages. The dead drop things too. Walk up and press F to
@@ -502,6 +513,11 @@ js/bots.js       computer-played partners: what to fight, where to go, aiming, b
 js/brain.js      the bots' optional commander: a local AI model through the OpenAI chat API
 js/items.js      everything you can carry: weights, values, the Pack, hunger and torch rules, loot tables
 js/floors.js     builds the graveyard and each floor below the old catacombs from the expedition's seed: rooms, tunnels, stairs, the dead, loot
+js/rooms.js      the kinds of rooms: their walls, height, light and what stands in them (no Babylon)
+js/world.js      lays five floors out as one map with stairwells between (no Babylon)
+js/land.js       builds the floor ahead a few milliseconds a frame, and takes down the ones you left
+js/props.js      models of the things in the rooms: barrels, bookcases, altars, bars, crystals, mushrooms
+js/texgen.js     the rooms' stone, fresco, bone, marble and wood pictures; js/texwork.js works them out in the background
 js/loot.js       chest, urn, remains and dropped-sack models
 js/perf.js       the performance overlay (F3)
 js/bestiary.js   models for the spider, ghoul, archer, bloater, necromancer, bat, drowned eel, armour and the Golden Knight

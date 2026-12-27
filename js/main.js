@@ -1,17 +1,19 @@
 // Catacombs: first-person crypt crawler test room. Babylon.js renderer, game rules in plain modules.
 import {
   Engine, Scene, Color3, Color4, Vector3, Matrix, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
-  TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion,
+  TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion, ShaderStore,
 } from '../vendor/babylon.js';
 import { lathe, loft, tube, deform } from './shapes.js';
-import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt, isWall, isOpen } from './map.js';
+import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt, isWall, isOpen, zoneAt, waterAt } from './map.js';
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
-import { buildLevel, makeFlame, setFlameQuality, forgetFlames } from './level.js';
+import { levelMats, prepareLooks, makeFlame, setFlameQuality } from './level.js';
+import { Land } from './land.js';
+import { makeWorld, partAt, stretchOf } from './world.js';
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
 import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, WEAPON_ITEM, loadSpeed, rollLoot, weightOf, valueOf } from './items.js';
 import { buildContainer } from './loot.js';
-import { createSkeleton, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch, BONES, BLEEDS, breakPlate, kickCorpses, setHealthScale } from './skeleton.js';
+import { createSkeleton, skeletonSteps, readyKind, updateSkeleton, hitSkeleton, killSkeleton, wake, showHitboxes, Debris, sever, snapSkeleton, puppetSkeleton, staggerSkeleton, flinch, BONES, BLEEDS, breakPlate, kickCorpses, setHealthScale } from './skeleton.js';
 import { bossParried, BOSS } from './boss.js';
 import { Blood } from './blood.js';
 import { ZONES } from './zones.js';
@@ -90,6 +92,10 @@ const AA_AT_LOAD = QUALITY[quality].aa;
 const engine = new Engine(canvas, QUALITY[quality].aa, { stencil: false, antialias: QUALITY[quality].aa, powerPreference: 'high-performance' }, false);
 const applyResolution = () => engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, QUALITY[quality].px));   // low: under one pixel per point
 applyResolution();
+// where two torches overlap the engine cuts the red off first and the stone turns greenish: scale the whole colour down
+// instead, so firelight stays the colour of fire
+{ const S = ShaderStore.ShadersStore, k = 'defaultPixelShader', cut = 'vec3 finalDiffuse=clamp(diffuseBase*diffuseColor+emissiveColor+vAmbientColor,0.0,1.0)*baseColor.rgb;';
+  if (S[k]?.includes(cut)) S[k] = S[k].replace(cut, 'vec3 finalDiffuse=max(diffuseBase*diffuseColor+emissiveColor+vAmbientColor,0.0);finalDiffuse=finalDiffuse/max(1.0,max(finalDiffuse.r,max(finalDiffuse.g,finalDiffuse.b)))*baseColor.rgb;'); }
 const scene = new Scene(engine);
 scene.clearColor = new Color4(0.018, 0.015, 0.012, 1);
 scene.fogMode = Scene.FOGMODE_EXP2;
@@ -106,28 +112,11 @@ camera.minZ = 0.03; camera.maxZ = 70; camera.fov = FOV;
 const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
 hemi.intensity = 0.1; hemi.diffuse = new Color3(0.42, 0.45, 0.6); hemi.groundColor = new Color3(0.12, 0.1, 0.09); hemi.specular = Color3.Black();
 
-// the floor you are on: the map grid (one object, refilled for each new floor, so everything holding it sees the
-// new one), and the meshes, lights and flames built from it
+// the map you are on: a whole stretch of floors in one grid (one object, refilled for each new stretch, so everything
+// holding it sees the new one), and what stands of it around you (land.js)
 const level = parseMap();
-let built = null, builtBits = null;
-// what the scene holds now, to tell afterwards what a floor added
-const sceneSnap = () => ({ meshes: new Set(scene.meshes), lights: new Set(scene.lights), ps: new Set(scene.particleSystems), nodes: new Set(scene.transformNodes) });
-function buildFloorMeshes() {
-  if (builtBits) {
-    for (const m of builtBits.meshes) m.dispose(false, false);
-    for (const l of builtBits.lights) l.dispose();
-    for (const p of builtBits.ps) p.dispose(false);      // (keep the flame textures: every torch shares them)
-    for (const n of builtBits.nodes) n.dispose();
-    forgetFlames(new Set(builtBits.ps));
-  }
-  const before = sceneSnap();
-  built = buildLevel(scene, level);
-  builtBits = {
-    meshes: scene.meshes.filter(m => !before.meshes.has(m)), lights: scene.lights.filter(l => !before.lights.has(l)),
-    ps: scene.particleSystems.filter(p => !before.ps.has(p)), nodes: scene.transformNodes.filter(n => !before.nodes.has(n)),
-  };
-}
-buildFloorMeshes();
+const built = { M: levelMats(scene), meshes: [], torches: [], stairs: [] };
+prepareLooks(scene);
 const glow = new GlowLayer('glow', scene, { mainTextureRatio: 0.4, blurKernelSize: 24 });
 glow.intensity = 1.1;
 
@@ -148,46 +137,35 @@ moonLight.diffuse = new Color3(0.55, 0.66, 0.95); moonLight.specular = new Color
 let ledgeAt = null;
 // how close to the open ledge you are (0 inside, 1 out on it): the wind, the echo and whether the sky is drawn
 // (only the first floor opens onto the mountain)
-const nearLedge = (x, z) => !ledgeAt ? 0 : Math.max(0, Math.min(1, 1 - (Math.hypot(x - ledgeAt.x, z - ledgeAt.z) - 6) / 14));
+const nearLedge = (x, z) => !ledgeAt || floor.depth !== 2 ? 0 : Math.max(0, Math.min(1, 1 - (Math.hypot(x - ledgeAt.x, z - ledgeAt.z) - 6) / 14));
 // the graveyard by night: moonlight over everything out in the open (dimmer inside the mausoleum), a thinner
 // blue-grey mist instead of the catacombs' brown murk
 const NIGHT = { fog: new Color3(0.045, 0.05, 0.068), murk: new Color3(0.018, 0.015, 0.012), moon: new Color3(0.5, 0.58, 0.82), lamp: new Color3(0.42, 0.45, 0.6) };
 let nightK = 0;
 function nightTick(outK, dt) {
-  const want = level.surface ? 0.35 + 0.65 * outK : 0;
+  const want = outK >= 0 && floor.surface ? 0.35 + 0.65 * outK : 0;
   nightK += (want - nightK) * Math.min(1, dt * 3);
-  if (!level.surface && nightK < 0.002) nightK = 0;
+  if (!want && nightK < 0.002) nightK = 0;
   hemi.intensity = 0.1 + 0.42 * nightK;
   Color3.LerpToRef(NIGHT.lamp, NIGHT.moon, nightK, hemi.diffuse);
   scene.fogDensity = 0.08 - 0.042 * nightK;
   Color3.LerpToRef(NIGHT.murk, NIGHT.fog, nightK, scene.fogColor);
   scene.clearColor.set(scene.fogColor.r, scene.fogColor.g, scene.fogColor.b, 1);
 }
-function lightFloor() {
-  const ledgeCells = [];
-  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (isLedge(charAt(level, c, r))) ledgeCells.push(cellCenter(c, r));
-  ledgeAt = ledgeCells.length ? ledgeCells.reduce((a, p) => ({ x: a.x + p.x / ledgeCells.length, z: a.z + p.z / ledgeCells.length }), { x: 0, z: 0 }) : null;
-  moonLight.setEnabled(!!ledgeAt);
-  if (ledgeAt) {
-    moonLight.position.set(ledgeAt.x + 4, heightAt(level, ledgeAt.x, ledgeAt.z) + 8, ledgeAt.z + 5);
-    built.torches.push({ light: moonLight, pos: moonLight.position, base: 2.4, seed: 0, moon: true });   // lit chunks picked like a wall torch's
-  }
-  // each wall torch lights only the level chunks near it, so no surface needs more than a handful of lights
-  for (const t of built.torches) {
-    t.light.excludedMeshes = built.meshes.filter(m => {
-      const bb = m.getBoundingInfo().boundingBox;
-      const cx = Math.max(bb.minimumWorld.x, Math.min(t.pos.x, bb.maximumWorld.x));
-      const cz = Math.max(bb.minimumWorld.z, Math.min(t.pos.z, bb.maximumWorld.z));
-      return Math.hypot(cx - t.pos.x, cz - t.pos.z) > t.light.range;
-    });
-  }
-  // moonlight stops at the cave mouth: nothing deeper inside than the passage to the ledge
-  if (ledgeAt) {
-    const ledgeZ0 = Math.min(...ledgeCells.map(p => p.z)) - CELL / 2;
-    moonLight.excludedMeshes.push(...built.meshes.filter(m => !moonLight.excludedMeshes.includes(m) && m.getBoundingInfo().boundingBox.maximumWorld.z < ledgeZ0 - 4));
-  }
+// the ledge on the mountain, if this stretch has one: its moonlight counts as one more wall torch of that floor
+let ledgeZ0 = 0;
+function findLedge() {
+  const cells = [];
+  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (isLedge(charAt(level, c, r))) cells.push(cellCenter(c, r));
+  ledgeAt = cells.length ? cells.reduce((a, p) => ({ x: a.x + p.x / cells.length, z: a.z + p.z / cells.length }), { x: 0, z: 0 }) : null;
+  moonLight.setEnabled(false);
+  if (!ledgeAt) return;
+  ledgeZ0 = Math.min(...cells.map(p => p.z)) - CELL / 2;
+  ledgeAt.zone = zoneAt(level, Math.floor(ledgeAt.x / CELL), Math.floor(ledgeAt.z / CELL));
+  moonLight.position.set(ledgeAt.x + 4, heightAt(level, ledgeAt.x, ledgeAt.z) + 8, ledgeAt.z + 5);
 }
-lightFloor();
+// moonlight stops at the cave mouth: nothing deeper inside than the passage to the ledge
+const moonTorch = { light: moonLight, pos: moonLight.position, base: 2.4, seed: 0, moon: true, skip: m => m.getBoundingInfo().boundingBox.maximumWorld.z < ledgeZ0 - 4 };
 
 // held items render after the world (own depth), so they never poke into walls
 const held = new TransformNode('held', scene); held.parent = camera;
@@ -639,8 +617,11 @@ function posePump(dt) {
 }
 
 torchLight.excludedMeshes = heldMeshes;
-const keepHeldFromTorches = () => { for (const t of built.torches) t.light.excludedMeshes.push(...heldMeshes); };
-keepHeldFromTorches();
+const land = new Land(scene, level, built, heldMeshes, {
+  extra: z => ledgeAt?.zone === z ? [moonTorch] : [],
+  ready: z => { for (const l of loot) if (l.zone === z) lootModel(l, true); },
+  gone: z => { if (ledgeAt?.zone === z) moonLight.setEnabled(false); for (const l of loot) if (l.zone === z) lootModel(l, false); },
+});
 const heldLight = new PointLight('heldLight', new Vector3(-0.15, 0.08, 0.45), scene);
 heldLight.parent = camera; heldLight.diffuse = new Color3(1, 0.6, 0.3); heldLight.specular = new Color3(0.5, 0.35, 0.2);
 heldLight.intensity = 1.1; heldLight.range = 1.8; heldLight.includedOnlyMeshes = heldMeshes;
@@ -700,11 +681,17 @@ const mirrors = MIRRORS.map((m, i) => {
     const eye = MeshBuilder.CreateSphere('mirrorSkullEye', { diameter: 0.04, segments: 4 }, scene);
     eye.parent = skull; eye.position.set(sx * 0.032, 0.0, -0.068); eye.material = M.dark; eye.isPickable = false;
   }
-  return { pos, normal, glass, dull, tex, holder, on: null };
+  return { pos, home: pos.clone(), normal, glass, dull, tex, holder, on: null };
 });
+// the mirrors hang in the old catacombs, wherever in the stretch that floor lies
+function hangMirrors() {
+  const p = land.world.parts.find(q => q.depth === 2); mirrorZone = p ? p.zone : 0;
+  if (p) for (const m of mirrors) { m.pos.set(m.home.x + p.oc * CELL, m.home.y + p.lift, m.home.z + p.or * CELL); m.holder.position.copyFrom(m.pos); m.tex.mirrorPlane = Plane.FromPositionAndNormal(m.pos, m.normal.scale(-1)); }
+}
 // only a mirror you are near and in front of renders its reflection; the rest show dull glass
-let mirrorsOn = true;      // the old mirrors hang only on the first floor
+let mirrorZone = 0;
 function updateMirrors() {
+  const mirrorsOn = mirrorZone && land.has(mirrorZone);
   for (const m of mirrors) {
     if (!mirrorsOn) { if (m.on !== false || m.holder.isEnabled()) { m.on = false; m.holder.setEnabled(false); } continue; }
     if (!m.holder.isEnabled()) { m.holder.setEnabled(true); m.on = null; }
@@ -950,14 +937,13 @@ function flowFor(p) {
   return flowCache.get(k);
 }
 // co-op: three abreast across the first cells of the tunnel, up to three rows deep (eight players)
-// deeper floors: the dry cells nearest the stairs you came down, two to a cell
+// elsewhere: the dry cells nearest the stairs you came down, two to a cell
 let spawnCells = null;
 const spawnFor = id => {
   if (dm) return dmSpawns()[(id * 3) % dmSpawns().length];
-  if (floor.depth === 2) { const c = cellCenter(level.start.c + (id % 3), level.start.r); return { x: c.x, z: c.z + [0, 0.9, -0.9][Math.floor(id / 3) % 3] }; }
   if (!spawnCells) {
-    const d = flowField(level, level.start.c, level.start.r), cs = [];
-    for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (d[r][c] < 6 && !waterDepth(level, cellCenter(c, r).x, cellCenter(c, r).z)) cs.push({ c, r, d: d[r][c] });
+    const d = flowField(level, level.start.c, level.start.r, 8), cs = [], z = zoneAt(level, level.start.c, level.start.r);
+    for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (d[r][c] < 6 && zoneAt(level, c, r) === z && !waterDepth(level, cellCenter(c, r).x, cellCenter(c, r).z)) cs.push({ c, r, d: d[r][c] });
     spawnCells = cs.sort((a, b) => a.d - b.d);
   }
   const q = spawnCells[Math.floor(id / 2) % spawnCells.length], cc = cellCenter(q.c, q.r);
@@ -997,72 +983,126 @@ let run = { seed: 0, deepest: 1 };
 let floor = { key: 'first', depth: 2, seed: 0, theme: 'first', name: 'The old catacombs' };
 const exped = () => !dm;
 let loot = [];            // { id, x, z, h, kind, items: [[item, n]], opened, empty, c: the model }
-// build a floor (if it isn't the one standing) and fill it: the dead, the loot, everyone at its start
-function enterFloor(depth, seed, lootList = null) {
+// lay out the stretch of floors this one belongs to (if it isn't the one standing) and fill it: the dead, the loot,
+// everyone at the start of that floor. A deathmatch and the boss rush have a single floor.
+// lootList, gone: what is left of a game already under way (the dead laid to rest and out of sight)
+function enterFloor(depth, seed, lootList = null, gone = []) {
+  while (making) raiseNext(player);
   for (const sk of skeletons || []) sk.root.dispose();
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
   for (const it of fireBolts) putOut(it);
-  const f = makeFloor(seed, depth), key = depth === 2 ? 'first' : seed + ':' + depth;
-  if (floor.key !== key) {
-    const fresh = parseMap(f.rows);
+  const alone = !exped() || depth === 0, first = alone ? depth : stretchOf(depth), key = `${seed}:${first}:${alone}`;
+  setLoot([]);
+  if (landKey !== key) {
+    landKey = key;
+    const w = makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra);
+    land.close();
     for (const k of Object.keys(level)) delete level[k];
-    Object.assign(level, fresh);
-    level.style = f.style || 'brick';
-    buildFloorMeshes(); lightFloor(); keepHeldFromTorches(); resyncLights();
-    for (const rp of remotes.values()) rp.avatar?.relight?.();
+    Object.assign(level, fresh, { world: w, style: 'brick' });
+    land.open(w); findLedge(); hangMirrors();
   }
-  level.start = f.start;
-  floor = { key, depth, seed, theme: f.theme, name: f.name, arena: f.arena };
-  mirrorsOn = depth === 2;
+  const part = land.world.parts.find(p => p.depth === depth) || land.world.parts[0];
+  level.start = part.start;
+  setFloor(part);
   spawnCells = null; dmSpawnList = null;
-  setLoot(lootList || f.loot.map((l, i) => { const cc = cellCenter(l.c, l.r), x = cc.x + l.dx, z = cc.z + l.dz; return [i, l.kind, x, z, heightAt(level, x, z), l.yaw, l.items, 0]; }));
+  const s0 = cellCenter(part.start.c, part.start.r);
+  land.here = part.zone; land.now(part.zone);
+  setLoot(lootList || land.world.parts.flatMap(p => p.loot).map((l, i) => { const cc = cellCenter(l.c, l.r), x = cc.x + l.dx, z = cc.z + l.dz; return [i, l.kind, x, z, heightAt(level, x, z), l.yaw, l.items, 0]; }));
   debris = new Debris(level);
   blood.clear(); clearShots();
-  // the dead the map spells out, then the ones it can't (newer kinds, armoured ones, the knight)
-  const list = [...level.skeletons, ...(f.spawns || [])];
-  skeletons = list.map((p, i) => {
-    const c = cellCenter(p.c, p.r);
-    const opts = { armored: p.armored, yaw: p.yaw };
-    if (p.kind === 'knight') opts.hpScale = bossScale();
-    return createSkeleton(scene, M, c.x, c.z, heightAt(level, c.x, c.z), i + 1, glow, p.kind, opts);
-  });
-  nextSkId = skeletons.length + 1;
+  skeletons = []; awake.clear(); goneIds = new Set(gone); nextSkId = 90001; lastTarget = null;
+  for (const p of land.world.parts) for (const k of p.monsters) readyKind(scene, M, k.kind, !!k.armored);
+  wakePart(part.zone); while (raiseNext(s0)) { /* all of them */ }
   bossSeen = null;
-  applyModelScale();
-  showHitboxes(skeletons, showZones);
   flowCache.clear(); skSnaps.clear();
   automap.reset(); automap.loot = loot;
   // everyone at the foot of the stairs, facing into the floor
   const sp = spawnFor(myId);
   Object.assign(player, { x: sp.x, z: sp.z, h: heightAt(level, sp.x, sp.z), vx: 0, vz: 0, vy: 0, mantle: null });
   const st = built.stairs.find(q => !q.down);
-  input.yaw = st ? Math.atan2(st.nx, st.nz) : Math.PI / 2; input.pitch = 0.05; player.face = input.yaw;
+  input.yaw = st ? Math.atan2(st.nx, st.nz) : part.f.yaw ?? Math.PI / 2; input.pitch = 0.05; player.face = input.yaw;
+  land.tick(0, player.x, player.z, 0);
   for (const rp of remotes.values()) {
     const q = spawnFor(rp.id);
     Object.assign(rp, { x: q.x, z: q.z, h: heightAt(level, q.x, q.z) });
     if (rp.bot) { rp.yaw = input.yaw; rp.bot.path = null; rp.bot.target = null; }
-    if (rp.avatar) rp.avatar.cur = null;
+    if (rp.avatar) { rp.avatar.cur = null; rp.avatar.relight?.(); }
   }
   $('downMsg').hidden = true;
   if (state === 'bag') { bagFrom = null; drawBag(); }
 }
+let landKey = '';
+const setFloor = p => { floor = { key: landKey, depth: p.depth, seed: run.seed, theme: p.theme, name: p.name, arena: p.arena, surface: p.surface, part: p }; };
+// which floor somebody is on
+const partOf = p => land.world && partAt(land.world, level, p.x, p.z);
+const depthOf = p => partOf(p)?.depth ?? floor.depth;
+
+// ---- the dead of each floor are there only while somebody is on it (or on the near half of its stairs). The host
+// says when they come and go; they keep their numbers (world.js), so every screen agrees
+const awake = new Map();       // zone -> { off: seconds since anyone was there, queue: still to be made }
+let goneIds = new Set(), making = null;
+function wakePart(z) {
+  const p = land.world.zones[z]; if (!p || p.link || awake.has(z)) return;
+  const here = new Set(skeletons.map(s => s.id));      // (one that followed somebody up the stairs)
+  awake.set(z, { off: 0, queue: p.monsters.filter(k => !goneIds.has(k.id) && !here.has(k.id)) });
+}
+// make the next one, nearest first, a few pieces at a time; false when there is nothing left to make
+function raiseNext(near) {
+  if (!making) {
+    const a = [...awake.values()].find(q => q.queue.length); if (!a) return false;
+    let b = 0, bd = 1e9; a.queue.forEach((k, i) => { const c = cellCenter(k.c, k.r), d = Math.hypot(c.x - near.x, c.z - near.z); if (d < bd) { bd = d; b = i; } });
+    const [k] = a.queue.splice(b, 1), c = cellCenter(k.c, k.r), opts = { armored: k.armored, yaw: k.yaw };
+    if (k.kind === 'knight') opts.hpScale = bossScale();
+    making = { k, it: skeletonSteps(scene, M, c.x, c.z, heightAt(level, c.x, c.z), k.id, glow, k.kind, opts) };
+  }
+  const r = making.it.next(); if (!r.done) return true;
+  const sk = r.value, { k } = making; making = null;
+  sk.root.scaling.setAll((sk.st.scale || 1) * modelK);
+  sk.waterY = waterAt(level, k.c, k.r);
+  skeletons.push(sk); showHitboxes([sk], showZones);
+  return true;
+}
+function putAway(sk) {
+  if (sk.body.dead || sk.spawn) goneIds.add(sk.id);
+  sk.away = true; skSnaps.delete(sk.id); if (lastTarget === sk) lastTarget = null;
+  for (const b of bots()) if (b.bot.target === sk) b.bot.target = null;
+  for (const c of sk.root.getDescendants()) { const i = stuck.indexOf(c); if (i >= 0) stuck.splice(i, 1); }
+  sk.root.dispose(); skeletons.splice(skeletons.indexOf(sk), 1);
+}
+function floorsTick(dt) {
+  const p = partOf(player);
+  if (p && p !== floor.part) { setFloor(p); if (p.depth > run.deepest) run.deepest = p.depth; arrived(); }
+  raiseNext(player);
+  if (!isHost()) return;
+  const wanted = new Set(allPlayers().map(q => partOf(q)?.zone).filter(Boolean));
+  for (const z of wanted) if (!awake.has(z)) { wakePart(z); if (net) net.send({ t: 'wake', z, gone: [...goneIds] }); } else awake.get(z).off = 0;
+  for (const [z, a] of awake) if (!wanted.has(z) && (a.off += dt) > 5) {
+    awake.delete(z);
+    const list = skeletons.filter(s => !wanted.has(partOf(s)?.zone) && !awake.has(partOf(s)?.zone)); for (const s of list) putAway(s);
+    if (net) net.send({ t: 'asleep', z, ids: list.map(s => s.id), gone: [...goneIds] });
+  }
+}
 // the loot on the wire and in the world: [id, kind, x, z, h, yaw, items, opened]
 const lootWire = () => loot.map(l => [l.id, l.kind, +l.x.toFixed(2), +l.z.toFixed(2), +l.h.toFixed(2), +l.yaw.toFixed(2), l.items, l.opened ? 1 : 0]);
 function setLoot(list) {
-  for (const l of loot) l.c.dispose();
+  for (const l of loot) lootModel(l, false);
   loot = [];
   for (const e of list) addLoot(...e);
   automap.loot = loot;
 }
 function addLoot(id, kind, x, z, h, yaw, items, opened = 0) {
-  const l = { id, kind, x, z, h, yaw, items: items.map(([k, n]) => [k, n]), opened: !!opened, empty: false, c: buildContainer(scene, kind, x, h, z, yaw) };
-  loot.push(l); lootChanged(l);
+  const l = { id, kind, x, z, h, yaw, items: items.map(([k, n]) => [k, n]), opened: !!opened, empty: false, c: null, zone: zoneAt(level, Math.floor(x / CELL), Math.floor(z / CELL)) };
+  loot.push(l); if (land.has(l.zone)) lootModel(l, true); lootChanged(l);
   return l;
+}
+// chests and urns stand only where the floor itself does
+function lootModel(l, on) {
+  if (on && !l.c) { l.c = buildContainer(scene, l.kind, l.x, l.h, l.z, l.yaw); l.c.setState(l.opened, l.empty); } else if (!on && l.c) { l.c.dispose(); l.c = null; }
 }
 function lootChanged(l) {
   l.empty = !l.items.length;
-  l.c.setState(l.opened, l.empty);
+  l.c?.setState(l.opened, l.empty);
   if (bagFrom === l && state === 'bag') drawBag();
 }
 const nextLootId = () => loot.reduce((m, l) => Math.max(m, l.id), -1) + 1;
@@ -1111,7 +1151,7 @@ function kickTick(dt) {
 // ------------------------------------------------------------------ the dead that join later
 // (raised by a necromancer, or the next foe of the boss rush). The host makes them and tells everyone; ids keep
 // counting up so every screen agrees.
-let nextSkId = 1;
+let nextSkId = 90001;
 // a great foe is tougher with more of you: each extra person adds 70% (a bot 35%)
 function bossScale() {
   const ps = allPlayers(), humans = ps.filter(p => !p.bot).length, bts = ps.length - humans;
@@ -1121,6 +1161,7 @@ function spawnMonster(kind, x, z, opts = {}, id = null) {
   const sk = createSkeleton(scene, M, x, z, heightAt(level, x, z), id ?? nextSkId, glow, kind, opts);
   nextSkId = Math.max(nextSkId, sk.id + 1);
   sk.spawn = { kind, x, z, ...opts };
+  sk.waterY = waterAt(level, Math.floor(x / CELL), Math.floor(z / CELL));
   if (opts.raisedBy) sk.raisedBy = opts.raisedBy;
   applyModelScale?.();
   showHitboxes([sk], showZones);
@@ -1233,7 +1274,7 @@ function dropsTick() {
     sk.deadAt ??= stats.t;
     if (stats.t - sk.deadAt < 1.2) continue;
     sk.looted = true;
-    const items = rollLoot(Math.random, floor.depth, sk.kind);
+    const items = rollLoot(Math.random, depthOf(sk), sk.kind);
     if (items.length) lootDrop(sk.x, sk.z, heightAt(level, sk.x, sk.z), items);
   }
 }
@@ -1356,7 +1397,8 @@ function interact() {
 }
 // host: everyone still standing must be at the stairs, and nobody left lying on the floor
 function tryDescend(by) {
-  const st = built.stairs.find(q => q.down); if (!st) return;
+  const sc = level.stairs.find(q => q.down); if (!sc) return;
+  const st = cellCenter(sc.c, sc.r);
   const humans = allPlayers().filter(p => !p.bot);
   const down = allPlayers().filter(p => p.dead);
   const far = humans.filter(p => !p.dead && Math.hypot(p.x - st.x, p.z - st.z) > 7);
@@ -2642,6 +2684,7 @@ function tick(dt) {
   perf.lap('player');
   const w = world();
   if (!isGuest()) for (const p of w.players) p.lit = isLit(p);
+  floorsTick(dt);
   botsTick(dt);
   perf.lap('bots');
   for (const sk of skeletons) {
@@ -2826,11 +2869,13 @@ function render(dt, cmd) {
   sound.setListener(player.x, player.z, input.yaw);
   // the open night beyond the ledge (only drawn when you are near it) and the water's slow ripples
   // (in the graveyard the sky is always there: full out under it, a little from inside the mausoleum)
-  const outK = level.surface ? (isOpen(charAt(level, Math.floor(player.x / CELL), Math.floor(player.z / CELL))) ? 1 : 0.3) : nearLedge(player.x, player.z);
+  const under = !land.world?.zones[land.here] || !!land.world.zones[land.here].link;
+  const outK = under ? 0 : floor.surface ? (isOpen(charAt(level, Math.floor(player.x / CELL), Math.floor(player.z / CELL))) ? 1 : 0.3) : nearLedge(player.x, player.z);
   outside.root.setEnabled(outK > 0);
   if (outK > 0) outside.follow(camera.position);
-  nightTick(outK, dt);
-  sound.setPlace(outK, waterDepth(level, player.x, player.z) > 0 || player.h < -3.5 ? 1 : 0);
+  nightTick(under ? -1 : outK, dt);
+  land.tick(dt, player.x, player.z);
+  sound.setPlace(outK, under || waterDepth(level, player.x, player.z) > 0 || player.h - (floor.part?.lift || 0) < -3.5 ? 1 : 0);
   if (built.M.water.bumpTexture) { built.M.water.bumpTexture.uOffset += dt * 0.012; built.M.water.bumpTexture.vOffset += dt * 0.007; }
   sound.update(dt);
   // HUD timers
@@ -3423,7 +3468,7 @@ async function hostGame() {
     renderRoster();
     logLine(`${name} joined`, true);
     // joining a game already under way: bring them straight in
-    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), rush: rushWire(), ff: ffMode, diff });
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), awake: [...awake.keys()], gone: [...goneIds], rush: rushWire(), ff: ffMode, diff });
     sound.rattle(null);
     return rp;
   };
@@ -3531,7 +3576,7 @@ function onGuestMessage(m) {
     setDiff(DIFFS[m.diff] ? m.diff : 'normal');
     reveal = m.reveal !== false;
     newGame(m.seed ?? 0);
-    if (m.depth > 1 || m.loot) { enterFloor(m.depth ?? 1, run.seed, m.loot); run.deepest = Math.max(1, m.depth ?? 1); }
+    if (m.depth > 1 || m.loot) { enterFloor(m.depth ?? 1, run.seed, m.loot, Array.isArray(m.gone) ? m.gone : []); run.deepest = Math.max(1, m.depth ?? 1); for (const z of m.awake || []) wakePart(z); }
     if (m.rush && rush) Object.assign(rush, m.rush);
     spawnedFromWire(m.spawned);
     if (m.score) setScore(m.score);
@@ -3575,6 +3620,8 @@ function onGuestMessage(m) {
       else if (sk) playSkEvent(e.k, sk, e);
     }
   }
+  else if (m.t === 'wake') { for (const id of m.gone || []) goneIds.add(id); wakePart(m.z); }
+  else if (m.t === 'asleep') { for (const id of m.gone || []) goneIds.add(id); awake.delete(m.z); for (const id of m.ids || []) { const sk = skeletons.find(s => s.id === id); if (sk) putAway(sk); } }
   else if (m.t === 'spawn') { if (!skeletons.some(s => s.id === m.id)) spawnMonster(m.kind, m.x, m.z, m.opts, m.id); }
   else if (m.t === 'rush') { if (rush) { Object.assign(rush, m); delete rush.t; } updateHUD(); }
   else if (m.t === 'hitres') {
@@ -3594,7 +3641,7 @@ function onGuestMessage(m) {
   // the expedition
   else if (m.t === 'floor') { run.deepest = Math.max(run.deepest, m.depth); enterFloor(m.depth, run.seed, m.loot); arrived(); }
   else if (m.t === 'lootset') { const l = loot.find(q => q.id === m.id); if (l) { l.items = m.items; l.opened = !!m.opened; lootChanged(l); } }
-  else if (m.t === 'pile' && Array.isArray(m.e)) { const old = loot.find(q => q.id === m.e[0]); if (old) { old.c.dispose(); loot.splice(loot.indexOf(old), 1); } addLoot(...m.e); }
+  else if (m.t === 'pile' && Array.isArray(m.e)) { const old = loot.find(q => q.id === m.e[0]); if (old) { lootModel(old, false); loot.splice(loot.indexOf(old), 1); } addLoot(...m.e); }
   else if (m.t === 'got' && ITEMS[m.item]) addToPack(m.item, m.n);
   else if (m.t === 'gift' && ITEMS[m.item]) addToPack(m.item, m.n, `${nameOf(m.from)} gives you`);
   else if (m.t === 'note' && typeof m.text === 'string') logLine(m.text.slice(0, 140));
@@ -3651,7 +3698,7 @@ window.__cata = {
   hurt: (dmg, sk = skeletons[0], target = player) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target }); flushEvents(); },
   // the expedition (tests)
   get floor() { return floor; }, get loot() { return loot; }, get run() { return run; }, get built() { return built; },
-  enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,
+  land, awake, flowFor, fakeNet(n, id = 0) { net = n; myId = id; }, onGuestMessage, onHostMessage, makeRemote, lootWire, spawnedWire, get gone() { return goneIds; }, enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,
   takeItem, dropItem, giveItem, enterGame, get campPack() { return campPack; },
   // monsters, blood and the boss rush (tests)
   botShoot, botBlow, canHurt, get ffMode() { return ffMode; }, setFF: m => { ffMode = m; },

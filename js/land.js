@@ -1,0 +1,85 @@
+// Keeps the walls around you standing. The map of a whole stretch of floors is known from the start (world.js), but only
+// the piece you are in and the ones next to it are built: a floor goes up bit by bit, a few milliseconds a frame,
+// while you walk down the stairs to it, and comes down again a while after you left.
+import { buildSteps, forgetFlames } from './level.js';
+import { zoneAt, CELL } from './map.js';
+import { awakeFor } from './world.js';
+
+const KEEP = 4;         // seconds a piece stands after nobody needs it
+const LIT = 36;         // metres: wall torches further off than this give no light (the murk hides them anyway)
+
+export class Land {
+  // built: what everything else reads: { torches, stairs, meshes }. hooks: { ready(zone), gone(zone), extra(zone): more lights }
+  constructor(scene, level, built, held, hooks) { Object.assign(this, { scene, level, built, held, hooks }); this.slots = new Map(); this.jobs = []; this.world = null; this.litT = 0; }
+  open(world) { this.close(); this.world = world; }
+  close() { for (const z of [...this.slots.keys()]) this.drop(z, true); this.jobs.length = 0; }
+  has(z) { return !!this.slots.get(z)?.done; }
+  // everything about a piece at once (where you start)
+  now(z) { this.want(z); const s = this.slots.get(z); while (!s.done) this.step(s); }
+  want(z) { if (!this.slots.has(z)) this.slots.set(z, { z, it: this.make(z), bits: { meshes: new Set(), lights: new Set(), ps: new Set(), nodes: new Set() }, off: 0, done: false }); this.slots.get(z).off = 0; }
+  // one small step, noting what it added to the scene
+  step(s) {
+    const { scene } = this, src = { meshes: scene.meshes, lights: scene.lights, ps: scene.particleSystems, nodes: scene.transformNodes }, was = {};
+    for (const k in src) was[k] = new Set(src[k]);
+    const r = s.it.next();
+    for (const k in src) { for (const o of src[k]) if (!was[k].has(o)) s.bits[k].add(o); }
+    if (r.done) s.done = true;
+  }
+  *make(z) {
+    const { scene, level, built } = this, b = yield* buildSteps(scene, level, z), s = this.slots.get(z);
+    s.b = b; for (const m of b.meshes) m.zone = z; for (const t of b.torches) t.light.setEnabled(false);
+    b.torches.push(...(this.hooks.extra?.(z) || []));
+    for (const t of b.torches) t.zone = z;
+    // each light reaches only the walls near it, so no surface needs more than a handful of lights: the new lights...
+    const all = [...built.meshes, ...b.meshes];
+    for (const t of b.torches) { t.light.excludedMeshes = [...all.filter(m => far(t, m)), ...this.held]; yield; }
+    // ... and the ones already burning, against the new walls
+    for (const t of built.torches) { t.light.excludedMeshes.push(...b.meshes.filter(m => far(t, m))); yield; }
+    built.meshes.push(...b.meshes); built.torches.push(...b.torches); built.stairs.push(...b.stairs);
+    this.litT = 0;
+    this.hooks.ready?.(z);
+  }
+  drop(z, quick = false) {
+    const s = this.slots.get(z), { built } = this; if (!s) return;
+    this.slots.delete(z); this.hooks.gone?.(z);
+    const ms = new Set(s.b?.meshes || []), ts = new Set(s.b?.torches || []), st = new Set(s.b?.stairs || []);
+    for (const [k, gone] of [['meshes', ms], ['torches', ts], ['stairs', st]]) { const keep = built[k].filter(o => !gone.has(o)); built[k].length = 0; built[k].push(...keep); }
+    for (const m of s.bits.meshes) if (!m.isDisposed()) m.dispose(false, false);
+    for (const l of s.bits.lights) l.dispose();
+    for (const p of s.bits.ps) p.dispose(false);      // (keep the flame textures: every torch shares them)
+    for (const n of s.bits.nodes) if (!n.isDisposed()) n.dispose();
+    forgetFlames(s.bits.ps);
+    // the lights left standing forget the walls that went
+    if (!quick) for (const t of built.torches) this.jobs.push(() => { if (built.torches.includes(t)) t.light.excludedMeshes = t.light.excludedMeshes.filter(m => !ms.has(m)); });
+  }
+  // every frame: where you are, and how many milliseconds may go into it
+  tick(dt, x, z, ms = 5) {
+    if (!this.world) return;
+    const { level } = this, here = zoneAt(level, Math.floor(x / CELL), Math.floor(z / CELL)), t0 = performance.now();
+    if (here) this.here = here;
+    const need = awakeFor(this.world, this.here), q = this.world.zones[this.here];
+    // the piece you stand in first, then the way you are going
+    need.sort((a, b) => Math.abs(a - this.here) - Math.abs(b - this.here) || b - a);
+    for (const k of need) this.want(k);
+    if (!this.has(this.here)) this.now(this.here);
+    for (const s of [...this.slots.values()]) if (!need.includes(s.z) && (s.off += dt) > KEEP) { this.drop(s.z); break; }
+    // near the bottom (or the top) of the stairs the floor there has to be ready
+    if (q?.link) { const gx = (q.to.oc) * CELL, near = gx - x < 12 ? q.to.zone : x - (q.from.oc + q.from.W) * CELL < 9 ? q.from.zone : 0; if (near && !this.has(near)) ms = Math.max(ms, 16); }
+    const todo = need.map(k => this.slots.get(k)).filter(s => !s.done);
+    for (const s of todo) while (!s.done && performance.now() - t0 < ms) this.step(s);
+    while (this.jobs.length && performance.now() - t0 < ms) this.jobs.shift()();
+    // which torches cast light: the near ones (at most two change in a frame)
+    if ((this.litT -= dt) <= 0) {
+      let n = 0;
+      for (const t of this.built.torches) { const on = Math.hypot(t.pos.x - x, t.pos.z - z) < LIT; if (t.light.isEnabled() !== on) { t.light.setEnabled(on); if (++n >= 2) break; } }
+      if (!n) this.litT = 0.5;
+    }
+  }
+}
+function far(t, m) {
+  if (t.skip?.(m)) return true;
+  const bb = m.getBoundingInfo().boundingBox;
+  const cx = Math.max(bb.minimumWorld.x, Math.min(t.pos.x, bb.maximumWorld.x)), cz = Math.max(bb.minimumWorld.z, Math.min(t.pos.z, bb.maximumWorld.z));
+  // (floors lie side by side: a light must not shine through the rock into the next one, only a little way past the join)
+  return Math.hypot(cx - t.pos.x, cz - t.pos.z) > (m.zone === t.zone ? t.light.range : t.glow || t.moon ? 0 : 4);
+}

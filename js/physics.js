@@ -27,6 +27,12 @@ export function blocked(level, x, z, r, h, others = null, self = null) {
       const px = bx + CELL / 2, pz = bz + CELL / 2;
       if ((x - px) ** 2 + (z - pz) ** 2 < (r + TREE_R) ** 2) return true;
     }
+    // furniture, railings and bars: round { x, z, r } or square { x0, z0, x1, z1 }, solid from y0 up to y1
+    const things = level.solids?.[cc + ',' + rr];
+    if (things) for (const s of things) {
+      if (h > s.y1 - 0.05 || h + 1.5 < s.y0) continue;
+      if (s.r ? (x - s.x) ** 2 + (z - s.z) ** 2 < (r + s.r) ** 2 : circleBox(x, z, r, s.x0, s.z0, s.x1, s.z1)) return true;
+    }
     // sarcophagi are solid through their height in heightAt: too tall to step onto, but you can climb up
   }
   // cannot climb more than a step (checks the centre and four points round the rim)

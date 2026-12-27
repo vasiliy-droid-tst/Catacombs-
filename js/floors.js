@@ -5,6 +5,7 @@
 // fuller of the dead, with richer treasure and fewer supplies. No Babylon here (tested in node).
 import { MAP } from './map.js';
 import { rollLoot } from './items.js';
+import { newBits, dealKinds, furnish, TUNNELS } from './rooms.js';
 
 export const THEMES = ['catacomb', 'crypt', 'burrow', 'grotto'];
 export const BOSS_EVERY = 5;                 // a great foe waits at the bottom of every fifth floor
@@ -72,9 +73,9 @@ function stairSpot(g, cells, rand, avoid = null) {
 }
 
 // floor 1: the hand-built level, with its supplies and treasure scattered from the seed
-function firstFloor(seed) {
+function firstFloor(seed, ways) {
   const rand = rng(seed ^ 0x51ed);
-  const rows = MAP, g = rows.map(r => r.split(''));
+  const g = MAP.map(r => r.split(''));
   let start = null, exit = null;
   for (let r = 0; r < g.length; r++) for (let c = 0; c < g[0].length; c++) { if (g[r][c] === 'P') start = { c, r }; if (g[r][c] === 'D') exit = { c, r }; }
   const cells = [];
@@ -107,14 +108,33 @@ function firstFloor(seed) {
   }
   const deepW = []; for (let r = 0; r < g.length; r++) for (let c = 0; c < g[0].length; c++) if (g[r][c] === 'W') deepW.push([c, r]);
   if (deepW.length) { const [c, r] = deepW[Math.floor(rand() * deepW.length)]; spawns.push({ c, r, kind: 'lurker' }); }
-  return { depth: 2, theme: 'first', style: 'brick', name: FLOOR_NAMES.first, rows, start, exit, loot, spawns };
+  // joined to the floors above and below: in from the west beside where you used to start, out to the east where the
+  // stairs down were
+  let inAt = null, outAt = null;
+  if (ways.west) { g[start.r][0] = '.'; inAt = { c: 0, r: start.r, ch: '.' }; }
+  if (ways.east) { for (let c = exit.c; c < g[0].length; c++) g[exit.r][c] = 'd'; outAt = { c: g[0].length - 1, r: exit.r, ch: 'd' }; }
+  // what each part of it is built of
+  const bits = newBits(), W = g[0].length;
+  for (let r = 0; r < g.length; r++) for (let c = 0; c < W; c++) {
+    const ch = g[r][c]; if ('#NTDU~e8'.includes(ch)) continue;
+    let l = 'brick';
+    if ('dwWo123456'.includes(ch)) l = 'cave';
+    else if ('lsbOXzgh'.includes(ch)) l = 'ashlar';
+    else if (ch === 'v') l = r < 14 ? 'ashlar' : 'cobble';
+    else if (r <= 2) l = 'fresco';                                          // the long hall you come into
+    else if (c >= 9 && c <= 13 && r >= 3 && r <= 11) l = 'ossuary';           // the two chambers in the middle
+    else if (c <= 7 && r >= 9) l = 'cobble';                                 // the cellars in the west
+    else if (c >= 14 && r >= 7) l = 'mossy';                                // and the wet ones in the east
+    bits.look[`${c},${r}`] = l;
+  }
+  return { depth: 2, theme: 'first', style: 'brick', name: FLOOR_NAMES.first, rows: g.map(r => r.join('')), start, exit, loot, spawns, bits, inAt, outAt, F: '.' };
 }
 
 // floor 1: the graveyard above the catacombs, under the night sky. A wall all round, the gate (where you come in)
 // in the south, a mausoleum in the north with the stairs down at the back; graves in rows, a few sarcophagi and dead
 // trees, broken walls; the dead climbing out of the ground, bats round the mausoleum.
 //   y  grass   j  a gravel path   Y  a sarcophagus out in the open   q  a dead tree   (all open to the sky)
-function surfaceFloor(seed) {
+function surfaceFloor(seed, ways) {
   const rand = rng((seed * 7919 + 17) >>> 0);
   const ri = (a, b) => a + Math.floor(rand() * (b - a + 1));
   const W = 21, H = 19, g = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => x === 0 || y === 0 || x === W - 1 || y === H - 1 ? '#' : 'y'));
@@ -166,13 +186,16 @@ function surfaceFloor(seed) {
   put(cx + (rand() < 0.5 ? -1 : 1), 2, 'chest');
   for (let k = 0, n = 0; k < 200 && n < 5; k++) { const [x, y] = grass[ri(0, grass.length - 1)]; if (!busy.has(`${x},${y}`) && !loot.some(l => l.c === x && l.r === y) && dist[y][x] > 3) { put(x, y, 'urn'); n++; } }
   for (let k = 0, n = 0; k < 200 && n < 2; k++) { const [x, y] = grass[ri(0, grass.length - 1)]; if (!busy.has(`${x},${y}`) && !loot.some(l => l.c === x && l.r === y) && dist[y][x] > 6) { put(x, y, 'remains'); n++; } }
-  return { depth: 1, theme: 'surface', style: 'brick', name: FLOOR_NAMES.surface, rows: g.map(r => r.join('')), start, exit: { c: cx, r: 1 }, loot, spawns, surface: true };
+  const bits = newBits();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!'#NTDU'.includes(g[y][x])) bits.look[`${x},${y}`] = g[y][x] === '.' ? 'ashlar' : 'cobble';
+  return { depth: 1, theme: 'surface', style: 'brick', name: FLOOR_NAMES.surface, rows: g.map(r => r.join('')), start, exit: { c: cx, r: 1 }, loot, spawns, surface: true, bits,
+    outAt: ways.east ? { c: cx, r: 1, ch: '.', down: true } : null, F: '.', yaw: Math.PI };
 }
 
 // the Gilded Hall: a round arena under a high roof, pillars round its edge, the knight waiting in the middle; an
 // antechamber with supplies before it, the way down behind it (it opens when the knight falls).
 // rush: the arena alone, for the boss rush (main.js brings in each foe).
-function hallFloor(seed, depth, rush) {
+function hallFloor(seed, depth, rush, ways = {}) {
   const rand = rng((seed * 7919 + (rush ? 9973 : depth * 104729)) >>> 0);
   const W = 27, H = 27, F = 'l', g = Array.from({ length: H }, () => new Array(W).fill('#'));
   const cx = 13, cy = 10, R = 5.6;
@@ -195,28 +218,34 @@ function hallFloor(seed, depth, rush) {
     // the passage and the antechamber with the supplies laid out
     for (let y = cy + 5; y <= cy + 9; y++) g[y][cx] = F;
     for (let y = cy + 10; y <= cy + 13; y++) for (let x = cx - 2; x <= cx + 2; x++) g[y][x] = F;
-    g[cy + 14][cx] = 'U';
+    if (ways.west) for (let x = 0; x < cx - 2; x++) g[cy + 12][x] = F; else g[cy + 14][cx] = 'U';
     start = { c: cx, r: cy + 12 };
     put(cx - 2, cy + 10, 'chest', 'cache'); put(cx + 2, cy + 10, 'remains');
     put(cx - 2, cy + 13, 'urn'); put(cx + 2, cy + 13, 'urn');
-    for (let y = cy + 9; y <= cy + 14; y++) for (const x of [cx - 3, cx + 3]) if (g[y][x] === '#' && rand() < 0.5) g[y][x] = 'N';
+    for (let y = cy + 9; y <= cy + 14; y++) for (const x of [cx - 3, cx + 3]) if (rand() < 0.5 && g[y][x] === '#') g[y][x] = 'N';
     g[cy + 10][cx + 3] = 'T'; g[cy + 10][cx - 3] = 'T';
     spawns.push({ c: cx, r: cy - 1, kind: 'knight', yaw: 0, boss: true });
   }
   for (let k = 0; k < 6; k++) { const a = rand() * 6.28, d = 2 + rand() * 3, x = Math.round(cx + Math.sin(a) * d), y = Math.round(cy + Math.cos(a) * d); if (g[y][x] === F && !(x === cx && Math.abs(y - cy) < 2)) g[y][x] = 'b'; }
-  return { depth, theme: 'hall', name: FLOOR_NAMES[rush ? 'rush' : 'hall'], rows: g.map(r => r.join('')), start, exit: rush ? null : { c: cx, r: cy - 6 }, loot, spawns, boss: !rush, arena: { c: cx, r: cy } };
+  // black marble and gold; the arena's roof far overhead
+  const bits = newBits();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!'#NTDU'.includes(g[y][x])) { bits.look[`${x},${y}`] = 'marble'; if (y <= cy + 6) bits.roof[`${x},${y}`] = 7; }
+  for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + Math.PI / 4; bits.glows.push({ x: (cx + 0.5 + Math.sin(a) * 2.6) * 3, z: (cy + 0.5 + Math.cos(a) * 2.6) * 3, y: 3.6, color: [1, 0.74, 0.34], k: 0.9 }); }
+  return { bits, F, inAt: ways.west && !rush ? { c: 0, r: cy + 12, ch: F } : null, depth, theme: 'hall', name: FLOOR_NAMES[rush ? 'rush' : 'hall'], rows: g.map(r => r.join('')), start, exit: rush ? null : { c: cx, r: cy - 6 }, loot, spawns, boss: !rush, arena: { c: cx, r: cy } };
 }
 
-export function makeFloor(seed, depth) {
+// ways: { west, east }: whether it is joined there to the floor before and the one after (world.js), by a passage at
+// its edge, instead of by a stairway cut into a wall
+export function makeFloor(seed, depth, ways = {}) {
   if (depth === 0) return hallFloor(seed, 0, true);
-  if (depth <= 1) return surfaceFloor(seed);
-  if (depth === 2) return firstFloor(seed);
-  if (isBossFloor(depth)) return { ...hallFloor(seed, depth - 1, false), depth, style: 'brick' };
-  return carvedFloor(seed, depth);
+  if (depth <= 1) return surfaceFloor(seed, ways);
+  if (depth === 2) return firstFloor(seed, ways);
+  if (isBossFloor(depth)) return { ...hallFloor(seed, depth - 1, false, ways), depth, style: 'brick' };
+  return carvedFloor(seed, depth, ways);
 }
 // floors 3 and below (the generator still counts from the floor under the old catacombs, so its sizes and odds
 // run one behind the floor's number)
-function carvedFloor(seed, floorNo) {
+function carvedFloor(seed, floorNo, ways) {
   const depth = floorNo - 1;
   const rand = rng((seed * 7919 + depth * 104729) >>> 0);
   const ri = (a, b) => a + Math.floor(rand() * (b - a + 1));
@@ -259,25 +288,41 @@ function carvedFloor(seed, floorNo) {
 
   // start in the room nearest a corner, the way down in the room furthest from it
   const corner = [[0, 0], [W, 0], [0, H], [W, H]][ri(0, 3)];
-  const startRoom = rooms.reduce((a, o) => Math.hypot(o.cx - corner[0], o.cy - corner[1]) < Math.hypot(a.cx - corner[0], a.cy - corner[1]) ? o : a);
+  // (joined to the floor above: you come in from the west, so start in the westernmost room; the way on is in the east)
+  const startRoom = ways.west || ways.east ? rooms.reduce((a, o) => o.x < a.x ? o : a)
+    : rooms.reduce((a, o) => Math.hypot(o.cx - corner[0], o.cy - corner[1]) < Math.hypot(a.cx - corner[0], a.cy - corner[1]) ? o : a);
   const start = { c: startRoom.cx, r: startRoom.cy };
   let dist = bfs(g, start.c, start.r);
+  const busy0 = [];
   const roomCells = o => { const cs = []; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) if (g[y][x] === F) cs.push([x, y]); return cs; };
   const byFar = [...rooms].sort((a, b) => dist[b.cy][b.cx] - dist[a.cy][a.cx]);
-  let exit = null;
-  for (const o of byFar) { if (o === startRoom) continue; exit = stairSpot(g, roomCells(o), rand); if (exit) { exit.room = o; break; } }
-  const up = stairSpot(g, roomCells(startRoom), rand);
-  if (exit) g[exit.r][exit.c] = 'D';
+  let exit = null, inAt = null, outAt = null;
+  if (ways.east) {
+    const o = rooms.reduce((a, q) => q.x + q.w > a.x + a.w ? q : a), y = o.cy;
+    for (let x = W - 1; x > 0 && g[y][x] === '#'; x--) g[y][x] = F;
+    outAt = { c: W - 1, r: y, ch: F }; exit = { c: W - 1, r: y, fc: o.x + o.w - 1, fr: y, room: o };
+  } else for (const o of byFar) { if (o === startRoom) continue; exit = stairSpot(g, roomCells(o), rand); if (exit) { exit.room = o; break; } }
+  let up = null;
+  if (ways.west) { const y = startRoom.cy; for (let x = 0; x < W && g[y][x] === '#'; x++) g[y][x] = F; inAt = { c: 0, r: y, ch: F }; busy0.push(`${startRoom.x},${y}`); }
+  else up = stairSpot(g, roomCells(startRoom), rand);
+  if (exit && !outAt) g[exit.r][exit.c] = 'D';
   if (up) g[up.r][up.c] = 'U';
 
   // furnishing the rooms
-  const busy = new Set([`${start.c},${start.r}`]);
+  const busy = new Set([`${start.c},${start.r}`, ...busy0]);
   if (exit) busy.add(`${exit.fc},${exit.fr}`);
   if (up) busy.add(`${up.fc},${up.fr}`);
   // keep the cells just inside every doorway clear, so nothing blocks a way in
   const doorway = (x, y) => N4.some(([dx, dy]) => g[y + dy]?.[x + dx] === F && !rooms.some(o => x + dx >= o.x && x + dx < o.x + o.w && y + dy >= o.y && y + dy < o.y + o.h));
+  // every room its own kind; the tunnels between change as you go
+  const bits = newBits(), tl = TUNNELS[theme] || ['brick'];
+  dealKinds(rooms.filter(o => o !== startRoom), theme, rand);
+  const patch = {};
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (g[y][x] === F) { const k = Math.floor(x / 11) + ',' + Math.floor(y / 11); bits.look[`${x},${y}`] = patch[k] ??= tl[Math.floor(rand() * tl.length)]; }
   for (const o of rooms) {
     if (o === startRoom) continue;
+    furnish(o, g, F, bits, rand, { doorway, busy, wet: F === '.' ? 4 : F === 'l' ? 2.4 : 0 });
+    if (o.kind !== 'natural' && o.kind !== 'niches') continue;
     if (theme === 'crypt' && o.w >= 5 && o.h >= 5) {
       for (const [x, y] of [[o.x + 1, o.y + 1], [o.x + o.w - 2, o.y + 1], [o.x + 1, o.y + o.h - 2], [o.x + o.w - 2, o.y + o.h - 2]])
         if (g[y][x] === F && !doorway(x, y) && !busy.has(`${x},${y}`)) g[y][x] = 'O';
@@ -304,6 +349,19 @@ function carvedFloor(seed, floorNo) {
       if (N4.some(([dx, dy]) => 'wW'.includes(g[y + dy][x + dx])) && rand() < 0.55) g[y][x] = 'w';
     }
   }
+  // deep water always shelves: no sheer edge you could not climb out over
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (g[y][x] === 'W' && N4.some(([dx, dy]) => !'#NTDUwW~'.includes(g[y + dy][x + dx]))) g[y][x] = 'w';
+  // and no pillar or tomb may shut a part of the floor off: any that does goes
+  for (let k = 0; k < 40; k++) {
+    const d = bfs(g, start.c, start.r); let hit = null;
+    for (let y = 1; y < H - 1 && !hit; y++) for (let x = 1; x < W - 1 && !hit; x++) {
+      if (!'oOX'.includes(g[y][x])) continue;
+      const near = N4.map(([dx, dy]) => [x + dx, y + dy]).filter(([a, b]) => !'#NTDUoOX'.includes(g[b][a]));
+      if (near.some(([a, b]) => d[b][a] < Infinity) && near.some(([a, b]) => d[b][a] === Infinity)) hit = [x, y];
+    }
+    if (!hit) break;
+    g[hit[1]][hit[0]] = F; delete bits.lift[hit[0] + ',' + hit[1]];
+  }
   // the walls: burial niches, and torches (fewer the deeper you go)
   const wallCells = [];
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
@@ -311,7 +369,9 @@ function carvedFloor(seed, floorNo) {
     if (N4.some(([dx, dy]) => FLOORISH.has(g[y + dy][x + dx]))) wallCells.push([x, y]);
   }
   const niche = theme === 'catacomb' ? 0.22 : theme === 'crypt' ? 0.12 : 0;
-  for (const [x, y] of wallCells) if (rand() < niche) g[y][x] = 'N';
+  // (burial niches in the plain brick and stone only: the other rooms' walls have their own look)
+  const plain = new Set(['brick', 'cobble', 'ashlar', 'mossy']), propAt = new Set(bits.props.map(p => `${Math.floor(p.x / 3)},${Math.floor(p.z / 3)}`));
+  for (const [x, y] of wallCells) if (rand() < niche && N4.every(([dx, dy]) => g[y + dy][x + dx] === '#' || (plain.has(bits.look[`${x + dx},${y + dy}`]) && !propAt.has(`${x + dx},${y + dy}`)))) g[y][x] = 'N';
   const torches = Math.max(caveish ? 2 : 3, Math.round(rooms.length * (1.1 - depth * 0.08)));
   for (let k = 0, placed = 0; k < 400 && placed < torches; k++) {
     const [x, y] = wallCells[ri(0, wallCells.length - 1)];
@@ -319,6 +379,7 @@ function carvedFloor(seed, floorNo) {
     let nearT = false;
     for (let yy = y - 3; yy <= y + 3; yy++) for (let xx = x - 3; xx <= x + 3; xx++) if (g[yy]?.[xx] === 'T') nearT = true;
     if (nearT) continue;
+    if (N4.some(([dx, dy]) => propAt.has(`${x + dx},${y + dy}`)) && k < 200) continue;      // (not behind a bookcase)
     g[y][x] = 'T'; placed++;
   }
   // the dead: more, and tougher, the deeper you go; none in the room you arrive in
@@ -371,5 +432,5 @@ function carvedFloor(seed, floorNo) {
   // the treasure room by the way down always has a chest worth the walk
   if (exit) { const cs = roomCells(exit.room).filter(([x, y]) => free(x, y)); if (cs.length) { const [x, y] = cs[ri(0, cs.length - 1)]; put(x, y, 'chest'); } }
 
-  return { depth: floorNo, theme, style: STYLE[theme], name: FLOOR_NAMES[theme], rows: g.map(r => r.join('')), start, exit: exit && { c: exit.c, r: exit.r }, loot, spawns };
+  return { depth: floorNo, theme, style: STYLE[theme], name: FLOOR_NAMES[theme], rows: g.map(r => r.join('')), start, exit: exit && { c: exit.c, r: exit.r }, loot, spawns, bits, inAt, outAt, F, rooms: rooms.map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h, kind: o.kind })) };
 }

@@ -64,9 +64,11 @@ export class Automap {
     g.translate(-player.x / CELL * s, -player.z / CELL * s);
     const L = this.level;
     g.lineCap = 'round';
+    // only what lies near enough to show
+    const far = Math.ceil(Math.hypot(W, H) / 2 / s) + 1, pc = Math.floor(player.x / CELL), pr = Math.floor(player.z / CELL), near = (c, r) => Math.abs(c - pc) <= far && Math.abs(r - pr) <= far;
 
     // faint floor so explored space reads as a shape
-    for (let r = 0; r < L.H; r++) for (let c = 0; c < L.W; c++) {
+    for (let r = Math.max(0, pr - far); r <= Math.min(L.H - 1, pr + far); r++) for (let c = Math.max(0, pc - far); c <= Math.min(L.W - 1, pc + far); c++) {
       if (!this.seen[r][c]) continue;
       const ch = charAt(L, c, r);
       if (ch === '~') continue;      // the drop off the ledge: nothing to stand on
@@ -82,7 +84,7 @@ export class Automap {
     }
     // walls
     for (const sg of this.segs) {
-      if (!this.seen[sg.r][sg.c]) continue;
+      if (!near(sg.c, sg.r) || !this.seen[sg.r][sg.c]) continue;
       const [x0, y0, x1, y1] = sg.e;
       if (sg.kind === 'ledge') { g.strokeStyle = 'rgba(160,190,230,0.55)'; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 3 * dpr]); }
       else if (sg.kind === 'D' || sg.kind === 'U') { g.strokeStyle = sg.kind === 'D' ? 'rgba(90,210,255,0.95)' : 'rgba(225,205,160,0.5)'; g.lineWidth = 3.2 * dpr; g.setLineDash([]); }

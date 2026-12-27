@@ -80,10 +80,16 @@ const baseH = ch => FLOOR[ch] ?? (LOWER.has(ch) ? LOW : DEEPER.has(ch) ? DEEP : 
 const SPAWNS = { S: 'skeleton', s: 'skeleton', '1': 'skeleton', '6': 'skeleton', Z: 'zombie', z: 'zombie', '2': 'zombie', '5': 'zombie',
   G: 'goblin', g: 'goblin', '3': 'goblin', '8': 'goblin', H: 'brute', h: 'brute', '4': 'brute' };
 
-export function parseMap(rows = MAP) {
+// extra: what the joined-up world (world.js) knows about each cell besides its character (arrays of W x H cells):
+//   lift  metres added to the cell's height     roof  its ceiling's height (NaN: the usual one)
+//   look  what it is made of (level.js)         zone  which piece of the world it belongs to, from 1
+//   ramps { 'c,r': { d, top, bottom } } slopes, d the way down     solids { 'c,r': [things to bump into] }
+export function parseMap(rows = MAP, extra = {}) {
   const H = rows.length, W = rows[0].length;
+  const lift = extra.lift || null, at = (c, r) => lift && r >= 0 && c >= 0 && r < H && c < W ? lift[r * W + c] : 0;
   const grid = rows.map(r => r.split(''));
-  const level = { W, H, grid, start: null, skeletons: [], torches: [], niches: [], bones: [], pillars: [], tombs: [], ramps: {}, stairs: [], trees: [], surface: false };
+  const level = { W, H, grid, start: null, skeletons: [], torches: [], niches: [], bones: [], pillars: [], tombs: [], ramps: {}, stairs: [], trees: [], surface: false,
+    lift, roof: extra.roof || null, look: extra.look || null, zone: extra.zone || null, solids: extra.solids || null, shut: extra.shut || null };
   for (let r = 0; r < H; r++) {
     if (rows[r].length !== W) throw new Error(`map row ${r} has ${rows[r].length} cells, expected ${W}`);
     for (let c = 0; c < W; c++) {
@@ -104,13 +110,14 @@ export function parseMap(rows = MAP) {
   for (let c = 0; c < W; c++) {
     let r = 0;
     while (r < H) {
-      if (grid[r][c] !== 'v') { r++; continue; }
-      let r1 = r; while (r1 + 1 < H && grid[r1 + 1][c] === 'v') r1++;
-      const n = r1 - r + 1, top = baseH(charAt(level, c, r - 1)), bottom = baseH(charAt(level, c, r1 + 1));
-      for (let k = 0; k < n; k++) level.ramps[`${c},${r + k}`] = { top: top + (bottom - top) * k / n, bottom: top + (bottom - top) * (k + 1) / n };
+      if (grid[r][c] !== 'v' || extra.ramps?.[`${c},${r}`]) { r++; continue; }
+      let r1 = r; while (r1 + 1 < H && grid[r1 + 1][c] === 'v' && !extra.ramps?.[`${c},${r1 + 1}`]) r1++;
+      const n = r1 - r + 1, top = baseH(charAt(level, c, r - 1)) + at(c, r - 1), bottom = baseH(charAt(level, c, r1 + 1)) + at(c, r1 + 1);
+      for (let k = 0; k < n; k++) level.ramps[`${c},${r + k}`] = { d: 's', top: top + (bottom - top) * k / n, bottom: top + (bottom - top) * (k + 1) / n };
       r = r1 + 1;
     }
   }
+  Object.assign(level.ramps, extra.ramps);
   return level;
 }
 
@@ -118,6 +125,15 @@ export function charAt(level, c, r) {
   if (r < 0 || c < 0 || r >= level.H || c >= level.W) return '#';
   return level.grid[r][c];
 }
+// how far a cell of the joined-up world lies above or below the height its character stands for
+export const liftAt = (level, c, r) => level.lift && r >= 0 && c >= 0 && r < level.H && c < level.W ? level.lift[r * level.W + c] : 0;
+const cellH = (level, c, r) => baseH(charAt(level, c, r)) + liftAt(level, c, r);
+// which piece of the world a cell belongs to (0: solid rock)
+export const zoneAt = (level, c, r) => level.zone && r >= 0 && c >= 0 && r < level.H && c < level.W ? level.zone[r * level.W + c] : 0;
+// height on a slope at (fx, fz), fractions of the cell from its west and north edges
+export const slopeH = (rp, fx, fz) => { const t = rp.d === 'n' ? 1 - fz : rp.d === 'e' ? fx : rp.d === 'w' ? 1 - fx : fz; return rp.top + (rp.bottom - rp.top) * Math.min(1, Math.max(0, t)); };
+// the flood's surface over a cell
+export const waterAt = (level, c, r) => WATER + liftAt(level, c, r);
 export const isWall = (level, c, r) => WALLS.has(charAt(level, c, r));
 // walkable for navigation (pillars and tombs block a whole cell for the AI)
 export const isWalkable = (level, c, r) => { const ch = charAt(level, c, r); return !WALLS.has(ch) && ch !== 'O' && ch !== 'o' && ch !== 'X' && ch !== 'Y' && ch !== 'q' && ch !== '~'; };
@@ -127,39 +143,36 @@ export function heightAt(level, x, z) {
   const c = Math.floor(x / CELL), r = Math.floor(z / CELL);
   const ch = charAt(level, c, r);
   if (ch === 'v') {
-    const rp = level.ramps[`${c},${r}`];
-    const t = Math.min(1, Math.max(0, z / CELL - r));
-    return rp.top + (rp.bottom - rp.top) * t;
+    return slopeH(level.ramps[`${c},${r}`], x / CELL - c, z / CELL - r);
   }
   if (ch === 'X' || ch === 'Y') {          // standing on a sarcophagus lid
     const px = (c + 0.5) * CELL, pz = (r + 0.5) * CELL;
-    if (Math.abs(x - px) <= TOMB.hx + 0.06 && Math.abs(z - pz) <= TOMB.hz + 0.06) return baseH(ch) + TOMB.top;
+    if (Math.abs(x - px) <= TOMB.hx + 0.06 && Math.abs(z - pz) <= TOMB.hz + 0.06) return cellH(level, c, r) + TOMB.top;
   }
-  return baseH(ch);
+  return cellH(level, c, r);
 }
 // how deep the water is where you stand (0 when dry)
 export function waterDepth(level, x, z) {
   const ch = charAt(level, Math.floor(x / CELL), Math.floor(z / CELL));
-  return isWater(ch) ? WATER - baseH(ch) : 0;
+  return isWater(ch) ? WATER - baseH(ch) : 0;     // (both rise and fall together with the cell)
 }
 // height of a cell's ceiling at one of its corners, given the floor there: the upper halls and the crypt share one
 // roof, the cavern has its own lower one, a ramp down to it slopes its roof with the floor, the ledge has only sky
 export function ceilAt(level, c, r, floorH) {
-  const ch = charAt(level, c, r);
-  if (isLedge(ch) || OPEN.has(ch)) return SKY;
-  if (ch === 'v') return floorH >= LOW - 0.01 ? CEIL : Math.min(CEIL, floorH + 4);
-  return baseH(ch) < LOW - 0.01 ? DEEP_CEIL : CEIL;
+  const ch = charAt(level, c, r), up = liftAt(level, c, r);
+  if (isLedge(ch) || OPEN.has(ch)) return SKY + up;
+  const own = level.roof ? level.roof[r * level.W + c] : NaN;
+  if (own === own && own !== undefined) return own;
+  if (ch === 'v') return level.lift && level.ramps[`${c},${r}`].tall ? floorH + level.ramps[`${c},${r}`].tall : floorH - up >= LOW - 0.01 ? CEIL + up : Math.min(CEIL + up, floorH + 4);
+  return (baseH(ch) < LOW - 0.01 ? DEEP_CEIL : CEIL) + up;
 }
 // height of a cell's floor along one of its edges (dir: 'n','s','e','w'); used for risers and navigation
 export function edgeHeight(level, c, r, dir) {
   const ch = charAt(level, c, r);
   if (ch === 'v') {
-    const rp = level.ramps[`${c},${r}`];
-    if (dir === 'n') return rp.top;
-    if (dir === 's') return rp.bottom;
-    return (rp.top + rp.bottom) / 2;
+    return slopeH(level.ramps[`${c},${r}`], dir === 'w' ? 0 : dir === 'e' ? 1 : 0.5, dir === 'n' ? 0 : dir === 's' ? 1 : 0.5);
   }
-  return baseH(ch);
+  return cellH(level, c, r);
 }
 
 export const cellCenter = (c, r) => ({ x: (c + 0.5) * CELL, z: (r + 0.5) * CELL });
@@ -173,21 +186,43 @@ const DIRS = [
 ];
 export { DIRS };
 
-// can a walker go from cell a to neighbouring cell b? (dropping down is fine, climbing only a step)
+// can a walker go from cell a to neighbouring cell b? (dropping down is fine, unless it's a long fall; climbing only a step)
+const FALL = 2.6;
+// furniture in the way: which cells cannot be walked straight into from which (a bit for each side). Worked out once,
+// so that whoever follows the flow goes round a bookcase and not into it
+const BIT = { n: 1, s: 2, e: 4, w: 8 };
+export function shutEdges(level, R = 0.36) {
+  const shut = new Uint8Array(level.W * level.H), near = new Set();
+  for (const k in level.solids) { const [c, r] = k.split(',').map(Number); near.add(k); for (const d of DIRS) near.add(`${c + d.dc},${r + d.dr}`); }
+  for (const k of near) {
+    const [c, r] = k.split(',').map(Number); if (isWall(level, c, r)) continue;
+    const list = []; for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) list.push(...(level.solids[`${x},${y}`] || []));
+    for (const d of DIRS) for (let i = 0; i <= 12; i++) {
+      const x = (c + 0.5 + d.dc * i / 12) * CELL, z = (r + 0.5 + d.dr * i / 12) * CELL; if (isWall(level, Math.floor(x / CELL), Math.floor(z / CELL))) break;
+      const h = heightAt(level, x, z);
+      if (list.some(q => { if (h > q.y1 - 0.05 || h + 1.5 < q.y0) return false; const nx = q.r ? q.x : Math.max(q.x0, Math.min(x, q.x1)), nz = q.r ? q.z : Math.max(q.z0, Math.min(z, q.z1)); return Math.hypot(x - nx, z - nz) < R + (q.r || 0); })) { shut[r * level.W + c] |= BIT[d.out]; break; }
+    }
+  }
+  return shut;
+}
 export function canStep(level, ac, ar, d) {
   const bc = ac + d.dc, br = ar + d.dr;
   if (!isWalkable(level, bc, br)) return false;
-  return edgeHeight(level, bc, br, d.back) - edgeHeight(level, ac, ar, d.out) <= STEP;
+  if (level.shut && level.shut[ar * level.W + ac] & BIT[d.out]) return false;
+  const up = edgeHeight(level, bc, br, d.back) - edgeHeight(level, ac, ar, d.out);
+  return up <= STEP && up >= -FALL;
 }
 
 // distance field towards (tc, tr): dist[r][c] = steps a walker needs to reach the target
-export function flowField(level, tc, tr) {
+// (far: how many steps out it is worked out)
+export function flowField(level, tc, tr, far = 90) {
   const dist = Array.from({ length: level.H }, () => new Array(level.W).fill(Infinity));
   if (!isWalkable(level, tc, tr)) return dist;
   dist[tr][tc] = 0;
   const q = [[tc, tr]];
   for (let i = 0; i < q.length; i++) {
     const [c, r] = q[i];
+    if (dist[r][c] >= far) break;
     for (const d of DIRS) {
       const nc = c + d.dc, nr = r + d.dr;
       if (!isWalkable(level, nc, nr) || dist[nr][nc] !== Infinity) continue;

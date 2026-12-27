@@ -1,10 +1,12 @@
 // Builds the catacomb meshes from the map grid: floors, ceilings, walls, burial niches, ribs, decor and torches.
 import {
-  Mesh, MeshBuilder, VertexData, StandardMaterial, Color3, Vector3, PointLight, ParticleSystem, Color4, TransformNode, FresnelParameters,
+  Texture, DynamicTexture, Mesh, MeshBuilder, VertexData, StandardMaterial, Color3, Vector3, PointLight, ParticleSystem, Color4, TransformNode, FresnelParameters,
 } from '../vendor/babylon.js';
-import { CELL, CEIL, DIRS, charAt, isWall, edgeHeight, cellCenter, ceilAt, isWater, isLedge, isVoid, isOpen, WATER, SKY, YARD_WALL, HOUSE_WALL, TREE_R } from './map.js';
+import { heightAt, slopeH, zoneAt, waterAt, CELL, CEIL, DIRS, charAt, isWall, edgeHeight, cellCenter, ceilAt, isWater, isLedge, isVoid, isOpen, SKY, YARD_WALL, HOUSE_WALL, TREE_R } from './map.js';
 import { makeStone, makeRock, makeRipple, makeBone, makeSprite, makeWeb, makeSurface, rng } from './textures.js';
 import { TOMB, PILLAR_R } from './physics.js';
+import { TEXTURES, compute } from './texgen.js';
+import { buildProps } from './props.js';
 
 const CHUNK = 6;
 
@@ -20,13 +22,17 @@ function vnoise(x, y, z) {
 }
 const rockBump = (x, y, z) => vnoise(x * 0.6, y * 0.6, z * 0.6) * 0.6 + vnoise(x * 2.3 + 7, y * 2.3, z * 2.3) * 0.28 + vnoise(x * 5.1, y * 5.1 + 3, z * 5.1) * 0.12;
 
+const seen = (a, b, c, n) => Vector3.Dot(Vector3.Cross(b.subtract(a), c.subtract(b)), n) < 0;
 class Builder {
   // rough: { amp, dir } for raw rock: faces are cut into a grid and pushed by up to amp metres, out into the room
   // (dir 1: the roof, which nobody reaches) or back into the rock (dir -1: walls, so you can't walk into a bulge)
-  constructor(rough = null) { this.p = []; this.n = []; this.uv = []; this.i = []; this.rough = rough; }
+  constructor(rough = null) { this.p = []; this.n = []; this.uv = []; this.i = []; this.rough = rough;
+    // size of the pattern (pictures per 2 m) and the height a wall's pattern starts from
+    this.us = 0.5; this.vo = 0; }
   // taper: for a rough face, which of its edges stay put [s = 0, s = 1, t = 0, t = 1] (s runs a to b, t b to c),
   // false for a flat face, vfade: bulge less towards the bottom edge (walls standing on the floor)
   quad(a, b, c, d, nrm, uvScale = 0.5, taper = null, vfade = false) {
+    uvScale *= 2 * this.us; const vo = this.vo;
     if (this.rough && taper !== false) return this.roughQuad(a, b, c, d, nrm, uvScale, taper || [0, 0, 0, 0], vfade);
     const base = this.p.length / 3;
     const ax = Math.abs(nrm.x), ay = Math.abs(nrm.y), az = Math.abs(nrm.z);
@@ -34,8 +40,8 @@ class Builder {
       this.p.push(v.x, v.y, v.z);
       this.n.push(nrm.x, nrm.y, nrm.z);
       if (ay >= ax && ay >= az) this.uv.push(v.x * uvScale, v.z * uvScale);
-      else if (ax >= az) this.uv.push(v.z * uvScale, v.y * uvScale);
-      else this.uv.push(v.x * uvScale, v.y * uvScale);
+      else if (ax >= az) this.uv.push(v.z * uvScale, (v.y - vo) * uvScale);
+      else this.uv.push(v.x * uvScale, (v.y - vo) * uvScale);
     }
     this.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -78,6 +84,22 @@ class Builder {
       this.i.push(q, q + 1, q + ns + 2, q, q + ns + 2, q + ns + 1);
     }
   }
+  // four corners in either order: turned so that the side n points to is the one you see
+  face(a, b, c, d, n) { if (seen(a, b, c, n)) this.quad(a, b, c, d, n, 0.5, false); else this.quad(d, c, b, a, n, 0.5, false); }
+  // a bar from p to q (world points), w wide and h high, square ends
+  bar(p, q, w, h) {
+    const d = q.subtract(p).normalize(), s = Vector3.Cross(Math.abs(d.y) > 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0), d).normalize(), u = Vector3.Cross(d, s).normalize();
+    const c = (o, i, j) => o.add(s.scale(i * w / 2)).add(u.scale(j * h / 2));
+    for (const [i, j, k, l, n] of [[-1, 1, 1, 1, u], [-1, -1, 1, -1, u.scale(-1)], [-1, -1, -1, 1, s.scale(-1)], [1, -1, 1, 1, s]]) this.face(c(p, i, j), c(q, i, j), c(q, k, l), c(p, k, l), n);
+    this.face(c(p, -1, -1), c(p, 1, -1), c(p, 1, 1), c(p, -1, 1), d.scale(-1)); this.face(c(q, -1, -1), c(q, 1, -1), c(q, 1, 1), c(q, -1, 1), d);
+  }
+  // four points with their own texture places
+  patch(pts, nrms, uvs) {
+    if (!seen(pts[0], pts[1], pts[2], nrms[0])) { pts.reverse(); uvs.reverse(); if (nrms.length > 1) nrms.reverse(); }
+    const b = this.p.length / 3;
+    pts.forEach((v, i) => { this.p.push(v.x, v.y, v.z); const n = nrms[i] || nrms[0]; this.n.push(n.x, n.y, n.z); this.uv.push(uvs[i][0], uvs[i][1]); });
+    this.i.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
   // axis-aligned box, all faces outward (bottom skipped)
   box(cx, cy, cz, hx, hy, hz, skipBottom = true) {
     const V = (x, y, z) => new Vector3(cx + x * hx, cy + y * hy, cz + z * hz), F = false;
@@ -114,10 +136,8 @@ function edgeOf(c, r, d) {
 
 // height of a ramp cell's floor at one corner
 function cornerH(level, c, r, x, z) {
-  const ch = charAt(level, c, r);
-  if (ch !== 'v') return edgeHeight(level, c, r, 'n');
-  const rp = level.ramps[`${c},${r}`];
-  return Math.abs(z - r * CELL) < 0.01 ? rp.top : rp.bottom;
+  if (charAt(level, c, r) !== 'v') return edgeHeight(level, c, r, 'n');
+  return slopeH(level.ramps[`${c},${r}`], x / CELL - c, z / CELL - r);
 }
 
 function mat(scene, name, tex, opts = {}) {
@@ -133,11 +153,61 @@ function mat(scene, name, tex, opts = {}) {
 
 // materials are made once and kept, so a new floor can be built with the same ones
 let mats = null, webMat = null;
-export function buildLevel(scene, level) {
+export function buildLevel(scene, level, zone = 0) {
+  const it = buildSteps(scene, level, zone); let r; do r = it.next(); while (!r.done);
+  return r.value;
+}
+export function levelMats(scene) { return mats ||= makeMats(scene); }
+// the same in small steps (a generator), so a floor can be built while you walk down to it. zone: which piece of
+// the joined-up world (0: everything)
+export function buildSteps(scene, level, zone = 0) {
   const M = mats || makeMats(scene);
   mats = M;
-  return carve(scene, level, M);
+  return carve(scene, level, M, zone);
 }
+
+// ---- the rooms' own materials (texgen.js). The pictures are worked out in the background; until one is there its
+// material is plain grey
+const late = new Map();
+let worker = null;
+function deliver(kind, S, d, n) {
+  const L = late.get(kind); if (!L || L.done) return; L.done = true;
+  for (const [t, px] of [[L.diffuse, d], [L.normal, n]]) { t.getContext().putImageData(new ImageData(px, S, S), 0, 0); t.update(false); }
+}
+function lateTex(scene, kind, S = 512) {
+  if (late.has(kind)) return late.get(kind);
+  const mk = (name, fill) => { const t = new DynamicTexture(name, { width: S, height: S }, scene, true), g = t.getContext(); g.fillStyle = fill; g.fillRect(0, 0, S, S); t.update(false); t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = 4; return t; };
+  const L = { diffuse: mk(kind + '-d', '#4a453c'), normal: mk(kind + '-n', '#8080ff'), done: false };
+  late.set(kind, L);
+  const here = () => { for (const [k, q] of late) if (!q.done) { const { d, n } = compute(k, S); deliver(k, S, d, n); } };
+  try {
+    if (worker === null) { worker = new Worker(new URL('./texwork.js', import.meta.url), { type: 'module' }); worker.onmessage = e => deliver(e.data.kind, e.data.S, e.data.d, e.data.n); worker.onerror = () => { worker = false; here(); }; }
+    if (worker) worker.postMessage({ kind, S }); else here();
+  } catch (e) { worker = false; here(); }
+  return L;
+}
+// wall, floor, ceil: [texture, tint, bump]; us: pictures per 2 m; ribs and vault: how its corridors are roofed
+const G3 = (r, g, b) => new Color3(r, g, b);
+export const LOOKS = {
+  brick: { vault: true, ribs: true, webs: true }, earth: { ribs: 'timber', rough: 'earth' }, cave: { rough: 'cave' },
+  ashlar: { wall: ['ashlar'], floor: ['flags'], ceil: ['ashlar', G3(0.6, 0.59, 0.58)], us: 1 / 3, vault: true, ribs: true, webs: true },
+  cobble: { wall: ['cobble', G3(0.95, 0.93, 0.9)], floor: ['flags', G3(0.72, 0.68, 0.62)], ceil: ['cobble', G3(0.55, 0.53, 0.5)], us: 0.5, vault: true, webs: true },
+  ossuary: { wall: ['ossuary'], floor: ['flags', G3(0.75, 0.7, 0.62)], ceil: ['ashlar', G3(0.5, 0.47, 0.42)], us: 0.62, vault: true, webs: true },
+  fresco: { wall: ['fresco'], floor: ['tiles'], ceil: ['ashlar', G3(0.78, 0.68, 0.52)], us: 1 / 3, vault: true, ribs: true },
+  mossy: { wall: ['mossy'], floor: ['flags', G3(0.6, 0.72, 0.55)], ceil: ['mossy', G3(0.55, 0.58, 0.55)], us: 0.5, vault: true, ribs: true, wet: true, webs: true },
+  marble: { wall: ['marble'], floor: ['marblefloor'], ceil: ['ashlar', G3(0.36, 0.34, 0.36)], us: 1 / 3, vault: true, ribs: true, wet: true },
+  panel: { wall: ['panel'], floor: ['planks'], ceil: ['planks', G3(0.6, 0.56, 0.52)], us: 1 / 3 },
+};
+const lookMats = {};
+export function matsOf(scene, M, name) {
+  if (lookMats[name]) return lookMats[name];
+  const L = LOOKS[name] || LOOKS.brick;
+  if (!L.wall) return (lookMats[name] = (STYLE_MATS[name] || STYLE_MATS.brick)(M));
+  const mk = (part, [tex, tint, bump]) => { const m = mat(scene, `${name}-${part}`, lateTex(scene, tex), { tint, bump: bump ?? 1 }); if (L.wet) { m.specularColor = new Color3(0.3, 0.3, 0.3); m.specularPower = name === 'marble' ? 90 : 40; } return m; };
+  return (lookMats[name] = { wall: mk('wall', L.wall), floor: mk('floor', L.floor), ceil: mk('ceil', L.ceil) });
+}
+// ask for every picture now (the menu is up: there is time)
+export function prepareLooks(scene) { for (const k of TEXTURES) lateTex(scene, k); }
 function makeMats(scene) {
   const wallTex = makeStone(scene, 'wall'), floorTex = makeStone(scene, 'floor');
   const M = {
@@ -193,19 +263,40 @@ const STYLE_MATS = {
 };
 const ROUGH = { earth: { wall: 0.6, ceil: 0.3 }, cave: { wall: 1.0, ceil: 0.65 } };
 
-function carve(scene, level, M) {
-  const style = level.style || 'brick', SM = (STYLE_MATS[style] || STYLE_MATS.brick)(M), RG = ROUGH[style];
-  const partMat = { ...M, ...SM, stair: SM.wall, timber: M.timber };
+// small things joined up patch by patch (18 m), so only the patches in view are drawn
+function* patches(list) {
+  const by = new Map();
+  for (const m of list) { const p = m.getAbsolutePosition(), k = Math.floor(p.x / 18) + ',' + Math.floor(p.z / 18); if (!by.has(k)) by.set(k, []); by.get(k).push(m); }
+  for (const l of by.values()) yield Mesh.MergeMeshes(l, true, true);
+}
+function* carve(scene, level, M, zone) {
+  const style = level.style || 'brick';
+  const mine = (c, r) => !zone || zoneAt(level, c, r) === zone;
+  const lookOf = (c, r) => { const l = level.look?.[r * level.W + c]; return l && LOOKS[l] ? l : style; };
+  // the corner of the map this piece lies in
+  let R0 = 0, R1 = level.H - 1, C0 = 0, C1 = level.W - 1;
+  if (zone) { R0 = C0 = 1e9; R1 = C1 = -1; for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) if (mine(c, r)) { R0 = Math.min(R0, r); R1 = Math.max(R1, r); C0 = Math.min(C0, c); C1 = Math.max(C1, c); } }
+  const inner = q => mine(q.c, q.r);
+  // which way a vaulted corridor runs through a cell ('z' north-south, 'x' east-west), or null
+  const vaultAt = (c, r) => {
+    const ch = charAt(level, c, r); if (isWall(level, c, r) || ch === 'v' || isLedge(ch) || isOpen(ch) || isVoid(ch) || isWater(ch) || !LOOKS[lookOf(c, r)].vault) return null;
+    const h = edgeHeight(level, c, r, 'n'), up = ceilAt(level, c, r, h) - h; if (up < 2.6 || up > 3.3) return null;
+    const ns = isWall(level, c, r - 1) && isWall(level, c, r + 1), ew = isWall(level, c - 1, r) && isWall(level, c + 1, r);
+    return ew && !ns ? 'z' : ns && !ew ? 'x' : null;
+  };
   const chunks = new Map();
   const chunkOf = (c, r) => {
     const k = `${Math.floor(c / CHUNK)},${Math.floor(r / CHUNK)}`;
-    if (!chunks.has(k)) chunks.set(k, { wall: new Builder(RG && { amp: RG.wall, dir: -1 }), floor: new Builder(), ceil: new Builder(RG && { amp: RG.ceil }), rock: new Builder(), water: new Builder(),
-      stair: new Builder(), timber: new Builder(), grass: new Builder(), path: new Builder() });
-    return chunks.get(k);
+    if (!chunks.has(k)) chunks.set(k, { looks: {}, rock: new Builder(), water: new Builder(), timber: new Builder(), iron: new Builder(), grass: new Builder(), path: new Builder() });
+    const K = chunks.get(k), l = lookOf(c, r);
+    if (!K.looks[l]) { const RG = ROUGH[LOOKS[l].rough]; K.looks[l] = { wall: new Builder(RG && { amp: RG.wall, dir: -1 }), floor: new Builder(), ceil: new Builder(RG && { amp: RG.ceil }), stair: new Builder() }; for (const b of Object.values(K.looks[l])) b.us = LOOKS[l].us || 0.5; }
+    // walls: the pattern starts from this cell's own floor
+    const L = K.looks[l], v = charAt(level, c, r) === 'v' || isWall(level, c, r) ? 0 : edgeHeight(level, c, r, 'n'); L.wall.vo = v; L.stair.vo = v;
+    return { rock: K.rock, water: K.water, timber: K.timber, iron: K.iron, grass: K.grass, path: K.path, wall: L.wall, floor: L.floor, ceil: L.ceil, stair: L.stair };
   };
   // the tops of walls seen from out in the open: { key: [c, r, height] }
   const caps = new Map();
-  const indoor = (c, r) => { const ch = charAt(level, c, r); return !isWall(level, c, r) && !isOpen(ch) && ch !== '#'; };
+  const indoor = (c, r) => { const ch = charAt(level, c, r); return mine(c, r) && !isWall(level, c, r) && !isOpen(ch) && ch !== '#'; };
   const wallTop = (c, r) => {
     let house = false;
     for (const d of DIRS) if (indoor(c + d.dc, r + d.dr)) house = true;
@@ -213,14 +304,15 @@ function carve(scene, level, M) {
     const edge = c <= 0 || r <= 0 || c >= level.W - 1 || r >= level.H - 1;
     return edge ? YARD_WALL : 1.2 + hash3(c, r, 5) * 1.0;      // the broken walls inside the graveyard: lower, uneven
   };
-  const rand = rng(42);
+  const rand = rng(42 + zone);
   const decor = [];             // small meshes merged at the end
   const nichePlaces = [];
   const torchPlaces = [];
   const webs = [];
 
   const cliffs = [], stairs = [], stairBits = [];
-  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+  for (let r = R0; r <= R1; r++) { if (zone && r % 3 === 0) yield; for (let c = C0; c <= C1; c++) {
+    if (!mine(c, r)) continue;
     const here = charAt(level, c, r);
     if (isVoid(here)) {
       // open air: the mountain's faces round it drop away far below (seen from the ledge)
@@ -241,15 +333,18 @@ function carve(scene, level, M) {
     const x0 = c * CELL, x1 = x0 + CELL, z0 = r * CELL, z1 = z0 + CELL;
     const h00 = cornerH(level, c, r, x0, z0), h10 = cornerH(level, c, r, x1, z0);
     const h11 = cornerH(level, c, r, x1, z1), h01 = cornerH(level, c, r, x0, z1);
-    (open ? (here === 'j' ? B.path : B.grass) : ledge ? B.rock : B.floor).quad(new Vector3(x0, h00, z0), new Vector3(x1, h10, z0), new Vector3(x1, h11, z1), new Vector3(x0, h01, z1), new Vector3(0, 1, 0));
+    const look = LOOKS[lookOf(c, r)], vault = vaultAt(c, r);
+    if (here === 'v') steps(B.floor, level.ramps[`${c},${r}`], x0, z0);
+    else (open ? (here === 'j' ? B.path : B.grass) : ledge ? B.rock : B.floor).quad(new Vector3(x0, h00, z0), new Vector3(x1, h10, z0), new Vector3(x1, h11, z1), new Vector3(x0, h01, z1), new Vector3(0, 1, 0));
     const c00 = ceilC(x0, z0, h00), c10 = ceilC(x1, z0, h10), c11 = ceilC(x1, z1, h11), c01 = ceilC(x0, z1, h01);
-    if (!ledge) {
+    if (vault) vaultRoof(B, vault, x0, z0, h00, c00, look, [vaultAt(c, r - (vault === 'z')) === vault && vaultAt(c - (vault === 'x'), r - (vault === 'z')) === vault, vaultAt(c + (vault === 'x'), r + (vault === 'z')) === vault]);
+    else if (!ledge) {
       // a rough roof keeps its edges where the next cell's roof is at another height (so no gap opens between them)
       const step = (dc, dr) => { const nc = c + dc, nr = r + dr; return !isWall(level, nc, nr) && Math.abs(ceilAt(level, nc, nr, edgeHeight(level, nc, nr, 'n')) - c00) > 0.01; };
       B.ceil.quad(new Vector3(x0, c00, z0), new Vector3(x1, c10, z0), new Vector3(x1, c11, z1), new Vector3(x0, c01, z1), new Vector3(0, -1, 0), 0.5,
         flatCeilAt(c00, c10, c11, c01) ? [step(-1, 0), step(1, 0), step(0, -1), step(0, 1)] : false);
     }
-    if (isWater(here)) B.water.quad(new Vector3(x0, WATER, z0), new Vector3(x1, WATER, z0), new Vector3(x1, WATER, z1), new Vector3(x0, WATER, z1), new Vector3(0, 1, 0), 0.25);
+    if (isWater(here)) B.water.quad(new Vector3(x0, waterAt(level, c, r), z0), new Vector3(x1, waterAt(level, c, r), z0), new Vector3(x1, waterAt(level, c, r), z1), new Vector3(x0, waterAt(level, c, r), z1), new Vector3(0, 1, 0), 0.25);
     const ceilMid = (c00 + c10 + c11 + c01) / 4, flatCeil = Math.max(c00, c10, c11, c01) - Math.min(c00, c10, c11, c01) < 0.05;
 
     let wallSides = 0;
@@ -257,6 +352,7 @@ function carve(scene, level, M) {
       const nc = c + d.dc, nr = r + d.dr, nch = charAt(level, nc, nr);
       const e = edgeOf(c, r, d);
       const ha = cornerH(level, c, r, e.a[0], e.a[1]), hb = cornerH(level, c, r, e.b[0], e.b[1]);
+      const dip = here === 'v' ? 0.3 : 0;       // (behind the steps)
       const A = (y) => new Vector3(e.a[0], y, e.a[1]), Bv = (y) => new Vector3(e.b[0], y, e.b[1]);
       const ca = ceilC(e.a[0], e.a[1], ha), cb = ceilC(e.b[0], e.b[1], hb);
       if (isVoid(nch)) {
@@ -286,7 +382,7 @@ function carve(scene, level, M) {
             const lc = Math.sign(Math.round(p[0] - (e.a[0] + e.b[0]) / 2)), lr = Math.sign(Math.round(p[1] - (e.a[1] + e.b[1]) / 2));
             return !isWall(level, c + lc, r + lr) && isWall(level, c + lc + d.dc, r + lr + d.dr) && Math.abs(edgeHeight(level, c + lc, r + lr, 'n') - edgeHeight(level, c, r, 'n')) < 0.01 ? 0 : 1;
           });
-          B.wall.quad(A(ha), Bv(hb), Bv(cb), A(ca), e.nrm, 0.5, [ends[0], ends[1], 0, 1], true);
+          B.wall.quad(A(ha - dip), Bv(hb - dip), Bv(cb), A(ca), e.nrm, 0.5, [ends[0], ends[1], 0, 1], true);
         }
         if (nch === 'T' && !torchPlaces.some(t => t.c === nc && t.r === nr)) {
           const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2;
@@ -309,21 +405,21 @@ function carve(scene, level, M) {
     const hc = edgeHeight(level, c, r, 'n');
     const RC = ceilMid;
     // (in the burrows: timber props instead, every other cell, standing clear of the bulging rock; none in the caves)
-    const RB = style === 'earth' ? B.timber : B.wall, inset = style === 'earth' ? 0.42 : 0.09, beam = style === 'earth' ? 0.13 : 0.12;
-    if (ledge || !flatCeil || style === 'cave' || (style === 'earth' && (c + r) % 2)) { /* no ribs under the sky, a sloping roof, or in a cave */ }
+    const prop = look.ribs === 'timber', RB = prop ? B.timber : B.wall, inset = prop ? 0.42 : 0.09, beam = prop ? 0.13 : 0.12;
+    if (vault || !look.ribs || RC - hc > 4.6 || ledge || !flatCeil || (prop && (c + r) % 2)) { /* no ribs under the sky, a sloping roof, or in a cave */ }
     else if (ew && !ns) {           // corridor runs north-south: rib spans east-west
-      const zc = (z0 + z1) / 2, hm = (h00 + h01) / 2, top = RC - (style === 'earth' ? 0.18 : 0);
-      RB.box((x0 + x1) / 2, top - beam, zc, CELL / 2 - inset + 0.09, beam, style === 'earth' ? 0.12 : 0.22);
-      RB.box(x0 + inset, (hm + top) / 2, zc, 0.09, (top - hm) / 2, style === 'earth' ? 0.11 : 0.22);
-      RB.box(x1 - inset, (hm + top) / 2, zc, 0.09, (top - hm) / 2, style === 'earth' ? 0.11 : 0.22);
+      const zc = (z0 + z1) / 2, hm = (h00 + h01) / 2, top = RC - (prop ? 0.18 : 0);
+      RB.box((x0 + x1) / 2, top - beam, zc, CELL / 2 - inset + 0.09, beam, prop ? 0.12 : 0.22);
+      RB.box(x0 + inset, (hm + top) / 2, zc, 0.09, (top - hm) / 2, prop ? 0.11 : 0.22);
+      RB.box(x1 - inset, (hm + top) / 2, zc, 0.09, (top - hm) / 2, prop ? 0.11 : 0.22);
     } else if (ns && !ew) {    // corridor runs east-west
-      const xc = (x0 + x1) / 2, top = RC - (style === 'earth' ? 0.18 : 0);
-      RB.box(xc, top - beam, (z0 + z1) / 2, style === 'earth' ? 0.12 : 0.22, beam, CELL / 2 - inset + 0.09);
-      RB.box(xc, (hc + top) / 2, z0 + inset, style === 'earth' ? 0.11 : 0.22, (top - hc) / 2, 0.09);
-      RB.box(xc, (hc + top) / 2, z1 - inset, style === 'earth' ? 0.11 : 0.22, (top - hc) / 2, 0.09);
+      const xc = (x0 + x1) / 2, top = RC - (prop ? 0.18 : 0);
+      RB.box(xc, top - beam, (z0 + z1) / 2, prop ? 0.12 : 0.22, beam, CELL / 2 - inset + 0.09);
+      RB.box(xc, (hc + top) / 2, z0 + inset, prop ? 0.11 : 0.22, (top - hc) / 2, 0.09);
+      RB.box(xc, (hc + top) / 2, z1 - inset, prop ? 0.11 : 0.22, (top - hc) / 2, 0.09);
     }
     // cobwebs in some ceiling corners where two walls meet
-    if (wallSides >= 2 && !ledge && flatCeil && rand() < 0.45) {
+    if (wallSides >= 2 && !ledge && !vault && look.webs && flatCeil && rand() < 0.45) {
       const corners = [];
       if (isWall(level, c, r - 1) && isWall(level, c - 1, r)) corners.push([x0, z0, 0]);
       if (isWall(level, c, r - 1) && isWall(level, c + 1, r)) corners.push([x1, z0, 1]);
@@ -331,7 +427,7 @@ function carve(scene, level, M) {
       if (isWall(level, c, r + 1) && isWall(level, c - 1, r)) corners.push([x0, z1, 3]);
       if (corners.length) webs.push([...corners[Math.floor(rand() * corners.length)], ceilMid]);
     }
-  }
+  } }
 
   // wall tops round the graveyard
   for (const [c, r, top] of caps.values()) {
@@ -340,9 +436,13 @@ function carve(scene, level, M) {
   }
 
   const meshes = [], waters = [];
+  if (zone) for (const b of level.world?.rails || []) if (b.zone === zone) railing(chunkOf(b.c, b.r).iron, b);
   for (const [k, B] of chunks) {
-    for (const part of ['wall', 'floor', 'ceil', 'rock', 'water', 'stair', 'timber', 'grass', 'path']) {
-      const m = B[part].mesh(`${part}-${k}`, scene, partMat[part]);
+    yield;
+    const all = ['rock', 'water', 'timber', 'iron', 'grass', 'path'].map(part => [part, B[part], M[part]]);
+    for (const [l, L] of Object.entries(B.looks)) { const SM = matsOf(scene, M, l); all.push(['wall', L.wall, SM.wall], ['floor', L.floor, SM.floor], ['ceil', L.ceil, SM.ceil], ['stair', L.stair, SM.wall]); }
+    for (const [part, b, material] of all) {
+      const m = b.mesh(`${part}-${k}`, scene, material);
       if (!m) continue;
       if (part === 'water') { m.isPickable = false; m.metadata = null; waters.push(m); }   // bolts go through the water
       meshes.push(m);
@@ -362,36 +462,44 @@ function carve(scene, level, M) {
     }
   }
   // bone piles on the floor
-  for (const b of level.bones) {
+  yield;
+  let nb = 0;
+  for (const b of level.bones.filter(inner)) {
+    yield;
     const { x, z } = cellCenter(b.c, b.r), h = edgeHeight(level, b.c, b.r, 'n');
     decor.push(...boneMeshes(scene, x, h, z, rand, 14, 0.8));
     for (let i = 0; i < 3; i++) decor.push(...skullMeshes(scene, x + (rand() - 0.5) * 1.2, h, z + (rand() - 0.5) * 1.2, rand() * 6.3, rand() * 0.8));
   }
   // scattered bones everywhere else
-  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+  for (let r = R0; r <= R1; r++) for (let c = C0; c <= C1; c++) {
     const ch = charAt(level, c, r);
-    if (isWall(level, c, r) || ch === 'v' || ch === 'W' || isVoid(ch) || ch === 'Y' || ch === 'q' || rand() > (isOpen(ch) ? 0.08 : 0.3)) continue;
+    if (c === C0 && r % 3 === 0) yield;
+    if (!mine(c, r) || isWall(level, c, r) || ch === 'v' || ch === 'W' || isVoid(ch) || ch === 'Y' || ch === 'q' || rand() > (isOpen(ch) ? 0.08 : 0.3)) continue;
     const { x, z } = cellCenter(c, r), h = edgeHeight(level, c, r, 'n');
     decor.push(...boneMeshes(scene, x + (rand() - 0.5) * 2, h, z + (rand() - 0.5) * 2, rand, 1 + Math.floor(rand() * 2), 0.3));
   }
-  const decorStone = [];
-  for (const p of level.pillars) {
+  yield;
+  const decorStone = {}, stoneOf = (c, r) => (decorStone[lookOf(c, r)] ||= []);
+  for (const p of level.pillars.filter(inner)) {
+    if (++nb % 6 === 0) yield;
     const { x, z } = cellCenter(p.c, p.r), h = edgeHeight(level, p.c, p.r, 'n');
     const top = ceilAt(level, p.c, p.r, h);
     const col = MeshBuilder.CreateCylinder('pillar', { diameter: PILLAR_R * 2, height: top - h, tessellation: 14 }, scene);
     col.position.set(x, (h + top) / 2, z);
     const base = MeshBuilder.CreateBox('pbase', { width: 1.2, depth: 1.2, height: 0.35 }, scene); base.position.set(x, h + 0.175, z);
     const cap = MeshBuilder.CreateBox('pcap', { width: 1.2, depth: 1.2, height: 0.3 }, scene); cap.position.set(x, top - 0.15, z);
-    decorStone.push(col, base, cap);
+    // (the pattern keeps its size however tall the pillar)
+    const uv = col.getVerticesData('uv'), us = LOOKS[lookOf(p.c, p.r)].us || 0.5; for (let i = 0; i < uv.length; i += 2) { uv[i] *= 3 * us; uv[i + 1] *= (top - h) * us; } col.setVerticesData('uv', uv);
+    stoneOf(p.c, p.r).push(col, base, cap);
   }
-  for (const t of level.tombs) {
+  for (const t of level.tombs.filter(inner)) {
     const { x, z } = cellCenter(t.c, t.r), h = edgeHeight(level, t.c, t.r, 'n');
     const body = MeshBuilder.CreateBox('tomb', { width: TOMB.hx * 2, depth: TOMB.hz * 2, height: TOMB.h }, scene); body.position.set(x, h + TOMB.h / 2, z);
     const lid = MeshBuilder.CreateBox('lid', { width: TOMB.hx * 2 + 0.12, depth: TOMB.hz * 2 + 0.12, height: 0.14 }, scene);
     lid.position.set(x + 0.05, h + TOMB.h + 0.07, z - 0.04); lid.rotation.y = 0.04;
     const effigy = MeshBuilder.CreateBox('effigy', { width: 0.4, depth: 1.5, height: 0.14 }, scene); effigy.position.set(x, h + TOMB.h + 0.2, z + 0.1);
     const head = MeshBuilder.CreateSphere('effigyHead', { diameter: 0.28, segments: 8 }, scene); head.position.set(x, h + TOMB.h + 0.25, z - 0.8);
-    decorStone.push(body, lid, effigy, head);
+    stoneOf(t.c, t.r).push(body, lid, effigy, head);
   }
   const lipStones = [];
   for (const { e, h } of cliffs) {
@@ -410,16 +518,18 @@ function carve(scene, level, M) {
     const m = Mesh.MergeMeshes(lipStones, true, true);
     m.material = M.rock; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m);
   }
-  if (decorStone.length) {
-    const m = Mesh.MergeMeshes(decorStone, true, true);
-    m.material = SM.wall; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m);
+  for (const [l, list] of Object.entries(decorStone)) for (const m of patches(list)) {
+    m.material = matsOf(scene, M, l).wall; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m); yield;
   }
-  if (level.surface) meshes.push(...graveyard(scene, level, M, rand));
-  if (style !== 'brick') meshes.push(...rockDecor(scene, level, M, SM, style, rand));
-  if (decor.length) {
-    const m = Mesh.MergeMeshes(decor, true, true);
-    m.material = M.bone; m.isPickable = false; m.freezeWorldMatrix(); meshes.push(m);
-  }
+  yield;
+  const span = [C0, R0, C1, R1];
+  if (level.surface) meshes.push(...graveyard(scene, level, M, rand, span, mine));
+  const rocky = new Set(); for (let r = R0; r <= R1; r++) for (let c = C0; c <= C1; c++) if (mine(c, r) && ROUGH[lookOf(c, r)]) rocky.add(lookOf(c, r));
+  for (const l of rocky) meshes.push(...rockDecor(scene, level, M, matsOf(scene, M, l), l, rand, span, (c, r) => mine(c, r) && lookOf(c, r) === l));
+  const lamps = [];
+  if (zone && level.world) { yield; meshes.push(...yield* buildProps(scene, level, zone, M, matsOf)); for (const q of level.world.glows) if (q.zone === zone) lamps.push(makeGlow(scene, level, q, lamps.length)); }
+  yield;
+  for (const m of patches(decor)) { m.material = M.bone; m.isPickable = false; m.freezeWorldMatrix(); meshes.push(m); yield; }
   for (const m of stairBits) { m.freezeWorldMatrix(); meshes.push(m); }
   // webs
   if (!webMat) {
@@ -438,7 +548,10 @@ function carve(scene, level, M) {
     w.material = webMat; w.isPickable = false; w.freezeWorldMatrix();
   }
 
-  const torches = torchPlaces.map((t, i) => makeTorch(scene, t, M, i));
+  yield;
+  const torches = [];
+  for (const t of torchPlaces) { torches.push(makeTorch(scene, t, M, torches.length + zone * 50)); yield; }
+  torches.push(...lamps);
   return { meshes, torches, M, waters, stairs, chunkSize: CHUNK * CELL };
 }
 
@@ -448,9 +561,10 @@ const flatCeilAt = (...cs) => Math.max(...cs) - Math.min(...cs) < 0.05;
 
 // the graveyard's furniture: headstones in rows over the grass (leaning, some broken, a few crosses), and bare
 // black trees with crooked branches
-function graveyard(scene, level, M, rand) {
+function graveyard(scene, level, M, rand, [C0, R0, C1, R1], mine) {
   const stones = [], wood = [];
-  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+  for (let r = R0; r <= R1; r++) for (let c = C0; c <= C1; c++) {
+    if (!mine(c, r)) continue;
     if (charAt(level, c, r) !== 'y' || rand() < 0.35) continue;
     if (level.start && Math.abs(level.start.c - c) + Math.abs(level.start.r - r) < 2) continue;
     const n = 1 + Math.floor(rand() * 2), rowYaw = (rand() - 0.5) * 0.25;
@@ -510,9 +624,10 @@ function graveyard(scene, level, M, rand) {
 
 // the raw rock below the brick: rubble heaped against the walls; in the caves, stalactites hanging from the roof
 // and stalagmites rising under them, wet and dark
-function rockDecor(scene, level, M, SM, style, rand) {
+function rockDecor(scene, level, M, SM, style, rand, [C0, R0, C1, R1], mine) {
   const lumps = [], drips = [];
-  for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
+  for (let r = R0; r <= R1; r++) for (let c = C0; c <= C1; c++) {
+    if (!mine(c, r)) continue;
     if (isWall(level, c, r)) continue;
     const ch = charAt(level, c, r), h = edgeHeight(level, c, r, 'n'), top = ceilAt(level, c, r, h);
     const { x, z } = cellCenter(c, r);
@@ -544,6 +659,47 @@ function rockDecor(scene, level, M, SM, style, rand) {
   if (lumps.length) { const m = Mesh.MergeMeshes(lumps, true, true); m.material = SM.wall; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); out.push(m); }
   if (drips.length) { const m = Mesh.MergeMeshes(drips, true, true); m.material = M.stone; m.isPickable = false; m.freezeWorldMatrix(); out.push(m); }
   return out;
+}
+
+// stone steps over a slope: the way down is d, from top to bottom across the cell
+function steps(B, rp, x0, z0) {
+  const n = Math.max(2, Math.round((rp.top - rp.bottom) / 0.19)), dy = (rp.top - rp.bottom) / n, S = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[rp.d];
+  // t: 0..1 the way down, s: across
+  const P = (t, s, y) => new Vector3(x0 + (S[0] ? (S[0] > 0 ? t : 1 - t) : s) * CELL, y, z0 + (S[1] ? (S[1] > 0 ? t : 1 - t) : s) * CELL), out = new Vector3(S[0], 0, S[1]), side = new Vector3(Math.abs(S[1]), 0, Math.abs(S[0]));
+  for (let i = 0; i < n; i++) {
+    const a = i / n, b = (i + 1) / n, y = rp.top - (i + 0.5) * dy;
+    B.face(P(a, 0, y), P(a, 1, y), P(b, 1, y), P(b, 0, y), new Vector3(0, 1, 0));
+    B.face(P(a, 0, y), P(a, 1, y), P(a, 1, y + (i ? dy : dy / 2)), P(a, 0, y + (i ? dy : dy / 2)), out);
+    for (const e of [0, 1]) B.face(P(a, e, y - 0.35), P(b, e, y - 0.35), P(b, e, y), P(a, e, y), side.scale(e ? 1 : -1));
+  }
+  B.face(P(1, 0, rp.bottom), P(1, 1, rp.bottom), P(1, 1, rp.bottom + dy / 2), P(1, 0, rp.bottom + dy / 2), out);
+}
+// a round vault over a corridor cell, with a stone rib across its middle; joined: whether it runs on at either end
+function vaultRoof(B, dir, x0, z0, h, top, look, joined) {
+  const N = 8, spring = Math.min(h + 1.95, top - 0.6), rise = top - 0.02 - spring, half = CELL / 2, us = B.ceil.us, W = B.wall;
+  const P = (a, l, k = 1) => { const s = half - Math.cos(a) * half * k, y = spring + Math.sin(a) * rise * k; return dir === 'z' ? new Vector3(x0 + s, y, z0 + l) : new Vector3(x0 + l, y, z0 + s); };
+  const nrm = a => { const s = Math.cos(a), y = -Math.sin(a); return dir === 'z' ? new Vector3(s, y, 0) : new Vector3(0, y, s); };
+  const along = dir === 'z' ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0), w0 = dir === 'z' ? z0 : x0, arc = 4.1;
+  for (let i = 0; i < N; i++) {
+    const a = i / N * Math.PI, b = (i + 1) / N * Math.PI, u = i / N * arc * us, v = (i + 1) / N * arc * us;
+    B.ceil.patch([P(a, 0), P(b, 0), P(b, CELL), P(a, CELL)], [nrm(a), nrm(b), nrm(b), nrm(a)], [[w0 * us, u], [w0 * us, v], [(w0 + CELL) * us, v], [(w0 + CELL) * us, u]]);
+    // the end wall over the arch, where the corridor opens into a room
+    [0, CELL].forEach((l, e) => { if (joined[e]) return; const p = P(a, l), q = P(b, l), up = o => new Vector3(o.x, top + 0.001, o.z); W.face(p, q, up(q), up(p), along.scale(e ? 1 : -1)); });
+    if (!look.ribs) continue;
+    const l0 = CELL / 2 - 0.22, l1 = CELL / 2 + 0.22, k = 0.9;
+    W.patch([P(a, l0, k), P(b, l0, k), P(b, l1, k), P(a, l1, k)], [nrm(a), nrm(b), nrm(b), nrm(a)], [[0, u], [0, v], [0.44 * W.us, v], [0.44 * W.us, u]]);
+    for (const [l, s] of [[l0, -1], [l1, 1]]) W.patch([P(a, l, k), P(b, l, k), P(b, l), P(a, l)], [along.scale(s)], [[0, u], [0, v], [0.1, v], [0.1, u]]);
+  }
+  if (look.ribs) for (const s of [0.075, CELL - 0.075]) { const c = CELL / 2; W.box(dir === 'z' ? x0 + s : x0 + c, (h + spring + 0.05) / 2, dir === 'z' ? z0 + c : z0 + s, dir === 'z' ? 0.075 : 0.22, (spring + 0.05 - h) / 2, dir === 'z' ? 0.22 : 0.075); }
+}
+// an iron railing along the drop of a stairwell, following the stair down
+function railing(B, b) {
+  const x0 = b.c * CELL, z0 = b.r * CELL, e = 0.07, rp = b.h1 !== b.h0;
+  // the edge from p (t = 0) to q (t = 1), and the floor's height along it
+  const at = t => b.ix ? [b.ix > 0 ? x0 + CELL - e : x0 + e, z0 + t * CELL] : [x0 + t * CELL, z0 + e];
+  const down = b.ix > 0 ? 1 : b.ix < 0 ? -1 : 1, H = t => rp ? b.h1 + (b.h0 - b.h1) * (down > 0 ? t : 1 - t) : b.h0, V = (t, y) => { const [x, z] = at(t); return new Vector3(x, H(t) + y, z); };
+  for (let i = 0; i <= 12; i++) { const t = i / 12, post = i % 6 === 0; B.bar(V(t, post ? -0.1 : 0.12), V(t, post ? 0.98 : 0.9), post ? 0.055 : 0.02, post ? 0.055 : 0.02); }
+  B.bar(V(0, 0.92), V(1, 0.92), 0.06, 0.035); B.bar(V(0, 0.12), V(1, 0.12), 0.03, 0.03);
 }
 
 function stairway(B, e, h, roof, down, bits, scene, M) {
@@ -661,6 +817,15 @@ function makeTorch(scene, t, M, i) {
   light.range = 11;
   const flame = makeFlame(scene, flamePos, 1);
   return { light, flame, pos: flamePos, base: 1.5, seed: i * 17.3 };
+}
+
+// a room's own light: a colour hanging in the air (candles, mushrooms, crystals, cold fire), or a fire in a brazier
+function makeGlow(scene, level, q, i) {
+  const y = heightAt(level, q.x, q.z), pos = new Vector3(q.x, y + q.y, q.z), light = new PointLight('roomLight' + i, pos, scene);
+  light.diffuse = new Color3(...q.color); light.specular = light.diffuse.scale(0.35); light.intensity = q.k; light.range = 12;
+  const out = { light, pos, base: q.k, seed: i * 9.7, glow: true };
+  if (q.flicker) out.flame = makeFlame(scene, new Vector3(q.x, y + 1.05, q.z), 2);
+  return out;
 }
 
 let flameTex = null, sparkTex = null;

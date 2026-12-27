@@ -67,7 +67,50 @@ function hitbox(scene, name, parent, size, pos, zone, sk) {
 // the difficulty's health multiplier for everything created from now on (main.js sets it at the start of a game)
 let hpMul = 1;
 export const setHealthScale = k => { hpMul = k > 0 ? k : 1; };
-export function createSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}) {
+// building one of the dead out of its pieces takes a while; copying one that is already built is ten times quicker. So the
+// first of each kind is kept, unseen, as the pattern for the rest (not the great foes: there is one of each)
+const patterns = new Map();
+let patternMul = 1;
+export function createSkeleton(...a) { const it = skeletonSteps(...a); let r; do r = it.next(); while (!r.done); return r.value; }
+// have the pattern for a kind ready before it is needed
+export function readyKind(scene, M, kind, armored) { if (!STATS[kind]?.boss) pattern(scene, M, kind, armored); }
+function pattern(scene, M, kind, armored) {
+  if (patternMul !== hpMul) { for (const p of patterns.values()) p.sk.root.dispose(); patterns.clear(); patternMul = hpMul; }
+  const key = kind + (armored ? '+' : '');
+  if (!patterns.has(key)) {
+    const lit = [], sk = buildSkeleton(scene, M, 0, 0, -500, 0, { addIncludedOnlyMesh: m => lit.push(m) }, kind, { armored });
+    sk.root.setEnabled(false); patterns.set(key, { sk, lit });
+  }
+  return patterns.get(key);
+}
+// the same a few pieces at a time (a generator), for the ones made while you walk
+export function* skeletonSteps(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}) {
+  if (STATS[kind]?.boss) return buildSkeleton(scene, M, x, z, h, id, glow, kind, opts);
+  const { sk: from, lit } = pattern(scene, M, kind, !!opts.armored), twin = new Map();
+  let n = 0;
+  for (const todo = [[from.root, null]]; todo.length;) {
+    const [a, parent] = todo.shift(), c = a.clone(a.name, parent, true); twin.set(a, c);
+    for (const k of a.getChildren(undefined, true)) todo.push([k, c]);
+    if (++n % 8 === 0) yield;
+  }
+  const copy = v => {
+    if (v === null || typeof v !== 'object') return v;
+    if (twin.has(v)) return twin.get(v);
+    if (Array.isArray(v)) { const a = []; twin.set(v, a); for (const e of v) a.push(copy(e)); return a; }
+    if (v instanceof Vector3 || v instanceof Color3) return v.clone();
+    if (Object.getPrototypeOf(v) !== Object.prototype) return v;      // materials: shared
+    const o = {}; twin.set(v, o); for (const k in v) o[k] = copy(v[k]); return o;
+  };
+  const sk = {}; twin.set(from, sk); twin.set(from.st, from.st);
+  for (const k in from) sk[k] = copy(from[k]);
+  for (const [a, b] of [...twin]) if (a.getScene && a.metadata) b.metadata = copy(a.metadata);
+  for (const m of lit) if (twin.has(m)) glow.addIncludedOnlyMesh(twin.get(m));
+  Object.assign(sk, { id, x, z, h, yaw: opts.yaw ?? Math.random() * 6.28, phase: Math.random() * 6, home: { x, z }, cd2: 4 + Math.random() * 4 });
+  sk.root.name = 'sk' + id; sk.root.setEnabled(true);
+  place(sk);
+  return sk;
+}
+function buildSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}) {
   if (!eyeMat) {
     eyeMat = new StandardMaterial('eyeMat', scene);
     eyeMat.emissiveColor = new Color3(0.35, 1, 0.75); eyeMat.diffuseColor = Color3.Black(); eyeMat.disableLighting = true;
@@ -514,7 +557,7 @@ function updateLurker(sk, dt, world) {
     if (want > have) swim(sk, world, sk.yaw, (want - have) / Math.max(dt, 1e-3), dt);
     if (k >= 1) {
       const d2 = Math.hypot(player.x - sk.x, player.z - sk.z), facing = Math.abs(angleDiff(Math.atan2(player.x - sk.x, player.z - sk.z), sk.yaw)) < 0.9;
-      if (!player.dead && d2 < ab.reach + 0.55 && facing && player.h < WATER + 1.6) world.events.push({ type: 'hurtPlayer', dmg: ab.damage, from: sk, bite: ab.bites, target: player });
+      if (!player.dead && d2 < ab.reach + 0.55 && facing && player.h < (sk.waterY ?? WATER) + 1.6) world.events.push({ type: 'hurtPlayer', dmg: ab.damage, from: sk, bite: ab.bites, target: player });
       else world.events.push({ type: 'whiff', sk });
       sk.state = 'recover'; sk.t2 = st.recover; sk.cd = Lg.cd + Math.random();
     }
@@ -1091,7 +1134,7 @@ function animateBat(sk, dt, moving, ab, level) {
 }
 
 // where the drowned eel floats: just under the water's surface (and down on the bottom of a shallow pool)
-const eelY = sk => Math.max(0.16, WATER - sk.h - 0.3);
+const eelY = sk => Math.max(0.16, (sk.waterY ?? WATER) - sk.h - 0.3);
 // the body ripples side to side as it swims; awake, its head breaks the surface; it rears up before it strikes and
 // lunges forward with its jaws wide, claws spread
 function animateLurker(sk, dt, moving, ab) {
