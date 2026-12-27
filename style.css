@@ -142,7 +142,7 @@ body:not(.coop) .coopNote { display: none; }
 #downMsg { border-color: rgba(179,38,30,0.7); }
 #revive { top: 62%; font-size: 16px; color: #9fe8b0; }
 #log li.other { color: #9fc4e8; }
-#start.lobbyOn .keys, #start.lobbyOn .lore, #start.lobbyOn .tip, #start.lobbyOn #go { display: none; }
+#start.lobbyOn #howTo, #start.lobbyOn .keys, #start.lobbyOn .lore, #start.lobbyOn .tip, #start.lobbyOn #go { display: none; }
 
 /* weapons, shield, peeking */
 #weapon { position: absolute; left: 50%; transform: translateX(-50%); bottom: 16px; display: flex; gap: 6px; font-size: 12px; letter-spacing: 0.04em; pointer-events: none; }
@@ -285,5 +285,53 @@ button.alt { background: rgba(60,30,12,0.75); border-color: #c08a3a; }
 
 #count b.diff { color: #e0603a; font-weight: 600; }
 body[data-diff="ultra"] #count b.diff { color: #ff3020; text-shadow: 0 0 8px rgba(255,40,20,0.6); }
-#diffRow, #ffRow { gap: 8px; }
+#diffRow, #witsRow, #ffRow { gap: 8px; }
+#diffRow select, #witsRow select, #ffRow select { min-width: 0; max-width: 72%; }
 #diffBest { margin: -4px 0 6px; font-size: 13px; color: var(--dim, #a89880); text-align: center; min-height: 1em; }
+
+/* ---- phones: the top buttons lie above the look area (it used to swallow their taps) */
+.tbtn { z-index: 3; }
+#howTo { margin: 0 0 10px; } #howTo summary { cursor: pointer; color: var(--ember); padding: 8px; font-size: 15px; }
+/* the play buttons stay in sight while the menu scrolls */
+body.touch #playRow { position: sticky; bottom: -22px; margin: 0 -26px; padding: 8px 10px 12px; background: linear-gradient(transparent, #14100c 22%); z-index: 2; }
+body.touch #start.lobbyOn #playRow { position: static; padding: 0; background: none; }
+
+/* ---- a phone held upright */
+@media (orientation: portrait) {
+  h1 { font-size: min(46px, 10.5vw); }
+  .panel { padding: 18px 16px; }
+  body.touch #playRow { bottom: -18px; margin: 0 -16px; }
+  body.touch #playRow .big { padding: 12px 18px; }
+  .row { flex-wrap: wrap; } .row select { max-width: 100%; min-width: 0; }
+  label.row:has(> input[type=checkbox]) { flex-wrap: nowrap; justify-content: flex-start; text-align: left; } label.row > input[type=checkbox] { flex: 0 0 auto; width: 20px; height: 20px; }
+  .items li { gap: 5px; } .items button { padding: 7px 10px; }
+
+  /* top left: health, food, torch; top right: the buttons, then the floor and the gold, then the map */
+  body.touch #hp { left: calc(12px + env(safe-area-inset-left)); top: calc(10px + env(safe-area-inset-top)); transform: none; }
+  body.touch #hp .bar { width: min(130px, 30vw); }
+  #tPause, #tMap, #tChat { left: auto; transform: none; height: 40px; }
+  #tPause { right: calc(10px + env(safe-area-inset-right)); }
+  #tMap { right: calc(60px + env(safe-area-inset-right)); }
+  #tChat { right: calc(118px + env(safe-area-inset-right)); }
+  #count, body.mapOn #count { top: calc(56px + env(safe-area-inset-top)); max-width: 48vw; text-align: right; font-size: 14px; line-height: 1.25; }
+  #automap { top: calc(140px + env(safe-area-inset-top)); width: 46vw; height: 24vh; }
+  #scoreBoard { top: calc(140px + env(safe-area-inset-top)); }
+  body.mapOn #scoreBoard { top: calc(24vh + 148px + env(safe-area-inset-top)); }
+  /* the small buttons in one narrow column, clear of the middle */
+  .lean { top: calc(146px + env(safe-area-inset-top)); width: 40px; height: 42px; }
+  #tLeanL { left: calc(10px + env(safe-area-inset-left)); } #tLeanR { left: calc(54px + env(safe-area-inset-left)); }
+  #tCrouch, #tTorch, #tView, #tUse, #tBag { left: calc(10px + env(safe-area-inset-left)); width: 84px; height: 38px; }
+  #tCrouch { top: calc(194px + env(safe-area-inset-top)); } #tTorch { top: calc(238px + env(safe-area-inset-top)); } #tView { top: calc(282px + env(safe-area-inset-top)); }
+  #tUse { top: calc(326px + env(safe-area-inset-top)); } #tBag { top: calc(370px + env(safe-area-inset-top)); }
+  /* messages: above the fight buttons, and short enough for the width */
+  body.touch #log { bottom: calc(236px + env(safe-area-inset-bottom)); max-width: 62vw; }
+  body.touch #target { left: auto; right: calc(10px + env(safe-area-inset-right)); top: calc(140px + env(safe-area-inset-top)); transform: scale(0.8); transform-origin: top right; }
+  body.touch.mapOn #target { top: calc(24vh + 148px + env(safe-area-inset-top)); }
+  #banner { font-size: min(38px, 6.4vw); letter-spacing: 0.1em; white-space: normal; width: 92vw; } #banner small { font-size: 13px; } #banner.broken { font-size: 22px; }
+  #prompt, #popup { white-space: normal; width: max-content; max-width: 72vw; text-align: center; }
+  #bossBar, body.mapOn #bossBar { left: auto; right: calc(10px + env(safe-area-inset-right)); transform: none; width: calc(100vw - 124px); top: calc(96px + env(safe-area-inset-top)); }
+  #bossBar .bname { font-size: 13px; letter-spacing: 0.06em; margin-bottom: 3px; } #bossBar .bname small { display: none; }
+  #chatForm { top: calc(100px + env(safe-area-inset-top)); width: 92vw; z-index: 4; }
+}
+/* in every window the way on (Descend, Resume, Close, Rise again) stays in sight while the rest scrolls */
+body.touch #campGo, body.touch #resume, body.touch #restart1, body.touch #bagClose, body.touch #retry, body.touch #again { position: sticky; bottom: -10px; z-index: 2; background-color: #14100c; box-shadow: 0 0 14px 8px #14100c; }

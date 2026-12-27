@@ -26,6 +26,7 @@ import { Net } from './net.js';
 import { createAvatar, COLORS } from './avatar.js';
 import { makeBot, botTick, parseOrder, ACK, BOT_NAMES, ORDERS } from './bots.js';
 import { Brain } from './brain.js';
+import { Tactics, WITS } from './tactics.js';
 import { Perf } from './perf.js';
 
 const TOUCH = isTouchDevice();
@@ -71,7 +72,11 @@ const LEAN = { dist: 1.0, roll: 0.2 };
 // third person: the camera rides behind and over the right shoulder; aiming pulls it in close over the shoulder
 const TP = { dist: 3.4, side: 0.5, height: 1.85, aimDist: 1.6, aimSide: 0.72, aimHeight: 1.72, turn: 11, near: 0.55 };
 const AIM = { zoom: { bow: 0.62, gun: 0.75, pump: 0.72, rifle: 0.6, pistol: 0.8 }, sens: 0.55, speed: 0.6, spread: 0.6, free: { x: 0.1, y: 0.06 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
-const FOV = 1.15;
+// the view angle, up and down. A phone held upright shows only a narrow strip at the usual angle, so there it opens up
+// (about 55 degrees across, never more than 100 up and down)
+let FOV = 1.15;
+function fitView() { const a = innerWidth / Math.max(1, innerHeight); FOV = a >= 1 ? 1.15 : Math.max(1.15, Math.min(1.75, 2 * Math.atan(Math.tan(0.48) / a))); }
+fitView(); addEventListener('resize', fitView);
 // crouching: lower eye, slower, and blows land less squarely
 const CROUCH = { eye: 1.02, speed: 0.5, dmg: 0.6 };
 // putting the torch away: enemies only make you out up close (see DARK in skeleton.js), unless a wall torch
@@ -923,6 +928,9 @@ let myLook = localStorage.getItem('cata.look') === 'f' ? 'f' : 'm';   // charact
 const remotes = new Map();     // id -> remote player { id, name, x, z, h, yaw, pitch, hp, dead, r, solid, avatar }
 // bots (see the bots section): the AI commander, how many, how well they play
 const brain = new Brain();
+// how the monsters work together (the host's choice): simple (each for itself), clever or cunning
+const tactics = new Tactics();
+tactics.wits = localStorage.getItem('cata.wits') in WITS ? localStorage.getItem('cata.wits') : 'clever';
 let botWant = Math.max(0, Math.min(7, +localStorage.getItem('cata.bots') || 0));
 let botSkill = localStorage.getItem('cata.botSkill') || 'normal';
 const bots = () => [...remotes.values()].filter(r => r.bot);
@@ -1011,7 +1019,7 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   setLoot(lootList || land.world.parts.flatMap(p => p.loot).map((l, i) => { const cc = cellCenter(l.c, l.r), x = cc.x + l.dx, z = cc.z + l.dz; return [i, l.kind, x, z, heightAt(level, x, z), l.yaw, l.items, 0]; }));
   debris = new Debris(level);
   blood.clear(); clearShots();
-  skeletons = []; awake.clear(); goneIds = new Set(gone); nextSkId = 90001; lastTarget = null;
+  tactics.reset(); skeletons = []; awake.clear(); goneIds = new Set(gone); nextSkId = 90001; lastTarget = null;
   for (const p of land.world.parts) for (const k of p.monsters) readyKind(scene, M, k.kind, !!k.armored);
   wakePart(part.zone); while (raiseNext(s0)) { /* all of them */ }
   bossSeen = null;
@@ -2407,7 +2415,7 @@ function begin() {
   try {
     if (TOUCH) {
       const fs = document.documentElement.requestFullscreen?.();
-      fs?.then?.(() => screen.orientation?.lock?.('landscape')?.catch?.(() => {})).catch(() => {});
+      fs?.then?.(() => 0).catch(() => {});
     } else {
       const r = canvas.requestPointerLock?.();
       r?.catch?.(() => {});
@@ -2577,8 +2585,6 @@ $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skele
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {
   input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload'), bolt: $('tBolt'), jump: $('tJump'), view: $('tView') });
-  const checkRot = () => { $('rotate').hidden = !(innerHeight > innerWidth && state !== 'menu'); };
-  addEventListener('resize', checkRot); setInterval(checkRot, 800);
 }
 addEventListener('resize', () => engine.resize());
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
@@ -2687,6 +2693,7 @@ function tick(dt) {
   floorsTick(dt);
   botsTick(dt);
   perf.lap('bots');
+  if (isHost()) { tactics.tick(dt, packCtx(w)); thinkTick(dt); }
   for (const sk of skeletons) {
     const before = Math.floor(sk.phase / Math.PI);
     if (isGuest()) puppetSkeleton(sk, dt, skSnaps.get(sk.id), level);
@@ -3184,6 +3191,8 @@ $('botMore').onclick = $('pBotMore').onclick = () => setBotWant(botWant + 1);
 $('botSkill').value = botSkill;
 $('ffSel').value = ffMode;
 $('diffSel').value = diff;
+$('witsSel').value = tactics.wits;
+$('witsSel').onchange = e => { tactics.wits = e.target.value; localStorage.setItem('cata.wits', tactics.wits); };
 $('diffSel').onchange = e => { setDiff(e.target.value); localStorage.setItem('cata.diff', diff); drawBest(); };
 drawBest();
 $('ffSel').onchange = e => { ffMode = e.target.value; localStorage.setItem('cata.ff', ffMode); };
@@ -3319,7 +3328,7 @@ function aiReport(heard, fresh) {
   if (heard.length) { L.push('Chat, oldest first:'); heard.forEach((h, i) => L.push(`${i >= heard.length - fresh ? '[NEW] ' : ''}${h.name}: ${h.text}`)); }
   else L.push('Chat: nothing said yet.');
   L.push('Give every bot its order (names: ' + bs.map(b => b.name).join(', ') + ').');
-  return L.join('\n');
+  return { text: L.join('\n'), names: bs.map(b => b.name) };
 }
 function aiOrders(orders) {
   if (!orders) { if (brain.failed === 1) logLine('Bots: ' + brain.lastStatus, true); return; }
@@ -3334,9 +3343,25 @@ function aiOrders(orders) {
 }
 function botsTick(dt) {
   if (!isHost()) return;
-  let any = false;
-  for (const rp of remotes.values()) if (rp.bot) { botTick(botCtx, rp, dt); any = true; }
-  if (any) brain.tick(dt, aiReport, aiOrders);
+  for (const rp of remotes.values()) if (rp.bot) botTick(botCtx, rp, dt);
+}
+// the monsters' pack mind: what it may see and do (tactics.js)
+const HINTS = { flank: 'Quick footsteps: something is going round behind you…', ambush: 'It has gone very quiet ahead…', lure: 'One of them is watching you…', fallback: 'It runs to fetch the others!' };
+const packCtx = w => ({ level, players: w.players, monsters: skeletons, flowFor, wake: sk => wake(sk, w), nameOf: p => whoName(p.id ?? myId),
+  tell(kind, sk) {
+    const near = p => Math.hypot(p.x - sk.x, p.z - sk.z) < 26;
+    if (near(player)) logLine(HINTS[kind], true);
+    for (const r of remotes.values()) if (!r.bot && net && near(r)) net.sendTo(r.id, { t: 'note', text: HINTS[kind] });
+    playSkEvent('wake', sk);
+  } });
+// the AI's turn: it leads the bots, the monsters, or both
+const botJob = { kind: 'bots', report: aiReport, done: aiOrders };
+const foeJob = { kind: 'foes', report: () => tactics.report(packCtx(world())), done: o => { if (o) tactics.lead(o, packCtx(world())); else if (brain.failed === 1 && !brain.on) logLine('Monsters: ' + brain.lastStatus, true); } };
+function thinkTick(dt) {
+  const jobs = [];
+  if (brain.on && bots().length) jobs.push(botJob);
+  if (brain.foes && !dm && tactics.W) jobs.push(foeJob);
+  brain.tick(dt, jobs);
 }
 
 // chat: Enter (or the 💬 button) to say something to everyone; bots listen
@@ -3375,6 +3400,7 @@ $('tChat').addEventListener('pointerdown', e => { e.preventDefault(); e.stopProp
 $('aiOrigin').textContent = location.origin;
 $('aiUrl').value = brain.cfg.url;
 $('aiOn').checked = brain.cfg.on;
+$('aiFoes').checked = brain.cfg.foes;
 function aiStatus(t, ok = true) { $('aiStatus').textContent = t; $('aiStatus').classList.toggle('bad', !ok); }
 brain.onStatus = aiStatus;
 function fillModels(list) {
@@ -3403,6 +3429,11 @@ $('aiOn').onchange = e => {
   brain.cfg.on = e.target.checked; brain.save(); brain.failed = 0; brain.wait = 0.5;
   if (brain.on) aiStatus(`The AI (${brain.cfg.model}) will command the bots.`); else if (e.target.checked) aiStatus('Connect and pick a model first.', false);
 };
+$('aiFoes').onchange = e => {
+  brain.cfg.foes = e.target.checked; brain.save(); brain.failed = 0; brain.wait = 0.5;
+  if (brain.foes) aiStatus(`The AI (${brain.cfg.model}) will lead the monsters.`); else if (e.target.checked) aiStatus('Connect and pick a model first.', false);
+};
+brain.find().then(ok => { if (!ok) return; $('aiUrl').value = brain.cfg.url; $('aiOn').checked = $('aiFoes').checked = true; fillModels([brain.cfg.model]); document.querySelector('#aiBox .aiHelp').hidden = true; aiStatus(`Found ${brain.cfg.model}: it leads the monsters, and the bots if you have any.`); });
 
 // ------------------------------------------------------------------ co-op lobby and messages
 function makeRemote(id, name, look = 'm') {
@@ -3693,7 +3724,7 @@ window.__cata = {
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
   setWeapon, attack, camera, get stats() { return stats; },
   setQuality, get quality() { return quality; },
-  bots, setBotWant, say, get brain() { return brain; }, get dm() { return dm; }, get chatOpen() { return chatOpen; },
+  bots, setBotWant, say, get brain() { return brain; }, tactics, packCtx: () => packCtx(world()), get dm() { return dm; }, get chatOpen() { return chatOpen; },
   // a blow on you from this one, as if it struck (tests)
   hurt: (dmg, sk = skeletons[0], target = player) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target }); flushEvents(); },
   // the expedition (tests)

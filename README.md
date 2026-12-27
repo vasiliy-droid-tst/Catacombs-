@@ -353,7 +353,26 @@ the nearest person unless told otherwise. Orders go in the chat, to everyone ("b
 
 Bots live on the host's device: it moves them, aims for them and sends them to everyone.
 
-### A local AI as the bots' commander
+### Phones
+
+Hold the phone either way: upright, the buttons move into a column on the left and round the right thumb, and the view opens up so
+you still see to the sides. **Pause**, **MAP** and the chat button are at the top.
+
+### Monsters with wits
+
+**Monsters** on the start screen (the host's choice) sets how well the dead work together: *Simple* (each comes straight at you),
+*Clever* or *Cunning*. Those that are awake near one another make a pack, and a pack can:
+
+- **surround** you: a few strike at once (3, or 4 when Cunning), the others circle and take their turn;
+- **go round** another way and come from behind while the rest keep you busy;
+- **lie in wait** beside the way you will come, or send one out to **lure** you to them;
+- **fall back**, when it has lost many, to wake others and return with them.
+
+Fair play: those round you leave the way you came open, a line in the log hints at what they are up to, and on Clever nobody new
+is sent behind you when you are badly hurt. Mindless ones (zombies, bloaters) only crowd you; bats, eels and the great foes
+keep their own ways. It all works without an AI (`js/tactics.js`); an AI model can take over as their leader, see below.
+
+### A local AI as leader of the bots and the monsters
 
 The bots can take their orders from an AI model running on the **host's own computer**, which also talks for them in chat
 and understands ordinary sentences ("Rook, stick with Son, and Wren, go and find the rest of them"). The game sends it, every
@@ -369,6 +388,13 @@ orders slow, never the fighting. Nothing goes over the internet: the page talks 
    and restart Ollama.)
 3. In the game (Chrome or Edge): **Bots** → **AI brain…** → **Connect**, pick the model, tick **The AI commands the bots**.
    The browser may ask to allow access to apps on this device: allow it.
+
+The same box has **The AI leads the monsters**: it is then told about the packs (kinds, health, how far you are, what they could do
+here) and gives each an order. It never knows more than that, and the two sides are asked separately.
+
+If the game is served from the computer the AI runs on, `python3 tools/play-server.py --key-file FILE` serves the game and passes its
+questions on to a llama.cpp server on port 8080 (`--ai` for another address). The game finds it by itself, on a phone too, and
+the server's key never reaches the page.
 
 LM Studio works too: start its local server with **Enable CORS** on and use the address `http://localhost:1234/v1`.
 Anything that offers the OpenAI chat API (llama.cpp's server, vLLM, LocalAI…) works the same way. If the AI can't be reached,
@@ -516,7 +542,8 @@ js/shapes.js     modelling helpers: lathes, tapered limbs, tubes, sculpting, mer
 js/avatar.js     the players' adventurer models and their animation
 js/gear.js       the weapons, torch and gloved hands, shared by first person and the adventurer models
 js/bots.js       computer-played partners: what to fight, where to go, aiming, blocking, chat orders
-js/brain.js      the bots' optional commander: a local AI model through the OpenAI chat API
+js/tactics.js    the monsters' pack mind: surround, go round, lie in wait, lure, fetch others
+js/brain.js      the optional leader of the bots and the monsters: a local AI model through the OpenAI chat API
 js/items.js      everything you can carry: weights, values, the Pack, hunger and torch rules, loot tables
 js/floors.js     builds the graveyard and each floor below the old catacombs from the expedition's seed: rooms, tunnels, stairs, the dead, loot
 js/rooms.js      the kinds of rooms: their walls, height, light and what stands in them (no Babylon)

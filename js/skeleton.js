@@ -4,6 +4,7 @@ import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3 } from '.
 import { newBody, applyHit, abilities, KINDS } from './zones.js';
 import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, CELL, waterDepth, ceilAt, WATER } from './map.js';
 import { moveBody, settle } from './physics.js';
+import { follow } from './tactics.js';
 import { buildBones, buildZombie, buildGoblin } from './models.js';
 import { buildSpider, buildGhoul, buildArcherGear, buildBloater, buildNecro, buildKnight, addArmor, buildBat, buildLurker } from './bestiary.js';
 import { updateBoss, animateBoss, bossHit, bossDying } from './boss.js';
@@ -247,9 +248,9 @@ function stepToward(sk, world, flow, player, sees, dist) {
   return Math.atan2(tx - sk.x, tz - sk.z);
 }
 const turnTo = (sk, want, dt, k = 1) => { sk.yaw += Math.max(-sk.st.turn * dt * k, Math.min(sk.st.turn * dt * k, angleDiff(want, sk.yaw))); };
-function walk(sk, world, dir, sp, dt) {
+function walk(sk, world, dir, sp, dt, others = world.others) {
   const s = sp * dt * (1 - Math.min(0.45, waterDepth(world.level, sk.x, sk.z) * 0.5));   // slowed by the flood
-  return moveBody(world.level, sk, Math.sin(dir) * s, Math.cos(dir) * s, world.others);
+  return moveBody(world.level, sk, Math.sin(dir) * s, Math.cos(dir) * s, others);
 }
 // where a shot leaves from and where it is aimed (a player's chest), with a little scatter
 function aimAt(sk, target, speed, spread = 0.035) {
@@ -373,7 +374,12 @@ export function updateSkeleton(sk, dt, world) {
     const want = stepToward(sk, world, flow, player, sees, dist);
     const close = sees && dist < ab.reach && Math.abs(angleDiff(faceTo, sk.yaw)) < 0.6 && Math.abs(player.h - sk.h) < 1.2;
     const sp = st.walk * ab.speed;
-    if (st.ranged && !ab.crawling && sees && !close) {
+    const plan = (sk.plan || sk.ring) && !ab.crawling && !player.dead && !(close && !sk.plan) ? follow(sk, player, sees, dist, dt, level) : null;     // the pack's idea (tactics.js)
+    if (plan) {
+      if (plan.dir === undefined) turnTo(sk, plan.face, dt);
+      else if (plan.face === undefined) { turnTo(sk, plan.dir, dt, 1.3); moving = walk(sk, world, sk.yaw, sp * plan.k, dt, plan.squeeze ? world.players : world.others) ? 1 : 0.5; }
+      else { turnTo(sk, plan.face, dt); moving = walk(sk, world, plan.dir, sp * plan.k, dt) ? 1 : 0.5; }     // side-stepping, eyes on you
+    } else if (st.ranged && !ab.crawling && sees && !close) {
       // archers: hold a distance, back off when crowded, shoot when the line is clear
       const R = st.ranged;
       turnTo(sk, faceTo, dt, 1.3);
@@ -632,6 +638,7 @@ export function hitSkeleton(sk, zone, base, dir, world, w = 'sword') {
   const res = applyHit(sk.body, zone, base, w);
   if (!res) return null;
   sk.hitFlash = 0.15;
+  if (sk.plan && sk.plan.do !== 'fallback') sk.plan = null;      // found out: it fights
   if (res.armorBroke) breakPlate(sk, zone, dir, world);
   if (sk.state === 'dormant') { sk.state = 'chase'; world.events.push({ type: 'wake', sk }); }
   if (sk.boss) { if (!res.killed) bossHit(sk, res, w, dir, world); return res; }

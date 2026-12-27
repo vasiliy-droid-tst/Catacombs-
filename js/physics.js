@@ -43,7 +43,8 @@ export function blocked(level, x, z, r, h, others = null, self = null) {
   if (others) {
     for (const o of others) {
       if (o === self || !o.solid) continue;
-      if ((x - o.x) ** 2 + (z - o.z) ** 2 < (r + o.r) ** 2) return true;
+      const d = (x - o.x) ** 2 + (z - o.z) ** 2;
+      if (d < (r + o.r) ** 2 && !(self && d > (self.x - o.x) ** 2 + (self.z - o.z) ** 2 + 1e-9)) return true;      // (two that overlap may step apart)
     }
   }
   return false;
