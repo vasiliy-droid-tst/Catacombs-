@@ -4,9 +4,10 @@ import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3 } from '.
 import { newBody, applyHit, abilities, KINDS } from './zones.js';
 import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, CELL, waterDepth, ceilAt, WATER } from './map.js';
 import { moveBody, settle } from './physics.js';
-import { follow } from './tactics.js';
+import { follow, TRIBE } from './tactics.js';
 import { buildBones, buildZombie, buildGoblin } from './models.js';
 import { buildSpider, buildGhoul, buildArcherGear, buildBloater, buildNecro, buildKnight, addArmor, buildBat, buildLurker } from './bestiary.js';
+import { buildRaider, buildSorcerer, dress } from './humans.js';
 import { updateBoss, animateBoss, bossHit, bossDying } from './boss.js';
 import { bake } from './shapes.js';
 import { Ragdoll, samplePoints } from './ragdoll.js';
@@ -19,6 +20,13 @@ const STATS = {
   // goblins dart in and stab; brutes are slow, can't be interrupted mid-swing, and their club pushes through a shield
   goblin:   { walk: 2.75, turn: 7, windup: 0.42, recover: 0.5, stagger: 0.38, radius: 0.26, scale: 0.72, wakeDist: 13 },
   brute:    { walk: 1.5, turn: 2.8, windup: 1.05, recover: 1.1, stagger: 0.14, radius: 0.5, scale: 1.38, armor: true, chip: 0.45, knock: 0.2 },
+  // orc warriors: strong and steady, a shield on the arm; a cleaver blow jars the arm behind yours
+  orc:      { walk: 2.05, turn: 4.2, windup: 0.66, recover: 0.75, stagger: 0.22, radius: 0.4, scale: 1.1, wakeDist: 13, chip: 0.25, knock: 0.35 },
+  // evil men: raiders are quick on their feet, their archers keep back, and the sorcerer throws fire (it flies straight and
+  // splashes), wards his friends against blows, and steps through the air when you get close
+  bandit:   { walk: 2.4, turn: 6, windup: 0.5, recover: 0.6, stagger: 0.34, radius: 0.32, wakeDist: 13, combo: 0.25, human: true },
+  bowman:   { walk: 2.1, turn: 5.5, windup: 0.5, recover: 0.7, stagger: 0.34, radius: 0.32, wakeDist: 14, human: true, ranged: { min: 4.5, max: 18, keep: 10, draw: 0.95, cd: 1.8, speed: 26 } },
+  sorcerer: { walk: 1.95, turn: 5, windup: 0.5, recover: 0.6, stagger: 0.35, radius: 0.32, wakeDist: 14, human: true, mage: { keep: 9.5, cast: 0.95, cd: 2.6, speed: 10.5, near: 3.8, blinkCd: 6.5, wardCd: 10, wardFor: 6, ward: 0.45 } },
   // spiders: very quick, pounce from a few metres, run up the walls and hang from the ceiling until someone comes close
   spider:   { walk: 3.6, turn: 9, windup: 0.32, recover: 0.45, stagger: 0.3, radius: 0.42, wakeDist: 14, leap: { min: 2.2, max: 5.2, speed: 9.5, cd: 2.6 }, climbs: true },
   // ghouls: fast, low and savage; they leap at you from out of reach and claw twice
@@ -37,11 +45,11 @@ const STATS = {
   knight:   { walk: 2.3, turn: 3.2, windup: 0.7, recover: 0.8, stagger: 0, radius: 0.62, scale: 1.55, wakeDist: 16, boss: true, chip: 0.35 },
 };
 const SHAPE = {   // shoulder width, hip width, hitbox bulk (before scaling)
-  skeleton: [0.22, 0.1, 1], zombie: [0.25, 0.12, 1.2], goblin: [0.22, 0.11, 1.15], brute: [0.28, 0.13, 1.25],
+  skeleton: [0.22, 0.1, 1], zombie: [0.25, 0.12, 1.2], goblin: [0.22, 0.11, 1.15], orc: [0.265, 0.125, 1.2], bandit: [0.215, 0.1, 1.15], bowman: [0.21, 0.1, 1.12], sorcerer: [0.21, 0.1, 1.2], brute: [0.28, 0.13, 1.25],
   ghoul: [0.21, 0.1, 1.05], archer: [0.22, 0.1, 1], bloater: [0.3, 0.14, 1.7], necro: [0.2, 0.1, 1.2], knight: [0.27, 0.12, 1.45],
 };
 export const BONES = new Set(['skeleton', 'archer']);       // these fall apart into a heap; the rest bleed and topple
-export const BLEEDS = { zombie: 'blood', goblin: 'blood', brute: 'blood', ghoul: 'blood', bloater: 'bile', necro: 'blood', spider: 'ichor', knight: 'blood', bat: 'blood', lurker: 'blood' };
+export const BLEEDS = { zombie: 'blood', goblin: 'blood', brute: 'blood', orc: 'blood', bandit: 'blood', bowman: 'blood', sorcerer: 'blood', ghoul: 'blood', bloater: 'bile', necro: 'blood', spider: 'ichor', knight: 'blood', bat: 'blood', lurker: 'blood' };
 export { SK, STATS };
 
 let eyeMat = null, hitMat = null, bladeMat = null;
@@ -108,6 +116,7 @@ export function* skeletonSteps(scene, M, x, z, h, id, glow, kind = 'skeleton', o
   for (const m of lit) if (twin.has(m)) glow.addIncludedOnlyMesh(twin.get(m));
   Object.assign(sk, { id, x, z, h, yaw: opts.yaw ?? Math.random() * 6.28, phase: Math.random() * 6, home: { x, z }, cd2: 4 + Math.random() * 4 });
   sk.root.name = 'sk' + id; sk.root.setEnabled(true);
+  if (sk.st.human) dress(sk, id);
   place(sk);
   return sk;
 }
@@ -168,6 +177,10 @@ function buildSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}
 
   if (kind === 'zombie') buildZombie(scene, M, sk, glow);
   else if (kind === 'goblin' || kind === 'brute') buildGoblin(scene, M, sk, glow, kind === 'brute');
+  else if (kind === 'orc') buildGoblin(scene, M, sk, glow, true, true);
+  else if (kind === 'bandit') buildRaider(scene, M, sk, glow, false);
+  else if (kind === 'bowman') { buildRaider(scene, M, sk, glow, true); buildArcherGear(scene, M, sk, false); }
+  else if (kind === 'sorcerer') buildSorcerer(scene, M, sk, glow);
   else if (kind === 'ghoul') buildGhoul(scene, M, sk, glow);
   else if (kind === 'bloater') buildBloater(scene, M, sk, glow);
   else if (kind === 'necro') buildNecro(scene, M, sk, glow);
@@ -250,7 +263,10 @@ function stepToward(sk, world, flow, player, sees, dist) {
 const turnTo = (sk, want, dt, k = 1) => { sk.yaw += Math.max(-sk.st.turn * dt * k, Math.min(sk.st.turn * dt * k, angleDiff(want, sk.yaw))); };
 function walk(sk, world, dir, sp, dt, others = world.others) {
   const s = sp * dt * (1 - Math.min(0.45, waterDepth(world.level, sk.x, sk.z) * 0.5));   // slowed by the flood
-  return moveBody(world.level, sk, Math.sin(dir) * s, Math.cos(dir) * s, others);
+  const x = Math.sin(dir) * s, z = Math.cos(dir) * s, x0 = sk.x, z0 = sk.z, ok = moveBody(world.level, sk, x, z, others);
+  // nearly stuck behind one that sleeps in a narrow passage: squeeze past it
+  if (others === world.others && Math.hypot(sk.x - x0, sk.z - z0) < s * 0.3) { const up = others.filter(o => o.state !== 'dormant'); if (up.length < others.length) return moveBody(world.level, sk, x, z, up) || ok; }
+  return ok;
 }
 // where a shot leaves from and where it is aimed (a player's chest), with a little scatter
 function aimAt(sk, target, speed, spread = 0.035) {
@@ -260,6 +276,21 @@ function aimAt(sk, target, speed, spread = 0.035) {
   const d = Math.hypot(tx - o.x, ty - o.y, tz - o.z) || 1;
   const r = () => (Math.random() - 0.5) * 2 * spread;
   return { o: [o.x, o.y, o.z], v: [((tx - o.x) / d + r()) * speed, ((ty - o.y) / d + r() * 0.5) * speed, ((tz - o.z) / d + r()) * speed] };
+}
+// the loners (the dead and the beasts) each go at their own pace: no two arrive together
+const pace = sk => 0.86 + ((sk.id * 7919) % 97) / 97 * 0.3;
+// a sorcerer's friends in the fight who have no ward yet
+const wardable = (sk, world) => world.others.filter(o => o !== sk && o.body && !o.body.dead && TRIBE[o.kind] && TRIBE[o.kind] === TRIBE[sk.kind] && !(o.ward > 0) && !['dormant', 'rising'].includes(o.state) && Math.hypot(o.x - sk.x, o.z - sk.z) < 10);
+// where he steps to: a clear spot he can see, well away from the player, that can be walked to
+function awayFrom(sk, player, flow, level) {
+  let best = null, bs = 0;
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2, r = 4.5 + (i % 3) * 1.6, x = sk.x + Math.sin(a) * r, z = sk.z + Math.cos(a) * r, { c, r: rr } = cellOf(x, z);
+    if (!isWalkable(level, c, rr) || !(flow[rr]?.[c] < Infinity) || level.solids?.[c + ',' + rr] || waterDepth(level, x, z) > 0.4) continue;
+    if (Math.abs(heightAt(level, x, z) - sk.h) > 1.3 || !lineOfSight(level, sk.x, sk.z, x, z)) continue;
+    const q = cellCenter(c, rr), d = Math.hypot(player.x - q.x, player.z - q.z); if (d > bs) { bs = d; best = q; }
+  }
+  return best && bs > Math.hypot(player.x - sk.x, player.z - sk.z) + 1.5 ? best : null;
 }
 function startAct(sk, act, time, world) {
   sk.state = 'windup'; sk.act = act; sk.t2 = time; sk.t2max = time;
@@ -277,7 +308,8 @@ export function updateSkeleton(sk, dt, world) {
   const st = sk.st;
   sk.t += dt;
   sk.hitFlash = Math.max(0, sk.hitFlash - dt);
-  sk.cd = Math.max(0, sk.cd - dt); sk.cd2 = Math.max(0, sk.cd2 - dt);
+  sk.cd = Math.max(0, sk.cd - dt); sk.cd2 = Math.max(0, sk.cd2 - dt); sk.cd3 = Math.max(0, (sk.cd3 || 0) - dt);
+  if (sk.ward > 0 && (sk.ward -= dt) <= 0) sk.body.vuln = 1;
   const ab = abilities(sk.body);
   const dx = player.x - sk.x, dz = player.z - sk.z, dist = Math.hypot(dx, dz);
   const sees = !player.dead && dist < seeRange(player) && lineOfSight(level, sk.x, sk.z, player.x, player.z) && Math.abs(player.h - sk.h) < 2.2;
@@ -337,6 +369,17 @@ export function updateSkeleton(sk, dt, world) {
       if (act === 'shoot' && !player.dead) {
         world.events.push({ type: 'shoot', sk, ...aimAt(sk, player, st.ranged.speed) });
         sk.cd = st.ranged.cd * (0.8 + Math.random() * 0.5);
+      } else if (act === 'fire' && !player.dead) {
+        world.events.push({ type: 'fire', sk, ...aimAt(sk, player, st.mage.speed, 0.02) });
+        sk.cd = st.mage.cd * (0.85 + Math.random() * 0.4);
+      } else if (act === 'ward') {
+        const ids = wardable(sk, world).slice(0, 3).map(o => { o.ward = st.mage.wardFor; o.body.vuln = st.mage.ward; return o.id; });
+        if (ids.length) world.events.push({ type: 'ward', sk, spots: ids });
+        sk.cd2 = st.mage.wardCd;
+      } else if (act === 'blink') {
+        const to = awayFrom(sk, player, flow, level);
+        if (to) { const x = sk.x, z = sk.z; sk.x = to.x; sk.z = to.z; sk.h = heightAt(level, to.x, to.z); sk.yaw = Math.atan2(player.x - to.x, player.z - to.z); world.events.push({ type: 'blink', sk, x, z, spots: [to.x, to.z] }); }
+        sk.cd3 = st.mage.blinkCd; sk.cd = Math.max(sk.cd, 0.9);
       } else if (act === 'cast' && !player.dead) {
         world.events.push({ type: 'orb', sk, ...aimAt(sk, player, st.caster.speed, 0.01), target: player.id ?? 0 });
         sk.cd = st.caster.orbCd;
@@ -373,7 +416,7 @@ export function updateSkeleton(sk, dt, world) {
     else if ((sk.lost = (sk.lost || 0) + dt) > DARK.giveUp) { sk.state = 'idle'; sk.lost = 0; }
     const want = stepToward(sk, world, flow, player, sees, dist);
     const close = sees && dist < ab.reach && Math.abs(angleDiff(faceTo, sk.yaw)) < 0.6 && Math.abs(player.h - sk.h) < 1.2;
-    const sp = st.walk * ab.speed;
+    const sp = st.walk * ab.speed * (TRIBE[sk.kind] ? 1 : pace(sk));
     const plan = (sk.plan || sk.ring) && !ab.crawling && !player.dead && !(close && !sk.plan) ? follow(sk, player, sees, dist, dt, level) : null;     // the pack's idea (tactics.js)
     if (plan) {
       if (plan.dir === undefined) turnTo(sk, plan.face, dt);
@@ -387,6 +430,16 @@ export function updateSkeleton(sk, dt, world) {
       else if (dist > R.max) { turnTo(sk, want, dt); moving = walk(sk, world, sk.yaw, sp, dt) ? 1 : 0.5; }
       else if (sk.cd <= 0 && Math.abs(angleDiff(faceTo, sk.yaw)) < 0.25) startAct(sk, 'shoot', R.draw * ab.attackTime, world);
       else if (dist > R.keep + 3) { moving = walk(sk, world, want, sp * 0.6, dt) ? 1 : 0.5; }
+    } else if (st.mage && !ab.crawling && sees && (!close || sk.cd3 <= 0)) {
+      // sorcerers: gone before you can swing; a ward over friends in the fight; otherwise fire, from well back
+      const C = st.mage;
+      turnTo(sk, faceTo, dt, 1.3);
+      if (dist < C.near && sk.cd3 <= 0) startAct(sk, 'blink', 0.32, world);
+      else if (sk.cd2 <= 0 && dist < 16 && wardable(sk, world).length) startAct(sk, 'ward', 0.9, world);
+      else if (sk.cd <= 0 && dist < 19 && Math.abs(angleDiff(faceTo, sk.yaw)) < 0.25) startAct(sk, 'fire', C.cast * ab.attackTime, world);
+      else if (dist < C.keep - 3) { moving = walk(sk, world, faceTo + Math.PI + Math.sin(sk.t) * 0.5, sp, dt) ? -1 : 0.5; }
+      else if (dist > C.keep + 4) { moving = walk(sk, world, want, sp * 0.8, dt) ? 1 : 0.5; }
+      else { moving = walk(sk, world, faceTo + Math.PI / 2 * (Math.sin(sk.t * 0.5 + sk.id) > 0 ? 1 : -1), sp * 0.45, dt) ? 1 : 0.5; }
     } else if (st.caster && !ab.crawling && sees && !close) {
       // necromancers: raise the dead when few are about, throw fire, keep away
       const C = st.caster;
@@ -717,7 +770,7 @@ export function killSkeleton(sk, res, dir, world) {
 // ------------------------------------------------------------------ guests: follow the host's snapshots
 
 export const STATES = ['dormant', 'rising', 'chase', 'windup', 'strike', 'recover', 'stagger', 'idle', 'leap', 'broken', 'roar', 'spin', 'jump'];
-export const ACTS = ['melee', 'leap', 'shoot', 'cast', 'raise', 'burst', 'sweep', 'overhead', 'thrust', 'combo', 'quake', 'spin', 'back'];
+export const ACTS = ['melee', 'leap', 'shoot', 'cast', 'raise', 'burst', 'sweep', 'overhead', 'thrust', 'combo', 'quake', 'spin', 'back', 'fire', 'ward', 'blink'];
 
 // [id, x, z, h, yaw, state, t2, dead, act, aux (spider: surface, knight: poise), hop, flags (knight: 1 = second phase)]
 export function snapSkeleton(sk) {
@@ -733,7 +786,7 @@ export function puppetSkeleton(sk, dt, snap, level = null) {
   if (snap) {
     const [, x, z, h, yaw, st, t2, , act = 0, aux = 0, hop = 0, flags = 0, bhp, bmax] = snap;
     if (sk.boss && bhp != null) { sk.body.hp = bhp; sk.body.max.body = bmax; }
-    const k = Math.min(1, dt * 12);
+    const k = Math.hypot(x - sk.x, z - sk.z) > 3 ? 1 : Math.min(1, dt * 12);      // (stepped through the air: straight there)
     const ox = sk.x, oz = sk.z;
     sk.x += (x - sk.x) * k; sk.z += (z - sk.z) * k; sk.h += (h - sk.h) * k;
     let dy = yaw - sk.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
@@ -954,6 +1007,17 @@ function animate(sk, dt, moving, ab, level = null) {
     else headZ += Math.sin(t * 6) * 0.05;
     if (sk.state === 'chase' && !brute) { shR = [0.7 + sw * 0.3, 0, 0.2]; elR = -0.9; }   // dagger held ready
   }
+  if (sk.kind === 'orc' && !crawling && sk.state !== 'dormant') {
+    // a heavy, rolling stride, the shield up in front, the cleaver low; a chop from high over the shoulder
+    spineX += 0.1; hipsY -= 0.02; knL += 0.12; knR += 0.12; hipL -= 0.07; hipR -= 0.07; spineZ += Math.sin(p) * 0.05 * moving;
+    if (sk.state !== 'stagger') { shL = [0.75, 0, -0.22]; elL = -1.15; }
+    if (sk.state === 'chase') { shR = [0.35 + sw * 0.25, 0, 0.25]; elR = -0.65; }
+  }
+  if (sk.st.human && !crawling) {
+    if (sk.state === 'dormant') { spineX = 0.04; headX = 0.12 + Math.sin(t * 0.6 + sk.id) * 0.06; headZ = 0; hipsY = 0.95; shL = [0.12, 0, -0.08]; shR = [0.12, 0, 0.08]; elL = elR = -0.25; jaw = 0; }     // standing guard, not asleep on its feet
+    else { spineX -= 0.02; jaw = sk.state === 'windup' ? 0.12 : 0; }
+    if (sk.kind === 'bandit' && sk.state === 'chase') { shR = [0.75 + sw * 0.18, 0, 0.18]; elR = -1.05; shL = [0.45 - sw * 0.25, 0, -0.22]; elL = -0.8; spineX += 0.06; knL += 0.14; knR += 0.14; hipL -= 0.08; hipR -= 0.08; hipsY -= 0.015; }      // blade up, knees bent
+  }
   if (sk.kind === 'zombie' && !crawling && sk.state !== 'dormant') {
     // hunched, head lolling, arms reaching out in front; a dragging, uneven gait
     spineX += 0.22; headX += 0.15; headZ += 0.18;
@@ -982,7 +1046,7 @@ function animate(sk, dt, moving, ab, level = null) {
     if (sk.state === 'leap') { spineX = 0.9; headX = -0.7; shL = [2.4, 0, -0.3]; shR = [2.4, 0, 0.3]; elL = elR = -0.2; hipL = hipR = -0.9; knL = knR = 1.4; jaw = 0.6; }
     if (sk.state === 'strike') { const r = sk.comboed ? shL : shR; r[0] = 1.6; r[2] = sk.comboed ? 0.4 : -0.4; jaw = 0.55; }
   }
-  if (sk.kind === 'archer' && !crawling && sk.state !== 'dormant') {
+  if ((sk.kind === 'archer' || sk.kind === 'bowman') && !crawling && sk.state !== 'dormant') {
     // the bow: carried low; raised and drawn to the cheek in the wind-up; the string snaps forward on release
     let draw = 0;
     shL = [0.25 + sw * 0.2, 0, -0.15]; elL = -0.4;
@@ -1016,6 +1080,14 @@ function animate(sk, dt, moving, ab, level = null) {
     if (sk.state === 'windup' && sk.act === 'cast') { shL = [0.55 + 1.6 * wk, 0, -0.15]; elL = -0.75 * (1 - wk); shR = [1.2 * wk, 0, 0.3]; elR = -0.6; spineX -= 0.15 * wk; }
     if (sk.state === 'windup' && sk.act === 'raise') { shL = [2.6 * Math.min(1, wk * 1.5), 0, -0.4]; elL = -0.2; shR = [2.6 * Math.min(1, wk * 1.5), 0, 0.4]; elR = -0.2; spineX = -0.25 * wk; headX = -0.45 * wk; jaw = 0.4 * wk; }
     if (sk.state === 'strike' && (sk.act === 'cast' || sk.act === 'raise')) { shL = [1.6, 0, -0.2]; elL = 0; }
+  }
+  if (sk.kind === 'sorcerer' && !crawling && sk.state !== 'dormant') {
+    // the staff in step; thrust forward with the fire, lifted over his friends for the ward, wrapped in his robe to vanish
+    shL = [0.6, 0, -0.12]; elL = -0.8; shR = [0.25 + sw * 0.15, 0, 0.15]; elR = -0.5;
+    if (sk.state === 'windup' && sk.act === 'fire') { shL = [0.6 + 1.3 * wk, 0, -0.12]; elL = -0.8 - 0.5 * wk; shR = [1.3 * wk, 0, 0.45]; elR = -0.7; spineX -= 0.16 * wk; jaw = 0.18; }
+    if (sk.state === 'windup' && sk.act === 'ward') { const u = Math.min(1, wk * 1.6); shL = [2.5 * u, 0, -0.35]; elL = -0.25; shR = [2.3 * u, 0, 0.5]; elR = -0.3; headX = -0.35 * u; jaw = 0.2; }
+    if (sk.state === 'windup' && sk.act === 'blink') { shL = [0.9, 0, 0.45 * wk]; shR = [0.9, 0, -0.45 * wk]; elL = elR = -1.7; spineX = 0.35 * wk; hipsY -= 0.12 * wk; knL += 0.4 * wk; knR += 0.4 * wk; hipL -= 0.25 * wk; hipR -= 0.25 * wk; }
+    if (sk.state === 'strike' && sk.act !== 'melee') { shL = [1.55, 0, -0.1]; elL = 0; shR = [1.3, 0, 0.3]; elR = -0.1; spineX = 0.2; }
   }
   if (sk.armored && sk.kind === 'skeleton' && sk.state === 'chase') { shL = [0.55, 0, -0.25]; elL = -1.1; }   // (guard up)
   if (crawling) {

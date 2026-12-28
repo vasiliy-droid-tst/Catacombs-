@@ -278,6 +278,9 @@ export function goblinMats(scene) {
   gMats = {
     skin: mk('gSkin', new Color3(0.33, 0.45, 0.18), 0.2),        // warty green
     dskin: mk('gSkinD', new Color3(0.24, 0.32, 0.14), 0.1),
+    oskin: mk('oSkin', new Color3(0.3, 0.36, 0.27), 0.22),        // orcs: a duller, greyer green
+    odark: mk('oSkinD', new Color3(0.21, 0.25, 0.19), 0.12),
+    braid: mk('oBraid', new Color3(0.06, 0.05, 0.05), 0.15),
     inner: mk('gInner', new Color3(0.42, 0.25, 0.2), 0.1),       // inside the ears
     leather: mk('gLeather', new Color3(0.3, 0.19, 0.1), 0.12),
     fur: mk('gFur', new Color3(0.22, 0.17, 0.12)),
@@ -289,9 +292,10 @@ export function goblinMats(scene) {
   return gMats;
 }
 
-export function buildGoblin(scene, M, sk, glow, brute) {
-  const G = goblinMats(scene), N = sk.nodes, { hips, spine, neck, head } = N;
-  const T = brute ? 1.35 : 1, A = brute ? 1.6 : 1;   // limb and arm thickness
+// brute: the big frame, for both the orc brute and the orc warrior (orc), who is leaner and carries a cleaver and a shield
+export function buildGoblin(scene, M, sk, glow, brute, orc = false) {
+  const G0 = goblinMats(scene), G = brute ? { ...G0, skin: G0.oskin, dskin: G0.odark } : G0, N = sk.nodes, { hips, spine, neck, head } = N;
+  const T = orc ? 1.2 : brute ? 1.35 : 1, A = orc ? 1.38 : brute ? 1.6 : 1;   // limb and arm thickness
   // hips: a belt with a pouch, a fur loincloth front and back
   part(hips, lathe(scene, 'ghips', 0.18, t => 0.16 + 0.015 * Math.sin(t * Math.PI), { tess: 12 }), V(0, -0.02, 0), G.leather).scaling.z = 0.7;
   part(hips, MeshBuilder.CreateTorus('gbelt', { diameter: 0.34, thickness: 0.035, tessellation: 14 }, scene), V(0, 0.06, 0), G.club).scaling.z = 0.72;
@@ -301,14 +305,14 @@ export function buildGoblin(scene, M, sk, glow, brute) {
   }
   part(hips, box(scene, 0.08, 0.09, 0.05), V(0.15, -0.02, 0.07), G.leather).rotation.y = -0.6;
   // torso: a pot belly and a hunched back (goblin); a barrel chest, slabs of shoulder and a gut (brute)
-  const chest = part(spine, ball(scene, brute ? 0.58 : 0.44, 16), V(0, 0.3, 0), G.skin);
+  const chest = part(spine, ball(scene, orc ? 0.5 : brute ? 0.58 : 0.44, 16), V(0, 0.3, 0), G.skin);
   deform(chest, (x, y, z) => {
     const ax = Math.abs(x);
     let nx = x, ny = y * (brute ? 1.25 : 1.35), nz = z * (brute ? 0.78 : 0.72);
     if (brute) {
       nx *= 1.02 + 0.16 * smooth(0.0, 0.25, y) - 0.14 * smooth(0.0, -0.25, y);          // wide shoulders, narrower waist
       nz += 0.03 * bump(ax, y, z, 0.1, 0.12, 0.2, 0.12);                                 // pecs
-      nz += 0.05 * bump(ax, y, z, 0.0, -0.18, 0.2, 0.16);                                // gut
+      if (!orc) nz += 0.05 * bump(ax, y, z, 0.0, -0.18, 0.2, 0.16);                      // gut
       ny += 0.05 * bump(ax, y, z, 0.12, 0.2, -0.05, 0.12);                               // traps
     } else {
       nz += 0.06 * bump(ax, y, z, 0.0, -0.1, 0.2, 0.16);                                 // pot belly
@@ -318,7 +322,7 @@ export function buildGoblin(scene, M, sk, glow, brute) {
     return [nx, ny, nz];
   });
   if (!brute) for (let i = 0; i < 3; i++) for (const sx of [-1, 1]) part(spine, tube(scene, 'grib', curve(V(sx * 0.05, 0.42 - i * 0.04, 0.15), V(sx * 0.12, 0.42 - i * 0.04, 0.12), V(sx * 0.17, 0.4 - i * 0.04, 0.05), 4), 0.008, 4), null, G.dskin);
-  const vest = part(spine, lathe(scene, 'gvest', 0.3, t => (brute ? 0.27 : 0.21) + 0.01 * t, { tess: 14 }), V(0, 0.42, -0.015), G.leather);
+  const vest = part(spine, lathe(scene, 'gvest', 0.3, t => (orc ? 0.245 : brute ? 0.27 : 0.21) + 0.01 * t, { tess: 14 }), V(0, 0.42, -0.015), G.leather);
   vest.scaling.z = 0.76;
   deform(vest, (x, y, z) => { const open = z > 0 && Math.abs(x) < (brute ? 0.12 : 0.1) ? 1 : 0; return [x, y, open ? z * 0.6 : z]; });   // open at the front
   for (const sx of [-1, 1]) part(spine, ball(scene, brute ? 0.22 : 0.13, 10), V(sx * (brute ? 0.25 : 0.19), 0.56, 0), G.skin).scaling.set(1, 0.8, 0.9);
@@ -378,7 +382,14 @@ export function buildGoblin(scene, M, sk, glow, brute) {
     const palm = part(el, ball(scene, 0.09 * T, 8), V(0, -0.3, 0.01), G.dskin); palm.scaling.set(0.95, 1, 0.5);
     fingers(scene, el, G.dskin, { y: -0.33, width: 0.06 * T, len: 0.075 * T, r: 0.01 * T, curl: side === 'R' ? 1.2 : 0.6, z: 0.015, claw: G.tooth, clawLen: 0.02 * T });
     if (side === 'R') {
-      if (brute) {
+      if (orc) {
+        // a cleaver: a heavy, hooked slab of iron with a chipped edge
+        const cl = part(el, box(scene, 0.02, 0.15, 0.46, 1), V(0, -0.36, 0.38), G.metal);
+        const shape = part(el, MeshBuilder.CreateCylinder('oHook', { height: 0.02, diameter: 0.17, tessellation: 12, arc: 0.6 }, scene), V(0, -0.33, 0.6), G.metal); shape.rotation.set(0, 0, Math.PI / 2);
+        deform(cl, (x, y, z) => [y < 0 ? x * 0.2 : x, y * (z > 0 ? 1.1 : 0.6) - 0.02, z]);
+        part(el, cyl(scene, 0.24, 0.032, 0.032, 8), V(0, -0.35, 0.05), G.club, V(Math.PI / 2, 0, 0));
+        for (let i = 0; i < 3; i++) part(el, MeshBuilder.CreateTorus('oWrap', { diameter: 0.038, thickness: 0.012, tessellation: 8 }, scene), V(0, -0.35, -0.02 + i * 0.05), G.leather).rotation.x = Math.PI / 2;
+      } else if (brute) {
         // a heavy club studded with iron, held out in front
         const club = part(el, lathe(scene, 'gclub', 0.82, t => 0.025 + 0.055 * t * t + 0.012 * Math.sin(t * 25) * t, { tess: 10 }), V(0, -0.35, 0.37), G.club);
         club.rotation.x = -Math.PI / 2;
@@ -408,5 +419,15 @@ export function buildGoblin(scene, M, sk, glow, brute) {
       part(kn, tube(scene, 'gtoe', curve(V(x, -0.455, 0.1 * T), V(x * 1.2, -0.462, 0.14 * T), V(x * 1.3, -0.475, 0.165 * T), 4), 0.013 * T, 5), null, G.dskin);
       part(kn, cone(scene, 0.03, 0.018 * T, 4), V(x * 1.3, -0.475, 0.18 * T), G.tooth).rotation.x = Math.PI / 2;
     }
+  }
+  if (orc) {
+    // a topknot and warpaint, and a round shield of planks with an iron rim on the left arm
+    part(head, tube(scene, 'oKnot', curve(V(0, 0.2, -0.05), V(0, 0.32, -0.12), V(0, 0.1, -0.2), 7), t => 0.03 * (1 - t * 0.55) + 0.006 * Math.sin(t * 20), 7), null, G.braid);
+    part(head, MeshBuilder.CreateTorus('oRing', { diameter: 0.055, thickness: 0.016, tessellation: 10 }, scene), V(0, 0.225, -0.062), G.metal);
+    for (const sx of [-1, 1]) part(head, box(scene, 0.012, 0.055, 0.006), V(sx * 0.075, 0.055, 0.108), G.inner).rotation.set(0, sx * 0.6, sx * 0.25);
+    const sh = part(N.elbowL, cyl(scene, 0.03, 0.56, 0.56, 22), V(-0.075, -0.19, 0.02), G.club, V(0, 0, Math.PI / 2));
+    part(sh, MeshBuilder.CreateTorus('oRim', { diameter: 0.56, thickness: 0.03, tessellation: 26 }, scene), null, G.metal);
+    part(sh, MeshBuilder.CreateSphere('oBoss', { diameter: 0.15, segments: 10, slice: 0.5 }, scene), V(0, 0.012, 0), G.metal);
+    for (let i = 0; i < 2; i++) part(sh, box(scene, 0.03, 0.012, 0.52), V(-0.12 + i * 0.24, 0.018, 0), G.metal);
   }
 }

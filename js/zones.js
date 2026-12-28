@@ -21,9 +21,15 @@ export const BODY_HP = 100;
 export const KINDS = {
   skeleton: { label: 'Skeleton', body: 100, hp: { head: 50, torso: 100, armL: 25, armR: 25, legL: 25, legR: 25 }, damage: 15, bite: 6 },
   zombie:   { label: 'Zombie',   body: 180, hp: { head: 70, torso: 150, armL: 40, armR: 40, legL: 45, legR: 45 }, damage: 20, bite: 9 },
-  // goblins: small, quick and frail (any blow to the head kills), and the big brutes that lead them
+  // goblins: small, quick and frail (any blow to the head kills); the orcs that march with them, and the biggest of those
   goblin:   { label: 'Goblin',       body: 60,  hp: { head: 30, torso: 60, armL: 15, armR: 15, legL: 18, legR: 18 }, damage: 9, bite: 5, reach: 0.85 },
-  brute:    { label: 'Goblin brute', body: 280, hp: { head: 110, torso: 230, armL: 65, armR: 65, legL: 75, legR: 75 }, damage: 32, bite: 12, reach: 1.4 },
+  orc:      { label: 'Orc warrior',  body: 150, hp: { head: 65, torso: 135, armL: 40, armR: 40, legL: 42, legR: 42 }, damage: 19, bite: 9, reach: 1.15 },
+  // the living who went bad: raiders with swords and bows, and the sorcerers they follow (fire that splashes, a ward over
+  // their friends, and a step through the air when someone gets too close)
+  bandit:   { label: 'Raider',       body: 95,  hp: { head: 40, torso: 90, armL: 26, armR: 26, legL: 28, legR: 28 }, damage: 14, bite: 4, reach: 1.1 },
+  bowman:   { label: 'Raider archer', body: 75, hp: { head: 36, torso: 75, armL: 22, armR: 22, legL: 25, legR: 25 }, damage: 8, bite: 4, shot: 16 },
+  sorcerer: { label: 'Sorcerer',     body: 100, hp: { head: 42, torso: 100, armL: 26, armR: 26, legL: 28, legR: 28 }, damage: 10, bite: 4, orb: 17 },
+  brute:    { label: 'Orc brute', body: 280, hp: { head: 110, torso: 230, armL: 65, armR: 65, legL: 75, legR: 75 }, damage: 32, bite: 12, reach: 1.4 },
   // deeper down: spiders that run on the walls and ceiling (front legs count as arms, back legs as legs: they never crawl),
   // gaunt ghouls that pounce, skeleton archers, swollen bloaters that burst, and necromancers that raise the dead
   spider:   { label: 'Cave spider',     body: 70,  hp: { head: 30, torso: 70, armL: 16, armR: 16, legL: 16, legR: 16 }, damage: 11, bite: 11, reach: 0.95, legs8: true },
@@ -40,7 +46,7 @@ export const KINDS = {
               plate: { bow: 0.55, fire: 0.5, sword: 0.8, stab: 1, gun: 0.6, rifle: 0.75, pistol: 0.45 } },
 };
 // armoured versions: a helmet and a breastplate that take most of a blow until they are battered off (arms and legs are bare)
-export const ARMOR = { skeleton: [45, 90], zombie: [60, 120], goblin: [30, 60], brute: [90, 180], archer: [40, 80], ghoul: [45, 90] };
+export const ARMOR = { skeleton: [45, 90], zombie: [60, 120], goblin: [30, 60], brute: [90, 180], orc: [55, 110], bandit: [45, 85], bowman: [35, 70], archer: [40, 80], ghoul: [45, 90] };
 // how much of a blow gets through plate, by weapon: a stab finds the gaps, a bolt glances off
 export const PIERCE = { bow: 0.3, fire: 0.25, sword: 0.4, stab: 0.75, gun: 0.45, rifle: 0.6, pistol: 0.35, blast: 0.6 };
 

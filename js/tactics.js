@@ -1,4 +1,6 @@
-// The dead's wits: how monsters work together. Those that are awake and near one another make a pack, and the pack
+// The monsters' wits: how those that can think work together. The dead (and the beasts) don't: each goes for you on its own.
+// Goblins and orcs march in war bands, and evil men in gangs with a sorcerer; the two never mix (TRIBE). One that sees you
+// calls the rest of its band. Those of a tribe that are awake and near one another make a pack, and the pack
 // (not each one for itself) decides what to do: rush, go round behind you, lie in wait round a corner, hold a spot, run to
 // wake others, or send one out to be followed. Runs on the host only; guests just see the monsters move.
 // Orders come from the simple rules here (think), or from an AI model on the host's computer (see brain.js).
@@ -14,14 +16,16 @@ export const WITS = {
   clever:  { think: 1.6, strike: 3, behind: 2, share: 0.34, mercy: 25, bold: 0.65 },
   cunning: { think: 1.0, strike: 4, behind: 3, share: 0.5, mercy: 0, bold: 0.95 },
 };
-// who can do what (the others only rush, but still crowd round you in turn)
-const SHARP = new Set(['skeleton', 'goblin', 'ghoul', 'archer', 'necro', 'brute', 'spider']);
-const SNEAK = new Set(['skeleton', 'goblin', 'ghoul', 'spider']);
-const FAR = new Set(['archer', 'necro']);
-const MIND = sk => !sk.body.dead && !sk.boss && !sk.st.flies && !sk.st.swims;
+// who stands with whom, and who can do what
+export const TRIBE = { goblin: 'horde', orc: 'horde', brute: 'horde', bandit: 'men', bowman: 'men', sorcerer: 'men' };
+const SHARP = new Set(['goblin', 'orc', 'brute', 'bandit', 'bowman', 'sorcerer']);
+const SNEAK = new Set(['goblin', 'orc', 'bandit']);
+const FAR = new Set(['bowman', 'sorcerer']);
+const MIND = sk => !sk.body.dead && !!TRIBE[sk.kind];
+const kin = (a, b) => TRIBE[a.kind] === TRIBE[b.kind];
 const UP = sk => sk.state !== 'dormant' && sk.state !== 'rising';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const NEAR = 9, REACH = 15;       // metres between packmates; steps (cells) a plan looks ahead
+const NEAR = 9, REACH = 15, CALL = 10;       // metres between packmates; steps (cells) a plan looks ahead; how far a call carries
 const angle = d => { while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 
 export class Tactics {
@@ -36,6 +40,7 @@ export class Tactics {
     this.trail(ctx.players);
     if ((this.wait -= dt) > 0) return;
     this.wait = 0.4;
+    this.call(ctx);
     this.group(ctx);
     let busy = false;                   // (one pack plans at a time, so no frame has much to do)
     for (const p of this.packs) {
@@ -58,6 +63,14 @@ export class Tactics {
     return Math.hypot(q.x - p.x, q.z - p.z) < 1.5 ? null : Math.atan2(q.x - p.x, q.z - p.z);
   }
 
+  // one that has just woken calls its band, wherever they stand
+  call(ctx) {
+    for (const s of ctx.monsters) if (MIND(s) && UP(s) && !s.called) {
+      s.called = true;
+      for (const o of ctx.monsters) if (o.state === 'dormant' && MIND(o) && kin(o, s) && dist(o, s) < CALL && Math.abs(o.h - s.h) < 2.5) ctx.wake(o);
+    }
+  }
+
   // packs: awake monsters close together, on the same floor. A pack keeps its name and orders while most of it stays
   group(ctx) {
     const up = ctx.monsters.filter(s => MIND(s) && UP(s)), seen = new Set(), out = [];
@@ -65,7 +78,7 @@ export class Tactics {
       if (seen.has(s)) continue;
       const m = [s]; seen.add(s);
       for (let i = 0; i < m.length; i++) for (const o of up) {
-        if (seen.has(o) || Math.abs(o.h - m[i].h) > 2.5) continue;
+        if (seen.has(o) || !kin(o, s) || Math.abs(o.h - m[i].h) > 2.5) continue;
         const d = dist(o, m[i]);
         if (d < NEAR || (o.packId != null && o.packId === m[i].packId && d < NEAR * 2.6)) { m.push(o); seen.add(o); }      // (one gone round is still one of them)
       }
@@ -169,15 +182,15 @@ export class Tactics {
   friends(p, q, ctx) {
     let best = null, bs = Infinity;
     for (const s of ctx.monsters) {
-      if (!MIND(s) || s.packId === p.id && UP(s) || p.m.includes(s)) continue;
+      if (!MIND(s) || !kin(s, p.m[0]) || s.packId === p.id && UP(s) || p.m.includes(s)) continue;
       const f = q.at(s); if (f === Infinity || f <= q.steps + 1 || f > q.steps + REACH) continue;
-      const pals = ctx.monsters.filter(o => o !== s && MIND(o) && dist(o, s) < 7).length, v = f - pals * 1.5;
+      const pals = ctx.monsters.filter(o => o !== s && MIND(o) && kin(o, s) && dist(o, s) < 7).length, v = f - pals * 1.5;
       if (v < bs) { bs = v; best = s; }
     }
     return best;
   }
   arrive(s, ctx) {     // it reached the others: everyone up, and back together
-    for (const o of ctx.monsters) if (MIND(o) && dist(o, s) < 7.5 && Math.abs(o.h - s.h) < 2.5) { ctx.wake(o); if (o.plan?.do === 'fallback') o.plan = null; }
+    for (const o of ctx.monsters) if (MIND(o) && kin(o, s) && dist(o, s) < 7.5 && Math.abs(o.h - s.h) < 2.5) { ctx.wake(o); if (o.plan?.do === 'fallback') o.plan = null; }
     s.plan = null;
   }
 
@@ -237,7 +250,7 @@ export class Tactics {
     for (const s of ctx.monsters) s.ring = null;
     for (const p of ctx.players) {
       if (p.dead) continue;
-      const near = ctx.monsters.filter(s => MIND(s) && UP(s) && !FAR.has(s.kind) && s.kind !== 'bloater' && s.target === p && dist(s, p) < 7 && !s.plan && lineOfSight(ctx.level, s.x, s.z, p.x, p.z))
+      const near = ctx.monsters.filter(s => MIND(s) && UP(s) && !FAR.has(s.kind) && s.target === p && dist(s, p) < 7 && !s.plan && lineOfSight(ctx.level, s.x, s.z, p.x, p.z))
         .sort((a, b) => (dist(a, p) - (a.at ? 1 : 0)) - (dist(b, p) - (b.at ? 1 : 0)));
       near.forEach((s, i) => { s.at = i < W.strike; });
       if (near.length < 2) continue;
@@ -317,7 +330,7 @@ export function follow(sk, player, sees, d, dt, level) {
   if (P.do === 'guard') {
     if (sees && d < 6.5) return null;                  // fights whoever comes to it…
     const e = Math.hypot(P.at.x - sk.x, P.at.z - sk.z);
-    if (e < 6 && sees && (sk.st.ranged || sk.st.caster)) return null;
+    if (e < 6 && sees && (sk.st.ranged || sk.st.mage)) return null;
     if (e > 1.2) return { dir: Math.atan2(P.at.x - sk.x, P.at.z - sk.z), k: 0.9 };     // …and goes back to its place
     return { face: Math.atan2(player.x - sk.x, player.z - sk.z) };
   }

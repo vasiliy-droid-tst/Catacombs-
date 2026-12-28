@@ -144,6 +144,12 @@ export class Sound {
     this.noise(0.08, 1300, 0.25, { pos, q: 2, decay: 4, sweep: 0.5 });
   }
   squelch(pos) { this.noise(0.25, 380, 0.6, { pos, type: 'lowpass', decay: 2, sweep: 0.4 }); this.noise(0.1, 900, 0.2, { pos, q: 3, decay: 3 }); }
+  // men: a hoarse shout, an effort; the sorcerer's tricks: a rush of flame, a rising hum, a clap of air
+  shout(pos, f = 1) { const k = f * (0.9 + Math.random() * 0.2); [[150, 205, 0.16, 0], [190, 120, 0.3, 0.17]].forEach(([a, b, d, w]) => { this.tone(a * k, b * k, d, 0.2, { type: 'sawtooth', pos, delay: w }); this.tone(a * 3.1 * k, b * 2.8 * k, d, 0.07, { type: 'square', pos, delay: w }); }); this.noise(0.4, 1100, 0.12, { pos, q: 2, decay: 1.6 }); }
+  effort(pos) { this.tone(175, 115, 0.2, 0.17, { type: 'sawtooth', pos }); this.noise(0.18, 900, 0.12, { pos, q: 2, decay: 2 }); }
+  fireball(pos) { this.noise(0.55, 700, 0.3, { pos, q: 0.8, decay: 1.6, sweep: 0.5 }); this.tone(130, 60, 0.4, 0.15, { type: 'triangle', pos }); }
+  wardUp(pos) { [330, 440, 554].forEach((f, i) => this.tone(f, f * 1.02, 0.7, 0.07, { type: 'sine', pos, delay: i * 0.07 })); }
+  blink(pos) { this.noise(0.22, 1800, 0.25, { pos, q: 1, decay: 2, sweep: 0.3 }); this.tone(700, 130, 0.22, 0.1, { type: 'sine', pos }); }
   // goblins: a shrill cackle and a hiss; brutes: a deep roar, a grunt, heavy footfalls
   cackle(pos) { for (let i = 0; i < 5; i++) { const f = 700 + Math.random() * 250; this.tone(f, f * 1.3, 0.08, 0.1, { type: 'square', pos, delay: i * 0.11 }); } }
   hiss(pos) { this.noise(0.35, 3500, 0.2, { pos, q: 1.5, decay: 1.5 }); this.tone(500, 380, 0.25, 0.06, { type: 'sawtooth', pos }); }

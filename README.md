@@ -30,7 +30,7 @@ revived closes the wounds in proportion.
 
 ## The dead
 
-| | Skeleton | Zombie | Goblin | Goblin brute |
+| | Skeleton | Zombie | Goblin | Orc brute |
 | --- | --- | --- | --- | --- |
 | Health (body · head · torso · arm · leg) | 100 · 50 · 100 · 25 · 25 | 180 · 70 · 150 · 40 · 45 | 60 · 30 · 60 · 15 · 18 | 280 · 110 · 230 · 65 · 75 |
 | Hits for | 15 (bite 6) | 20 (bite 9) | 9 | 32 |
@@ -48,6 +48,21 @@ and all of them keep their feet on stairs and ramps.
 Goblins cackle, dart in and stab with daggers; they wake from further away.
 Brutes roar, stomp, and swing a spiked club with long reach. They don't flinch once a swing has started,
 and a club blow pushes almost half its damage through a raised shield, so time your blocks.
+
+### War bands and evil men
+
+| | Orc | Raider | Raider archer | Sorcerer |
+| --- | --- | --- | --- | --- |
+| Health (body) | 150 | 95 | 75 | 100 |
+| Hits for | 19 | 14, often twice | 16 an arrow | 17 a fireball, 8 to anyone close by |
+| How it fights | steady, a round shield and a cleaver | quick, sword held ready | keeps 10 m away and shoots | burns you from afar, wards friends, vanishes |
+
+**Goblins and orcs** march together: two or three goblins and an orc, from floor 5 on sometimes two orcs, now and then a brute.
+**Evil men** come in gangs: raiders with an archer, and from floor 3 on sometimes a **sorcerer** (two raiders and
+an archer on floor 2; a pair of grave robbers on floor 1). No two raiders look quite alike.
+**Sorcerers** throw fireballs that fly straight and burst where they land: block them or step aside, but not into a wall.
+They ward their friends in a shell of light that takes more than half of every blow for six seconds, and when you come within
+sword's reach they vanish and appear some metres away. Rush one again before the trick is ready, or shoot him first.
 
 ### Newer horrors
 
@@ -80,7 +95,7 @@ the bat drops to the floor and crawls. They live everywhere, but swarm in the ro
 the edge and one rears out of the water, mouth open, and lunges. They never leave the water: step back onto dry rock
 and shoot. Cut off the tail and it can barely swim.
 
-**Armoured** skeletons, zombies, goblins, brutes, archers and ghouls appear from floor 3 on (more often the deeper you go).
+**Armoured** skeletons, zombies, goblins, orcs, brutes, raiders, archers and ghouls appear from floor 3 on (more often the deeper you go).
 A helmet and breastplate soak up most of a blow and wear down as you hit them; sparks fly and the plate clangs.
 A stab (sword lunge) finds the gaps best, a shotgun blast next; bolts mostly glance off. Once a plate breaks it falls away.
 
@@ -360,8 +375,10 @@ you still see to the sides. **Pause**, **MAP** and the chat button are at the to
 
 ### Monsters with wits
 
-**Monsters** on the start screen (the host's choice) sets how well the dead work together: *Simple* (each comes straight at you),
-*Clever* or *Cunning*. Those that are awake near one another make a pack, and a pack can:
+**Monsters** on the start screen (the host's choice) sets how well the living ones work together: *Simple* (each comes straight at you),
+*Clever* or *Cunning*. **The dead and the beasts are loners**: skeletons, zombies, ghouls, spiders and the rest each go for you on
+their own, at their own pace, and one that wakes does not wake the others. **Goblins, orcs and brutes** fight as a band, and so do
+the **raiders, archers and sorcerers** (the two never mix). One that sees you calls the rest, and a pack can:
 
 - **surround** you: a few strike at once (3, or 4 when Cunning), the others circle and take their turn;
 - **go round** another way and come from behind while the rest keep you busy;
@@ -369,8 +386,7 @@ you still see to the sides. **Pause**, **MAP** and the chat button are at the to
 - **fall back**, when it has lost many, to wake others and return with them.
 
 Fair play: those round you leave the way you came open, a line in the log hints at what they are up to, and on Clever nobody new
-is sent behind you when you are badly hurt. Mindless ones (zombies, bloaters) only crowd you; bats, eels and the great foes
-keep their own ways. It all works without an AI (`js/tactics.js`); an AI model can take over as their leader, see below.
+is sent behind you when you are badly hurt. The necromancer and the great foes keep their own ways too. It all works without an AI (`js/tactics.js`); an AI model can take over as their leader, see below.
 
 ### A local AI as leader of the bots and the monsters
 
@@ -537,7 +553,8 @@ js/zones.js      hit-zone damage rules (no Babylon)
 js/rig.js        the players' skeleton: mixes the recorded movements, builds the bending skin
 js/anims.js      the recorded movements (made by tools/make-anims.py)
 js/skeleton.js   the dead: hitboxes, AI, animation, flinching, deaths, falling bones
-js/models.js     sculpted skeleton, zombie, goblin and brute models (and the shared rig)
+js/models.js     sculpted skeleton, zombie, goblin, orc and brute models (and the shared rig)
+js/humans.js     the raiders, their archers and the sorcerers
 js/shapes.js     modelling helpers: lathes, tapered limbs, tubes, sculpting, merging meshes per joint
 js/avatar.js     the players' adventurer models and their animation
 js/gear.js       the weapons, torch and gloved hands, shared by first person and the adventurer models

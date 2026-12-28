@@ -78,7 +78,7 @@ export class Ragdoll {
     this.p = samplePoints(sk);
     this.q = prev ? Float32Array.from(prev) : Float32Array.from(this.p);
     const sc = sk.root.scaling.y;
-    this.sc = sc; this.mass = sc * sc * sc * (sk.kind === 'brute' || sk.kind === 'bloater' ? 2 : sk.boss ? 3 : 1);
+    this.sc = sc; this.mass = sc * sc * sc * (sk.kind === 'brute' || sk.kind === 'bloater' ? 2 : sk.kind === 'orc' ? 1.4 : sk.boss ? 3 : 1);
     this.r = PTS.map(([, , r]) => r * sc);
     // a part already gone takes its points out of play
     const N = sk.nodes;

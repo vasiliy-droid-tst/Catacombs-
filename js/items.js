@@ -107,6 +107,23 @@ export function rollLoot(rand, depth, kind) {
     if (rand() < 0.5) add('gem', ri(1, 3));
     if (rand() < 0.3) add('goblet', 1);
     if (rand() < 0.1 * depth) add('crown', 1);
+  } else if (kind === 'orc') {
+    if (rand() < 0.8) add('coin', Math.round(ri(5, 18) * rich));
+    if (rand() < 0.2) add('gem', 1);
+    if (rand() < 0.3) add('ration', 1);
+  } else if (kind === 'bandit' || kind === 'bowman') {
+    // men carry what you carry: supplies, and what they have robbed
+    if (rand() < 0.8) add('coin', Math.round(ri(4, 16) * rich));
+    if (rand() < 0.3) add('bandage', 1);
+    if (rand() < 0.3) add('ration', 1);
+    if (rand() < (kind === 'bowman' ? 0.9 : 0.25)) add('bolt', ri(2, 7));
+    if (rand() < 0.12) add('torch', 1);
+    if (rand() < 0.1) add('ring', 1);
+  } else if (kind === 'sorcerer') {
+    add('coin', Math.round(ri(12, 30) * rich)); add('fire', ri(1, 4));
+    if (rand() < 0.6) add('gem', ri(1, 2));
+    if (rand() < 0.45) add('tonic', 1);
+    if (rand() < 0.3) add('ring', 1);
   } else if (kind === 'cache') {
     // laid out before a great foe: enough to make a fight of it
     add('ration', ri(1, 2)); add('bolt', ri(12, 20)); add('fire', ri(2, 4)); add('shell', ri(4, 8)); add('round', ri(30, 60)); add('pammo', ri(12, 24)); add('bandage', ri(2, 4)); add('tonic', 1); add('torch', 1);

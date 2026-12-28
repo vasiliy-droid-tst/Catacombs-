@@ -1,7 +1,7 @@
 // Catacombs: first-person crypt crawler test room. Babylon.js renderer, game rules in plain modules.
 import {
   Engine, Scene, Color3, Color4, Vector3, Matrix, FreeCamera, HemisphericLight, PointLight, MeshBuilder, StandardMaterial,
-  TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion, ShaderStore,
+  TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion, ShaderStore, FresnelParameters,
 } from '../vendor/babylon.js';
 import { lathe, loft, tube, deform } from './shapes.js';
 import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt, isWall, isOpen, zoneAt, waterAt } from './map.js';
@@ -840,13 +840,15 @@ const boltStart = (origin, dir) => origin.add(dir.scale(0.55)).addInPlace(new Ve
 
 // chips of bone and stone
 const chipTex = makeSprite(scene, 'chip', [255, 255, 255], 1.2);
-function chips(color, count) {
+const emberTex = makeSprite(scene, 'ember', [255, 190, 110], 2.2);
+function chips(color, count, fire = false) {
   const ps = new ParticleSystem('chips', 80, scene);
   ps.particleTexture = chipTex; ps.emitter = new Vector3();
   ps.color1 = color; ps.color2 = color.scale(0.8); ps.colorDead = new Color4(0, 0, 0, 0);
   ps.minSize = 0.015; ps.maxSize = 0.045; ps.minLifeTime = 0.3; ps.maxLifeTime = 0.8;
   ps.manualEmitCount = 0; ps.emitRate = 0; ps.gravity = new Vector3(0, -9, 0);
   ps.direction1 = new Vector3(-1, 0.5, -1); ps.direction2 = new Vector3(1, 2, 1); ps.minEmitPower = 1; ps.maxEmitPower = 3;
+  if (fire) { ps.particleTexture = emberTex; ps.blendMode = ParticleSystem.BLENDMODE_ADD; ps.minSize = 0.05; ps.maxSize = 0.16; ps.minLifeTime = 0.2; ps.maxLifeTime = 0.55; ps.gravity = new Vector3(0, 1.2, 0); ps.maxEmitPower = 1.6; ps.colorDead = new Color4(0.5, 0.06, 0, 0); }
   ps.start();
   return (pos, n = count) => { ps.emitter = pos.clone(); ps.manualEmitCount = n; };
 }
@@ -855,7 +857,7 @@ const stoneChips = chips(new Color4(0.5, 0.45, 0.4, 1), 10);
 const sparks = chips(new Color4(1, 0.82, 0.4, 1), 14);                  // a blow glancing off plate
 // blood: sprays, splats on the floor, wounds on the body, pools under the dead (not for skeletons: they chip)
 const blood = new Blood(scene, () => level);
-const bigOnes = { brute: 1.5, bloater: 1.6, knight: 1.4 };
+const bigOnes = { brute: 1.5, orc: 1.2, bloater: 1.6, knight: 1.4 };
 function fleshFx(sk, pt, n, dir = null, w = null) {
   if (BONES.has(sk.kind)) { boneChips(pt, n); return; }
   const kind = BLEEDS[sk.kind] || 'blood', k = bigOnes[sk.kind] || 1;
@@ -2161,17 +2163,25 @@ function playSkEvent(type, sk, e = {}) {
   const k = sk.kind;
   if (k === 'bat' && (type === 'wake' || type === 'windup' || type === 'leap')) { sound.squeak(sk); if (type !== 'windup') sound.flap(sk); return; }
   if (k === 'lurker' && (type === 'wake' || type === 'windup' || type === 'leap')) { type === 'windup' ? sound.gurgle(sk) : sound.surge(sk); if (type === 'leap') sound.hiss(sk); return; }
-  if (type === 'wake') k === 'zombie' || k === 'bloater' ? sound.groan(sk) : k === 'goblin' ? sound.cackle(sk) : k === 'brute' ? sound.roar(sk) : k === 'spider' ? sound.hiss(sk) : k === 'ghoul' ? sound.screech(sk) : k === 'necro' ? sound.chant(sk) : sound.rattle(sk);
+  if (type === 'wake') k === 'zombie' || k === 'bloater' ? sound.groan(sk) : k === 'goblin' ? sound.cackle(sk) : k === 'brute' ? sound.roar(sk) : k === 'orc' ? sound.grunt(sk) : sk.st.human ? sound.shout(sk, k === 'bandit' ? 1 : 1.15) : k === 'spider' ? sound.hiss(sk) : k === 'ghoul' ? sound.screech(sk) : k === 'necro' ? sound.chant(sk) : sound.rattle(sk);
   else if (type === 'windup') {
     const a = sk.act;
     if (a === 'shoot') sound.creak(sk);
-    else if (a === 'cast' || a === 'raise') sound.chant(sk);
+    else if (a === 'cast' || a === 'raise' || a === 'ward') sound.chant(sk);
+    else if (a === 'fire') sound.wardUp(sk);
+    else if (a === 'blink') sound.whoosh(sk);
     else if (a === 'burst') sound.gurgle(sk);
-    else k === 'zombie' ? sound.growl(sk) : k === 'goblin' || k === 'spider' ? sound.hiss(sk) : k === 'brute' ? sound.grunt(sk) : k === 'ghoul' ? sound.screech(sk) : sound.windup(sk);
+    else k === 'zombie' ? sound.growl(sk) : k === 'goblin' || k === 'spider' ? sound.hiss(sk) : k === 'brute' || k === 'orc' ? sound.grunt(sk) : sk.st.human ? sound.effort(sk) : k === 'ghoul' ? sound.screech(sk) : sound.windup(sk);
   }
   else if (type === 'whiff') sound.whoosh(sk);
   else if (type === 'leap') sound.hiss(sk);
   else if (type === 'shoot') { sound.loose(sk); addShot('arrow', e.o, e.v, sk); }
+  else if (type === 'fire') { sound.fireball(sk); addShot('fire', e.o, e.v, sk); }
+  else if (type === 'ward') { sound.wardUp(sk); for (const id of e.spots || []) { const o = skeletons.find(s => s.id === id); if (o) addWard(o); } }
+  else if (type === 'blink') {
+    sound.blink({ x: e.x, z: e.z }); const at = (x, z) => new Vector3(x, heightAt(level, x, z) + 1, z);
+    firePuff(at(e.x, e.z), 30); if (e.spots) firePuff(at(e.spots[0], e.spots[1]), 30);
+  }
   else if (type === 'orb') { sound.magic(sk); addShot('orb', e.o, e.v, sk, e.target); }
   else if (type === 'raise') { sound.chant(sk); for (const [x, z] of e.spots || []) { const h = heightAt(level, x, z); for (let i = 0; i < 3; i++) stoneChips(new Vector3(x, h + 0.1, z), 10); } }
   else if (type === 'quake') { sound.quake(sk); addRing(e.x, e.z, e.dmg || 24, sk); shakeNear(e.x, e.z, 0.5); }
@@ -2190,7 +2200,9 @@ function shakeNear(x, z, k) { const d = Math.hypot(player.x - x, player.z - z); 
 // sticks in the shield, nothing gets through; the fire splashes a little past it).
 const shots = [];
 const ARROW = { dmg: 16, chip: 0, life: 2.5 }, ORB = { dmg: 14, chip: 0.25, life: 4.5, turn: 1.7 };
-let arrowMat = null, orbMat = null;
+const BLAZE = { dmg: 17, chip: 0.3, life: 3, splash: 1.7, near: 8 };      // a sorcerer's: straight, quicker, and it bursts where it lands
+let arrowMat = null, orbMat = null, fireMat = null;
+const SHOT = { arrow: ARROW, orb: ORB, fire: BLAZE };
 function addShot(kind, o, v, sk, target) {
   if (!o || !v) return;
   let mesh;
@@ -2200,20 +2212,22 @@ function addShot(kind, o, v, sk, target) {
     mesh.material = arrowMat;
   } else {
     if (!orbMat) { orbMat = new StandardMaterial('orbMat', scene); orbMat.emissiveColor = new Color3(0.35, 1, 0.5); orbMat.disableLighting = true; }
-    mesh = MeshBuilder.CreateSphere('orb', { diameter: 0.24, segments: 8 }, scene);
-    mesh.material = orbMat; glow?.addIncludedOnlyMesh(mesh);
+    if (!fireMat) { fireMat = new StandardMaterial('fireMat', scene); fireMat.emissiveColor = new Color3(1, 0.55, 0.15); fireMat.disableLighting = true; }
+    mesh = MeshBuilder.CreateSphere('orb', { diameter: kind === 'fire' ? 0.27 : 0.24, segments: 8 }, scene);
+    mesh.material = kind === 'fire' ? fireMat : orbMat; glow?.addIncludedOnlyMesh(mesh);
   }
   mesh.isPickable = false;
-  const s = { kind, mesh, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], from: sk, t: 0, target, life: kind === 'arrow' ? ARROW.life : ORB.life };
-  if (kind === 'orb') { s.light = new PointLight('orbL', new Vector3(s.x, s.y, s.z), scene); s.light.diffuse = new Color3(0.3, 1, 0.45); s.light.intensity = 0.9; s.light.range = 5; resyncLights?.(); }
+  const s = { kind, mesh, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], from: sk, t: 0, target, life: SHOT[kind].life };
+  if (kind !== 'arrow') { s.light = new PointLight('orbL', new Vector3(s.x, s.y, s.z), scene); s.light.diffuse = kind === 'fire' ? new Color3(1, 0.5, 0.18) : new Color3(0.3, 1, 0.45); s.light.intensity = 0.9; s.light.range = 5; resyncLights?.(); }
   shots.push(s);
 }
 function endShot(s, i) {
   s.mesh.dispose(); s.light?.dispose(); shots.splice(i, 1);
   if (s.light) resyncLights?.();
 }
-function clearShots() { for (let i = shots.length - 1; i >= 0; i--) endShot(shots[i], i); for (const r of rings.splice(0)) r.mesh.dispose(); }
+function clearShots() { for (let i = shots.length - 1; i >= 0; i--) endShot(shots[i], i); for (const r of rings.splice(0)) r.mesh.dispose(); for (const w of wards.splice(0)) if (!w.mesh.isDisposed()) w.mesh.dispose(); }
 function shotsTick(dt) {
+  wardsTick(dt);
   const host = !isGuest();
   for (let i = shots.length - 1; i >= 0; i--) {
     const s = shots[i];
@@ -2226,12 +2240,13 @@ function shotsTick(dt) {
         const k = Math.min(1, ORB.turn * dt);
         s.vx += (dx / d * sp - s.vx) * k; s.vy += (dy / d * sp - s.vy) * k; s.vz += (dz / d * sp - s.vz) * k;
       }
-    } else s.vy -= 2.5 * dt;          // arrows drop a little
+    } else if (s.kind === 'arrow') s.vy -= 2.5 * dt;          // arrows drop a little
+    else if (Math.random() < dt * 40) firePuff(new Vector3(s.x, s.y, s.z), 1);        // fire flies straight, shedding sparks
     const nx = s.x + s.vx * dt, ny = s.y + s.vy * dt, nz = s.z + s.vz * dt;
     // into a wall, the floor or the roof?
     const { c, r } = cellOf(nx, nz), fl = heightAt(level, nx, nz);
     let ended = s.t > s.life || isWall(level, c, r) || ny < fl + 0.05;
-    if (ended) { if (s.kind === 'orb') orbBurst(s); else stoneChips(new Vector3(s.x, s.y, s.z), 5); endShot(s, i); continue; }
+    if (ended) { if (s.kind === 'orb') orbBurst(s); else if (s.kind === 'fire') fireBurst(s, null, host); else stoneChips(new Vector3(s.x, s.y, s.z), 5); endShot(s, i); continue; }
     // into someone?
     let hit = null;
     for (const p of allPlayers()) {
@@ -2244,16 +2259,39 @@ function shotsTick(dt) {
     else s.light.position.set(nx, ny, nz);
     if (hit) {
       if (host && s.from) {
-        const K = s.kind === 'arrow' ? ARROW : ORB;
+        const K = SHOT[s.kind];
         events.push({ type: 'hurtPlayer', dmg: K.dmg, from: s.from, target: hit, chip: K.chip, missile: true, at: { x: s.x - s.vx * 0.1, z: s.z - s.vz * 0.1 } });
         flushEvents();
       }
-      if (s.kind === 'orb') orbBurst(s);
+      if (s.kind === 'orb') orbBurst(s); else if (s.kind === 'fire') fireBurst(s, hit, host);
       endShot(s, i);
     }
   }
 }
 const orbPuff = chips(new Color4(0.35, 1, 0.5, 1), 20);
+const firePuff = chips(new Color4(1, 0.5, 0.14, 1), 40, true);
+// it bursts: whoever stands close is scorched (not the one it hit, who has had it all)
+function fireBurst(s, hit, host) {
+  firePuff(new Vector3(s.x, s.y, s.z), 34); sound.fizz?.(s); shakeNear(s.x, s.z, 0.15);
+  if (!host || !s.from) return;
+  for (const p of allPlayers()) if (p !== hit && !p.dead && Math.hypot(p.x - s.x, p.z - s.z) < BLAZE.splash && Math.abs(p.h + 1 - s.y) < 1.8) events.push({ type: 'hurtPlayer', dmg: BLAZE.near, from: s.from, target: p, chip: BLAZE.chip, missile: true, at: { x: s.x, z: s.z } });
+  if (!hit) flushEvents();
+}
+// a sorcerer's ward: a shell of light round one of his friends that takes more than half of every blow while it lasts
+const wards = []; let wardMat = null;
+function addWard(sk) {
+  if (!wardMat) { wardMat = new StandardMaterial('wardMat', scene); wardMat.emissiveColor = new Color3(0.95, 0.42, 0.14); wardMat.diffuseColor = Color3.Black(); wardMat.specularColor = Color3.Black(); wardMat.disableLighting = true; wardMat.alpha = 0.03; const rim = new FresnelParameters(); rim.leftColor = new Color3(0.5, 0.5, 0.5); rim.rightColor = Color3.Black(); rim.bias = 0; rim.power = 3; wardMat.opacityFresnelParameters = rim; }
+  const old = wards.find(w => w.sk === sk); if (old) { old.t = sk.st.mage?.wardFor ?? 6; return; }
+  const mesh = MeshBuilder.CreateSphere('ward', { diameterX: 1.15, diameterY: 2.15, diameterZ: 1.15, segments: 12 }, scene);
+  mesh.material = wardMat; mesh.isPickable = false; mesh.parent = sk.root; mesh.position.y = 0.98; wards.push({ sk, mesh, t: 6 });
+}
+function wardsTick(dt) {
+  for (let i = wards.length - 1; i >= 0; i--) {
+    const w = wards[i]; w.t -= dt;
+    if (w.t <= 0 || w.sk.body.dead || w.mesh.isDisposed()) { if (!w.mesh.isDisposed()) w.mesh.dispose(); wards.splice(i, 1); continue; }
+    w.mesh.scaling.setAll(1 + Math.sin(w.t * 7) * 0.025); w.mesh.visibility = Math.min(1, w.t * 1.5, (6.15 - w.t) * 5) * (0.8 + Math.sin(w.t * 11) * 0.2);
+  }
+}
 function orbBurst(s) { orbPuff(new Vector3(s.x, s.y, s.z), 24); sound.fizz?.(s); }
 
 // ------------------------------------------------------------------ the knight's shockwave
@@ -2324,6 +2362,7 @@ function woundZone(from, blocked) {
   const kind = from?.kind;
   const w = crawler ? { head: 0, torso: 0.15, armL: 0.05, armR: 0.05, legL: 0.375, legR: 0.375 }      // from the floor: the legs
     : kind === 'brute' ? { head: 0.25, torso: 0.45, armL: 0.1, armR: 0.1, legL: 0.05, legR: 0.05 }   // big: high blows
+    : kind === 'orc' ? { head: 0.2, torso: 0.5, armL: 0.12, armR: 0.1, legL: 0.04, legR: 0.04 }
     : kind === 'goblin' ? { head: 0.05, torso: 0.35, armL: 0.1, armR: 0.1, legL: 0.2, legR: 0.2 }    // small: low ones
     : { head: 0.15, torso: 0.45, armL: 0.12, armR: 0.12, legL: 0.08, legR: 0.08 };
   // the side the blow comes from takes more of it
@@ -3347,11 +3386,13 @@ function botsTick(dt) {
 }
 // the monsters' pack mind: what it may see and do (tactics.js)
 const HINTS = { flank: 'Quick footsteps: something is going round behind you…', ambush: 'It has gone very quiet ahead…', lure: 'One of them is watching you…', fallback: 'It runs to fetch the others!' };
+const MEN_HINTS = { flank: '"Get round behind them!"', ambush: 'The voices ahead have gone quiet…', lure: 'A raider beckons, then runs…', fallback: '"Fetch the others!"' };
 const packCtx = w => ({ level, players: w.players, monsters: skeletons, flowFor, wake: sk => wake(sk, w), nameOf: p => whoName(p.id ?? myId),
   tell(kind, sk) {
     const near = p => Math.hypot(p.x - sk.x, p.z - sk.z) < 26;
-    if (near(player)) logLine(HINTS[kind], true);
-    for (const r of remotes.values()) if (!r.bot && net && near(r)) net.sendTo(r.id, { t: 'note', text: HINTS[kind] });
+    const text = (sk.st.human ? MEN_HINTS : HINTS)[kind];
+    if (near(player)) logLine(text, true);
+    for (const r of remotes.values()) if (!r.bot && net && near(r)) net.sendTo(r.id, { t: 'note', text });
     playSkEvent('wake', sk);
   } });
 // the AI's turn: it leads the bots, the monsters, or both

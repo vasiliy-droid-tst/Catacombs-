@@ -19,7 +19,23 @@ export const FLOOR_NAMES = { surface: 'The old graveyard', first: 'The old catac
   burrow: 'Rock and soil', grotto: 'The drowned caves', hall: 'The Gilded Hall', rush: 'The Proving Ground' };
 // monsters that the map characters can't spell (the newer kinds, and armoured versions of the old) are listed apart:
 // spawns: [{ c, r, kind, armored, yaw }]
-const ARMOURABLE = new Set(['skeleton', 'zombie', 'goblin', 'brute', 'archer', 'ghoul']);
+const ARMOURABLE = new Set(['skeleton', 'zombie', 'goblin', 'orc', 'brute', 'bandit', 'bowman', 'archer', 'ghoul']);
+// war bands and gangs: who marches together (the dead and the beasts are scattered about, each on its own)
+function band(rand, depth, men, mage) {
+  const ri = (a, b) => a + Math.floor(rand() * (b - a + 1)), out = [];
+  if (men) { for (let i = ri(1, depth > 5 ? 3 : 2); i > 0; i--) out.push('bandit'); out.push('bowman'); if (mage) out.push('sorcerer'); else out.push('bandit'); }
+  else { for (let i = ri(2, 3); i > 0; i--) out.push('goblin'); out.push('orc'); if (depth >= 5 && rand() < 0.5) out.push('orc'); if (depth >= 3 && rand() < 0.12 + depth * 0.05) out.push('brute'); }
+  return out;
+}
+// n cells to stand on round (x, y), nearest first; free(x, y) says which will do
+function standing(x, y, n, free, open) {
+  const seen = new Set([x + ',' + y]), q = [[x, y, 0]], out = [];
+  for (let i = 0; i < q.length && out.length < n; i++) {
+    const [a, b, d] = q[i]; if (free(a, b)) out.push([a, b]);
+    if (d < 3) for (const [dx, dy] of N4) { const k = (a + dx) + ',' + (b + dy); if (!seen.has(k) && open(a + dx, b + dy)) { seen.add(k); q.push([a + dx, b + dy, d + 1]); } }
+  }
+  return out.length >= n ? out : null;
+}
 const CH = {
   catacomb: { floor: '.', mon: { skeleton: 'S', zombie: 'Z', goblin: 'G', brute: 'H' }, bones: 'B' },
   crypt: { floor: 'l', mon: { skeleton: 's', zombie: 'z', goblin: 'g', brute: 'h' }, bones: 'b' },
@@ -100,6 +116,16 @@ function firstFloor(seed, ways) {
     if (dist[r][c] < 16 || dist[r][c] === Infinity || g[r][c] !== '.' || spawns.some(q => Math.abs(q.c - c) + Math.abs(q.r - r) < 8)) continue;
     spawns.push({ c, r, kind: 'spider' });
   }
+  // an orc beside two of the goblins, and a gang of raiders (no sorcerer yet) well away from the way in
+  const spot = (a, b) => dist[b]?.[a] < Infinity && '.ld'.includes(g[b][a]) && !spawns.some(q => q.c === a && q.r === b) && !loot.some(l => l.c === a && l.r === b), way2 = (a, b) => dist[b]?.[a] < Infinity;
+  const gob = []; for (let r = 0; r < g.length; r++) for (let c = 0; c < g[0].length; c++) if ('Gg3'.includes(g[r][c]) && dist[r][c] > 8) gob.push([c, r]);
+  for (let k = 0, n = 0; k < 40 && n < 2 && gob.length; k++) { const [c, r] = gob.splice(Math.floor(rand() * gob.length), 1)[0], at = standing(c, r, 1, spot, way2); if (at) { spawns.push({ c: at[0][0], r: at[0][1], kind: 'orc' }); n++; } }
+  for (let k = 0; k < 300; k++) {
+    const [c, r] = cells[Math.floor(rand() * cells.length)]; if (dist[r][c] < 18 || dist[r][c] === Infinity) continue;
+    const at = standing(c, r, 3, spot, way2); if (!at) continue;
+    ['bandit', 'bandit', 'bowman'].forEach((kind, i) => spawns.push({ c: at[i][0], r: at[i][1], kind }));
+    break;
+  }
   // bats under the crypt roof, and something in the black lake
   for (let k = 0; k < 200 && spawns.filter(q => q.kind === 'bat').length < 3; k++) {
     const [c, r] = cells[Math.floor(rand() * cells.length)];
@@ -178,7 +204,14 @@ function surfaceFloor(seed, ways) {
       spawns.push({ c: x, r: y, kind }); busy.add(`${x},${y}`); p++;
     }
   };
-  place('zombie', 5, 5); place('skeleton', 2, 7);
+  place('zombie', 4, 5); place('skeleton', 2, 7);
+  // and a pair of grave robbers at their work, far from the gate
+  for (let k = 0; k < 200; k++) {
+    const [x, y] = grass[ri(0, grass.length - 1)]; if (dist[y][x] < 11) continue;
+    const at = standing(x, y, 2, (a, b) => g[b][a] === 'y' && !busy.has(`${a},${b}`), (a, b) => 'yj'.includes(g[b]?.[a] || '#')); if (!at) continue;
+    for (const [a, b] of at) { spawns.push({ c: a, r: b, kind: 'bandit' }); busy.add(`${a},${b}`); }
+    break;
+  }
   place('bat', 3, 6, grass.filter(([x, y]) => y <= 8));
   // loot: a chest in the mausoleum, urns by the graves, the remains of a grave robber or two
   const loot = [];
@@ -387,7 +420,7 @@ function carvedFloor(seed, floorNo, ways) {
   const floorCells = [];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((g[y][x] === F || (caveish && 'wW'.includes(g[y][x]))) && dist[y][x] < Infinity) floorCells.push([x, y]);
   const nMon = Math.round(5 + depth * 2.2 + floorCells.length / 70);
-  const weights = { skeleton: 4, zombie: 3, goblin: 2 + depth * 0.3, brute: 0.35 * (depth - 1),
+  const weights = { skeleton: 4, zombie: 3,
     spider: 1.6 + depth * 0.1, ghoul: 1 + depth * 0.15, archer: 1.3, bloater: depth >= 3 ? 0.9 : 0, necro: depth >= 4 ? 0.45 : 0,
     // bats: a few in the brick halls, flocks in the rock below
     bat: theme === 'catacomb' || theme === 'crypt' ? 1.2 : 2.6 };
@@ -396,7 +429,19 @@ function carvedFloor(seed, floorNo, ways) {
   let necros = 0;
   const kinds = Object.keys(weights), wsum = kinds.reduce((s, k) => s + weights[k], 0);
   const pickKind = () => { let u = rand() * wsum; for (const k of kinds) { u -= weights[k]; if (u <= 0) return k; } return 'skeleton'; };
-  for (let k = 0, placed = 0; k < 2000 && placed < nMon; k++) {
+  // first the bands: about two in five of all that live here, each band together in one place, well apart from the others
+  let placed = 0, mages = 0; const camps = [];
+  const stands = (x, y) => g[y][x] === F && !busy.has(`${x},${y}`) && !spawns.some(q => q.c === x && q.r === y), open = (x, y) => dist[y]?.[x] < Infinity && !'DU'.includes(g[y][x]);
+  for (let k = 0, men = rand() < 0.5; k < 600 && placed < nMon * 0.4 && floorCells.length; k++) {
+    const [x, y] = floorCells[ri(0, floorCells.length - 1)];
+    if (dist[y][x] < 10 || camps.some(q => Math.abs(q[0] - x) + Math.abs(q[1] - y) < 8 - (k > 300 ? 3 : 0))) continue;
+    const mage = men && depth >= 3 && mages < 2 && rand() < 0.4 + depth * 0.06, who = band(rand, depth, men, mage), at = standing(x, y, who.length, stands, open);
+    if (!at) continue;
+    who.forEach((kind, i) => { const [a, b] = at[i]; spawns.push({ c: a, r: b, kind, armored: ARMOURABLE.has(kind) && rand() < armourOdds }); busy.add(`${a},${b}`); placed++; });
+    if (mage) mages++;
+    camps.push([x, y]); men = !men;
+  }
+  for (let k = 0; k < 2000 && placed < nMon; k++) {
     const [x, y] = floorCells[ri(0, floorCells.length - 1)];
     if (dist[y][x] < 7 || busy.has(`${x},${y}`)) continue;
     const kind = pickKind(), ch = g[y][x];

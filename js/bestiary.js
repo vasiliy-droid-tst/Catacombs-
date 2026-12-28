@@ -230,14 +230,16 @@ export function buildGhoul(scene, M, sk, glow) {
 
 // ------------------------------------------------------------------ the archer's bow, quiver and hood (on a skeleton)
 // sk.bow: { string: [top, bottom], nock, arrow } updated by the animation as the string is drawn
-export function buildArcherGear(scene, M, sk) {
+export function buildArcherGear(scene, M, sk, hooded = true) {
   const S = bestMats(scene), G = gearMats(scene), N = sk.nodes;
+  if (hooded) {
   // a ragged hood over the skull
   const hood = part(N.head, half(scene, 0.29, 14), V(0, 0.105, -0.015), S.hood);
   hood.scaling.set(1, 1.15, 1.1);
   deform(hood, (x, y, z) => [x, y, z < 0 ? z : z * (1 - 0.6 * smooth(0.0, 0.12, z))]);
   const cowl = part(N.neck, lathe(scene, 'aCowl', 0.18, t => 0.1 + 0.07 * t, { tess: 12 }), V(0, 0.02, -0.01), S.hood);
   deform(cowl, (x, y, z) => [x, y < -0.05 ? -0.05 - (0.04 + ragged(Math.atan2(x, z) * 3 + sk.id, 0.03)) : y, z]);
+  }
   // quiver on the back, arrows in it
   const q = part(N.spine, cyl(scene, 0.42, 0.075, 0.06, 10), V(0.06, 0.38, -0.14), G.dleather); q.rotation.z = -0.35;
   for (let i = 0; i < 5; i++) {
@@ -390,7 +392,7 @@ export function buildNecro(scene, M, sk, glow) {
 // ------------------------------------------------------------------ iron armour for the older kinds
 // a helmet on the head and a breastplate with pauldrons on the torso; each its own joint, so a battered-off piece
 // can fly away as debris: sk.plates = { head, torso }
-const HEAD_R = { skeleton: 0.125, archer: 0.125, zombie: 0.14, ghoul: 0.13, goblin: 0.14, brute: 0.145 };
+const HEAD_R = { skeleton: 0.125, archer: 0.125, zombie: 0.14, ghoul: 0.13, goblin: 0.14, brute: 0.145, orc: 0.145, bandit: 0.13, bowman: 0.13 };
 export function addArmor(scene, M, sk) {
   const G = gearMats(scene), N = sk.nodes, k = sk.kind;
   const r = HEAD_R[k] || 0.13;
@@ -403,7 +405,7 @@ export function addArmor(scene, M, sk) {
   for (const sx of [-1, 1]) part(helm, box(scene, 0.012, 0.1, r * 0.9), V(sx * r * 0.98, -0.05, r * 0.25), G.iron);
   part(helm, cone(scene, 0.06, 0.03, 6), V(0, r * 1.12, -0.005), G.iron);
   const plate = node(scene, 'armPlate', N.spine, V(0, 0, 0));
-  const wide = k === 'brute' ? 1.3 : k === 'goblin' ? 0.9 : k === 'zombie' ? 1.12 : 1;
+  const wide = k === 'brute' ? 1.3 : k === 'orc' ? 1.18 : k === 'goblin' ? 0.9 : k === 'zombie' ? 1.12 : 1;
   const cuir = part(plate, lathe(scene, 'armCuir', 0.42, t => (0.15 + 0.06 * smooth(0, 0.8, t)) * wide, { tess: 16, round: 0.3 }), V(0, 0.38, 0.005), G.iron);
   cuir.scaling.z = 0.78;
   deform(cuir, (x, y, z) => [x, y, z + (z > 0 ? 0.015 * Math.cos(x * 9) : 0)]);
