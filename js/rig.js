@@ -14,7 +14,7 @@ function thighAt(c, f, bone) {
   const o = c.at + f * STRIDE + bone * 4, x = DATA[o] / 32767, y = DATA[o + 1] / 32767, z = DATA[o + 2] / 32767, w = DATA[o + 3] / 32767;
   return -2 * (y * z + x * w);            // z of (0, -1, 0) turned by the rotation
 }
-for (const k of ['walk', 'jog', 'sprint', 'sneak']) {
+for (const k of ['walk', 'jog', 'sprint', 'sneak', 'zwalk']) {
   const c = CLIPS[k]; let best = -9;
   // the middle of the left leg's reach forward: where left minus right is largest
   for (let f = 0; f < c.n - 1; f++) { const v = thighAt(c, f, B.hipL) - thighAt(c, f, B.hipR); if (v > best) { best = v; c.off = f / (c.n - 1); } }
@@ -68,18 +68,20 @@ export const pitchOf = q => Math.atan2(2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x
 // a hinge's bend
 export const bendOf = q => 2 * Math.atan2(q.x, q.w);
 
+// bones that follow joints: rig = [{ node, up (its parent's place in the list, or -1), rest (its matrix there when the skin was made) }]
+export function boneUp(scene, name, rig) {
+  const skeleton = new Skeleton(name, name, scene), bones = [];
+  for (const r of rig) { const b = new Bone(r.node.name, skeleton, r.up < 0 ? null : bones[r.up], r.rest.clone()); b.linkTransformNode(r.node); bones.push(b); }
+  return skeleton;
+}
+
 // ---- the skin. Every plain mesh hanging on one of the joints (not on something carried: skip) is melted into one
 // skinned mesh per material. weigh(mesh, joint, x, y, z) may return [[joint, weight], …] for a vertex (in the resting
 // body's frame) so the skin bends softly; by default a piece follows its own joint.
 export function buildSkin(scene, name, root, joints, skip, weigh) {
   const index = new Map(joints.map((j, i) => [j, i]));
   root.computeWorldMatrix(true); for (const j of joints) j.computeWorldMatrix(true);
-  const skeleton = new Skeleton(name + 'Skel', name + 'Skel', scene), bones = [];
-  for (const j of joints) {
-    const local = j._localMatrix.clone();
-    const b = new Bone(j.name, skeleton, index.has(j.parent) ? bones[index.get(j.parent)] : null, local);
-    b.linkTransformNode(j); bones.push(b);
-  }
+  const rig = joints.map(j => ({ node: j, up: index.has(j.parent) ? index.get(j.parent) : -1, rest: j._localMatrix.clone() })), skeleton = boneUp(scene, name + 'Skel', rig);
   const toRoot = Matrix.Invert(root.getWorldMatrix()), groups = new Map(), old = [];
   const walk = (n, joint) => {
     for (const c of n.getChildren()) {
@@ -122,7 +124,7 @@ export function buildSkin(scene, name, root, joints, skip, weigh) {
     out.push(mesh);
   }
   for (const m of old) if (!m.isDisposed()) { for (const c of m.getChildren()) c.parent = m.parent; m.dispose(true); }
-  return { skeleton, meshes: out };
+  return { skeleton, meshes: out, rig };
 }
 function boundsFor(mesh) {
   const info = mesh.getBoundingInfo(), C = info.constructor;

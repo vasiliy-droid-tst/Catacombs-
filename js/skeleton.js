@@ -1,15 +1,19 @@
 // The restless dead: a skeleton built from simple shapes, with one invisible hitbox per body zone.
 // Each zone's hitbox hangs off the same joint as its bones, so it follows the animation.
-import { MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3 } from '../vendor/babylon.js';
+import { Mesh, VertexData, MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, Quaternion, Matrix } from '../vendor/babylon.js';
 import { newBody, applyHit, abilities, KINDS } from './zones.js';
-import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, CELL, waterDepth, ceilAt, WATER } from './map.js';
+import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, waterDepth, ceilAt, WATER } from './map.js';
 import { moveBody, settle } from './physics.js';
 import { follow, TRIBE } from './tactics.js';
-import { buildBones, buildZombie, buildGoblin } from './models.js';
-import { buildSpider, buildGhoul, buildArcherGear, buildBloater, buildNecro, buildKnight, addArmor, buildBat, buildLurker } from './bestiary.js';
-import { buildRaider, buildSorcerer, dress } from './humans.js';
+import { buildBones, zombieMats } from './models.js';
+import { buildSpider, buildArcherGear, buildKnight, addArmor, buildBat, buildLurker } from './bestiary.js';
+import { dress } from './humans.js';
+import { TRIMS, swing } from './trims.js';
+import { bodyMesh, bodyOf, measure, bodyMat, ORDER, ARM_OUT, boneParent } from './flesh.js';
+import { buildSkin, boneUp } from './rig.js';
+import { moveHumanoid, NODE } from './moves.js';
 import { updateBoss, animateBoss, bossHit, bossDying } from './boss.js';
-import { bake } from './shapes.js';
+import { bake, smooth } from './shapes.js';
 import { Ragdoll, samplePoints } from './ragdoll.js';
 
 const SK = { walk: 1.85, turn: 5, wakeDist: 11, windup: 0.62, strike: 0.14, recover: 0.75, stagger: 0.32, radius: 0.33 };
@@ -116,6 +120,7 @@ export function* skeletonSteps(scene, M, x, z, h, id, glow, kind = 'skeleton', o
   for (const m of lit) if (twin.has(m)) glow.addIncludedOnlyMesh(twin.get(m));
   Object.assign(sk, { id, x, z, h, yaw: opts.yaw ?? Math.random() * 6.28, phase: Math.random() * 6, home: { x, z }, cd2: 4 + Math.random() * 4 });
   sk.root.name = 'sk' + id; sk.root.setEnabled(true);
+  if (sk.rig) { const own = boneUp(scene, 'sk' + id, sk.rig); for (const m of sk.skins) m.skeleton = own; sk.root.onDisposeObservable.addOnce(() => own.dispose()); for (const m of [sk.body3, sk.body3far]) if (m) m.material = bodyMat(scene, bodyKind(kind), id % 4); }
   if (sk.st.human) dress(sk, id);
   place(sk);
   return sk;
@@ -161,6 +166,7 @@ function buildSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}
     return sk;
   }
   const [shW, hipW, bulk] = SHAPE[kind] || SHAPE.skeleton;
+  if (kind !== 'knight') { buildWalker(scene, M, sk, glow, kind, bulk); place(sk); return sk; }
   const hips = new TransformNode('hips', scene); hips.parent = root; hips.position.y = 0.95;
   const spine = new TransformNode('spine', scene); spine.parent = hips;
   const neck = new TransformNode('neck', scene); neck.parent = spine; neck.position.y = 0.62;
@@ -175,22 +181,65 @@ function buildSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}
     N['shoulder' + side] = sh; N['elbow' + side] = el; N['hip' + side] = hp; N['knee' + side] = kn;
   }
 
-  if (kind === 'zombie') buildZombie(scene, M, sk, glow);
-  else if (kind === 'goblin' || kind === 'brute') buildGoblin(scene, M, sk, glow, kind === 'brute');
-  else if (kind === 'orc') buildGoblin(scene, M, sk, glow, true, true);
-  else if (kind === 'bandit') buildRaider(scene, M, sk, glow, false);
-  else if (kind === 'bowman') { buildRaider(scene, M, sk, glow, true); buildArcherGear(scene, M, sk, false); }
-  else if (kind === 'sorcerer') buildSorcerer(scene, M, sk, glow);
-  else if (kind === 'ghoul') buildGhoul(scene, M, sk, glow);
-  else if (kind === 'bloater') buildBloater(scene, M, sk, glow);
-  else if (kind === 'necro') buildNecro(scene, M, sk, glow);
-  else if (kind === 'knight') buildKnight(scene, M, sk, glow);
-  else if (kind === 'archer') { buildBones(scene, M, sk, glow, eyeMat, bladeMat, hipW, false); buildArcherGear(scene, M, sk); }
-  else buildBones(scene, M, sk, glow, eyeMat, bladeMat, hipW);
-  if (sk.armored) addArmor(scene, M, sk);
+  buildKnight(scene, M, sk, glow);
 
-  // hit zones (fleshy kinds are a bit bulkier)
-  const b = bulk;
+  zones(scene, sk, bulk, spine);
+  bake(root, scene);       // a few meshes per joint instead of dozens of pieces
+  place(sk);
+  return sk;
+}
+
+const bodyKind = k => k === 'bowman' ? 'bandit' : k;
+// one that walks on two legs: twenty-two joints, a body of flesh (flesh.js) or of bones (models.js), what it wears and
+// carries (trims.js), and all of it melted into one skin that bends (rig.js)
+const BARE = { hips: [0, 0.93, 0], torso: [0, 0.93, 0], chest: [0, 1.24, 0], neck: [0, 1.53, 0], head: [0, 1.63, 0], jaw: [0, 1.63, 0], clavL: [-0.05, 1.47, 0], armL: [-0.22, 1.48, 0], foreL: 0.29, wristL: 0.25, hipL: [-0.1, 0.9, 0], kneeL: [-0.1, 0.47, 0], ankleL: [-0.1, 0.065, 0], toeL: [-0.1, 0.02, 0.1] };
+function buildWalker(scene, M, sk, glow, kind, bulk) {
+  const root = sk.root, N = sk.nodes, bony = BONES.has(kind), J = bony ? null : bodyOf(bodyKind(kind)).j, at = b => {
+    if (J) return J[b]; if (BARE[b]) return BARE[b]; const l = BARE[b.slice(0, -1) + 'L']; return Array.isArray(l) ? [-l[0], l[1], l[2]] : l; };
+  const V3 = q => Vector3.FromArray(q), node = (n, parent, p) => { const t = new TransformNode(n, scene); t.parent = parent; if (p) t.position.copyFrom(p); return t; };
+  for (const b of ORDER) {
+    const up = boneParent[b], a = at(b), long = /^(fore|wrist)/.test(b);
+    const n = node(NODE[b], up ? N[NODE[up]] : root, long ? V(0, J ? -V3(a).subtract(V3(J[up])).length() : -a, 0) : up ? V3(a).subtract(V3(at(up))) : V3(a));
+    n.rotationQuaternion = new Quaternion(); N[NODE[b]] = n;
+  }
+  const up = N.up = node('up', N.chest, V(0, 0.93 - 1.24, 0));
+  const gear = Object.create(sk), P = gear.nodes = { ...N, spine: up, up, face: N.head };       // (the older pieces know the trunk as the spine)
+  if (bony) { buildBones(scene, M, gear, glow, eyeMat, bladeMat, 0.1, kind === 'skeleton'); P.jaw.parent = N.jaw; if (kind === 'archer') buildArcherGear(scene, M, gear); }
+  else {
+    const E = bodyOf(bodyKind(kind)).eye, h = J.head, ex = Math.abs(E[0][0] - E[1][0]) / 2, k = Math.max(0.9, Math.min(1.4, ex / 0.0355));
+    P.eyeAt = E.map(e => V(e[0] - h[0], e[1] - h[1], e[2] - h[2] + 0.002)); P.face = node('face', N.head, V(0, P.eyeAt[0].y - 0.104 * k, P.eyeAt[0].z - 0.112 * k)); P.face.scaling.setAll(k);
+    for (const s of 'LR') { P['grip' + s] = node('grip' + s, N['wrist' + s], V(0, -N['wrist' + s].position.y, 0)); P['elbow' + s] = P['grip' + s]; N['grip' + s] = P['grip' + s]; }
+    // the waist, and a cap that sits just off the skull: gear made round a waist of 0.16 x 0.12 and a head of 0.1 x 0.12 x 0.24 is hung on these
+    const m = measure(bodyKind(kind)), [w, f, b] = m.waist, [sw, top, sf, sb] = m.skull;
+    P.waist = node('waist', N.hips, V(0, 0, (f + b) / 2)); P.waist.scaling.set((w + 0.012) / 0.17, 1, ((f - b) / 2 + 0.012) / 0.13);
+    P.cap = node('cap', N.head, V(0, top - 0.105, (sf + sb) / 2)); P.cap.scaling.set((sw + 0.006) / 0.1, 1.06, ((sf - sb) / 2 + 0.006) / 0.112);
+    P.staff = node('staff', P.gripL, V(0, -0.335, 0.02)); P.staff.rotation.x = Math.PI / 2; P.head = N.head;
+    TRIMS[kind](scene, M, gear, glow, P);
+  }
+  if (sk.armored) { P.head = P.face; addArmor(scene, M, gear); }
+  sk.bow = gear.bow; sk.orb = gear.orb; sk.plates = gear.plates;
+  // melted together in the pose the body was made in: arms held out
+  if (!bony) for (const [s, x] of [['L', -1], ['R', 1]]) Quaternion.RotationAxisToRef(new Vector3(0, 0, 1), x * ARM_OUT, N['shoulder' + s].rotationQuaternion);
+  const joints = [...ORDER.map(b => N[NODE[b]]), ...(bony ? [] : [N.gripL, N.gripR])], skip = new Set([...(sk.plates ? Object.values(sk.plates) : []), ...(sk.bow ? [sk.bow.grip] : [])]);
+  const sideOf = j => j === N.elbowL || j === N.kneeL ? 'L' : 'R';
+  const weigh = (m, own, x, y, z) => {
+    const h = m.metadata?.hang; if (h) return swing(N, h, x, y);
+    if (own && (own === N.gripL || own === N.gripR)) return m.metadata?.fore ? [[N['elbow' + (own === N.gripL ? 'L' : 'R')], 1]] : null;      // (what it holds has a joint of its own: it can be dropped)
+    if (!bony) return null;
+    if (own === N.chest) { const f = smooth(1.08, 1.3, y); return [[N.chest, f], [N.spine, (1 - f) * 0.75], [N.hips, (1 - f) * 0.25 * smooth(1.05, 0.93, y)]]; }
+    if (own === N.elbowL || own === N.elbowR) return y < 0.955 ? [[N['wrist' + sideOf(own)], 1]] : null;
+    if (own === N.kneeL || own === N.kneeR) return y < 0.075 ? [[N[(z > 0.085 ? 'toe' : 'ankle') + sideOf(own)], 1]] : null;
+    return null;
+  };
+  const skin = buildSkin(scene, 'sk' + sk.id, root, joints, skip, weigh); sk.skins = skin.meshes; sk.rig = skin.rig;
+  if (!bony) { sk.body3 = bodyMesh(scene, 'body', bodyKind(kind)); sk.body3far = bodyMesh(scene, 'bodyFar', bodyKind(kind), true); sk.body3far.setEnabled(false); for (const m of [sk.body3, sk.body3far]) { m.parent = root; m.skeleton = skin.skeleton; sk.skins.push(m); } }
+  for (const s of 'LR') N['shoulder' + s].rotationQuaternion.set(0, 0, 0, 1);
+  bake(root, scene);
+  zones(scene, sk, bulk, up);
+  moveHumanoid(sk, 0, abilities(sk.body));
+}
+function zones(scene, sk, b, trunk) {
+  const N = sk.nodes;
   for (const side of ['L', 'R']) {
     sk.hitboxes['arm' + side] = [
       hitbox(scene, 'hbUpper' + side, N['shoulder' + side], [0.13 * b, 0.32, 0.13 * b], V(0, -0.15, 0), 'arm' + side, sk),
@@ -201,13 +250,10 @@ function buildSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}
       hitbox(scene, 'hbShin' + side, N['knee' + side], [0.13 * b, 0.5, 0.15 * b], V(0, -0.23, 0.02), 'leg' + side, sk),
     ];
   }
-  sk.hitboxes.torso = [hitbox(scene, 'hbTorso', spine, [0.4 * b, 0.62, 0.28 * b], V(0, 0.3, 0), 'torso', sk)];
-  sk.hitboxes.head = [hitbox(scene, 'hbHead', head, [0.24 * b, 0.27 * b, 0.27 * b], V(0, 0.08, 0.01), 'head', sk)];
+  sk.hitboxes.torso = [hitbox(scene, 'hbTorso', trunk, [0.4 * b, 0.62, 0.28 * b], V(0, 0.3, 0), 'torso', sk)];
+  sk.hitboxes.head = [hitbox(scene, 'hbHead', N.head, [0.24 * b, 0.27 * b, 0.27 * b], V(0, sk.rig || sk.body3 ? 0.05 : 0.08, sk.body3 ? 0.03 : 0.01), 'head', sk)];
 
-  sk.limbNode = { head, armL: N.shoulderL, armR: N.shoulderR, legL: N.hipL, legR: N.hipR };
-  bake(root, scene);       // a few meshes per joint instead of dozens of pieces
-  place(sk);
-  return sk;
+  sk.limbNode = { head: N.head, armL: N.shoulderL, armR: N.shoulderR, legL: N.hipL, legR: N.hipR };
 }
 
 function place(sk) {
@@ -719,13 +765,74 @@ export function staggerSkeleton(sk, dir, time = 0.9) {
   if (dir) sk.knock = { x: dir.x * 0.9, z: dir.z * 0.9 };
 }
 
+// which way a loose piece lies flat: across its thinnest side; and how far it reaches from its joint that way and the other
+function flatWay(P, sc) {
+  const n = P.length / 3, m = [0, 0, 0], C = [0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < P.length; i++) m[i % 3] += P[i] / n;
+  for (let i = 0; i < P.length; i += 3) { const x = P[i] - m[0], y = P[i + 1] - m[1], z = P[i + 2] - m[2]; C[0] += x * x; C[1] += x * y; C[2] += x * z; C[3] += y * y; C[4] += y * z; C[5] += z * z; }
+  const t = C[0] + C[3] + C[5]; let v = [0.3, 0.2, 0.93];
+  for (let i = 0; i < 60; i++) { const [x, y, z] = v, a = t * x - C[0] * x - C[1] * y - C[2] * z, b = t * y - C[1] * x - C[3] * y - C[4] * z, c = t * z - C[2] * x - C[4] * y - C[5] * z, l = Math.hypot(a, b, c) || 1; v = [a / l, b / l, c / l]; }
+  let lo = 1e9, hi = -1e9; for (let i = 0; i < P.length; i += 3) { const d = (P[i] * v[0] + P[i + 1] * v[1] + P[i + 2] * v[2]) * sc; lo = Math.min(lo, d); hi = Math.max(hi, d); }
+  return { v: new Vector3(...v), lo, hi };
+}
+// a part of a bending body on its own: a copy of the skin there, as it is held now, with whatever hangs on those joints; the
+// joints left behind shrink to nothing (the older, stiff kinds simply give up the joint itself)
+const PARTS = { head: ['head', 'jaw'], armL: ['shoulderL', 'elbowL', 'wristL', 'gripL'], armR: ['shoulderR', 'elbowR', 'wristR', 'gripR'], heldL: ['gripL'], heldR: ['gripR'], legL: ['hipL', 'kneeL', 'ankleL', 'toeL'], legR: ['hipR', 'kneeR', 'ankleR', 'toeR'], trunk: ['chest', 'spine', 'clavL', 'clavR', 'neck'], seat: ['hips'] };
+function loose(sk, zone) {
+  const N = sk.nodes;
+  if (!sk.rig) return zone === 'trunk' ? N.spine : zone === 'seat' ? N.hips : sk.limbNode[zone];
+  const names = PARTS[zone].filter(n => N[n] && !N[n].metadata?.loose), first = N[names[0]], scene = sk.root.getScene(), mine = new Set(sk.rig.map((r, i) => names.some(n => N[n] === r.node) ? i : -1));
+  sk.root.computeWorldMatrix(true); for (const r of sk.rig) r.node.computeWorldMatrix(true);
+  const W = first.getWorldMatrix(), sc = new Vector3(), q = new Quaternion(), p = new Vector3(); W.decompose(sc, q, p);
+  const piece = new TransformNode('piece', scene); piece.position.copyFrom(p); piece.rotation.copyFrom(q.toEulerAngles()); piece.scaling.copyFrom(sc); piece.computeWorldMatrix(true);
+  const to = sk.root.getWorldMatrix().multiply(Matrix.Invert(piece.getWorldMatrix()));
+  const all = [];
+  for (const m of sk.skins) {
+    if (m === sk.body3far || m.isDisposed()) continue;
+    m.skeleton.prepare(true);
+    const P = m.getPositionData(true, false), Q = m.getNormalsData(true, false), U = m.getVerticesData('uv'), I = m.getIndices(), bi = m.getVerticesData('matricesIndices'), bw = m.getVerticesData('matricesWeights');
+    const own = v => { let b = 0; for (let k = 1; k < 4; k++) if (bw[v * 4 + k] > bw[v * 4 + b]) b = k; return mine.has(bi[v * 4 + b]); };
+    const map = new Map(), pos = [], nrm = [], uv = [], idx = [];
+    for (let i = 0; i < I.length; i += 3) {
+      if (own(I[i]) + own(I[i + 1]) + own(I[i + 2]) < 2) continue;
+      for (let k = 0; k < 3; k++) { const v = I[i + k]; if (!map.has(v)) { map.set(v, pos.length / 3); pos.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); nrm.push(Q[v * 3], Q[v * 3 + 1], Q[v * 3 + 2]); uv.push(U[v * 2], U[v * 2 + 1]); } idx.push(map.get(v)); }
+    }
+    if (!idx.length) continue;
+    const d = new VertexData(); d.positions = pos; d.normals = nrm; d.uvs = uv; d.indices = idx; d.transform(to); all.push(...d.positions);
+    const c = new Mesh('pieceSkin', scene); d.applyToMesh(c); c.parent = piece; c.material = m.material; c.isPickable = false;
+  }
+  if (!BONES.has(sk.kind) && zone !== 'trunk' && zone !== 'seat' && !zone.startsWith('held')) {       // raw flesh where it came away
+    const r = zone === 'head' ? 0.1 : zone[0] === 'a' ? 0.1 : 0.15, rot = zombieMats(scene).rot;
+    for (const [n, at] of [[piece, zone === 'head' ? V(0, -0.02, 0) : V(0, -0.02, 0)], [first.parent, first.position]]) { const b = MeshBuilder.CreateSphere('stump', { diameter: r, segments: 8 }, scene); b.parent = n; b.position.copyFrom(at); b.scaling.y = 0.6; b.material = rot; b.isPickable = false; }
+  }
+  const joints = new Set(sk.rig.map(r => r.node)); if (N.up) joints.add(N.up);
+  for (const n of names) { for (const c of (n === 'chest' ? [...N[n].getChildren(), ...N.up.getChildren()] : N[n].getChildren())) if (!joints.has(c) && !c.metadata?.pick) c.setParent(piece); N[n].metadata = { ...(N[n].metadata || {}), loose: true }; }
+  if (zone !== 'trunk' && zone !== 'seat') first.scaling.setAll(0.001);
+  if (all.length) piece.metadata = { flat: flatWay(all, sc.y) };
+  return sk.limbNode[zone] = piece;
+}
+// the dead let go of what they held
+const HELD = { goblin: 'R', orc: 'LR', brute: 'R', bandit: 'R', sorcerer: 'L', necro: 'L' };
+function letGo(sk, dir, world) {
+  if (!world?.debris) return;
+  for (const s of HELD[sk.kind] || '') if (!sk.nodes['grip' + s].metadata?.loose) world.debris.add(loose(sk, 'held' + s), dir, 0.9, 0.5);
+  if (sk.bow?.grip && !sk.bow.grip.isDisposed() && !sk.bow.grip.metadata?.loose && !sk.limbNode.armL.metadata?.loose) {
+    const g = sk.bow.grip, im = Matrix.Invert(g.computeWorldMatrix(true)), P = [];
+    for (const m of g.getChildMeshes(false)) { const p = m.isEnabled() && m.getVerticesData('position'); if (!p) continue; const w = m.computeWorldMatrix(true).multiply(im); for (let i = 0; i < p.length; i += 3) P.push(...Vector3.TransformCoordinates(new Vector3(p[i], p[i + 1], p[i + 2]), w).asArray()); }
+    if (P.length) g.metadata = { ...(g.metadata || {}), flat: flatWay(P, g.absoluteScaling.y) };
+    if (g.rotationQuaternion) { g.rotation.copyFrom(g.rotationQuaternion.toEulerAngles()); g.rotationQuaternion = null; }
+    world.debris.add(g, dir, 0.9, 0.5);
+    if (g.rotationQuaternion) { g.rotation.copyFrom(g.rotationQuaternion.toEulerAngles()); g.rotationQuaternion = null; }
+  }
+}
+
 // detach a limb (or the head) as loose debris
 export function sever(sk, zone, dir, world) {
   const node = sk.limbNode[zone];
   if (!node || node.metadata?.loose) return;
   for (const hb of sk.hitboxes[zone]) hb.dispose();
   sk.hitboxes[zone] = [];
-  world.debris.add(node, dir, zone === 'head' ? 2.5 : 1.6);
+  world.debris.add(loose(sk, zone), dir, zone === 'head' ? 2.5 : 1.6);
   if (zone === 'head') for (const e of sk.eyes) e.material = sk.root.getScene().getMaterialByName('darkMat');
 }
 
@@ -756,14 +863,15 @@ export function killSkeleton(sk, res, dir, world) {
   if (!BONES.has(sk.kind)) {
     // flesh doesn't fall apart: it topples over in one piece (losing its head to a killing head blow)
     // their knees go, then they topple (forwards if struck from behind, else backwards) and land in a heap
-    if (res.cause === 'head' && !N.head.metadata?.loose && !sk.boss) world.debris.add(N.head, dir, 3.2);
+    if (res.cause === 'head' && !N.head.metadata?.loose && !sk.boss) world.debris.add(loose(sk, 'head'), dir, 3.2);
     const fx = Math.sin(sk.yaw), fz = Math.cos(sk.yaw);
-    sk.dying = { t: 0, fwd: sk.boss ? 1 : dir.x * fx + dir.z * fz > 0.05 ? 1 : -1, side: Math.random() < 0.5 ? -1 : 1, slow: sk.boss ? 2.2 : sk.kind === 'brute' || sk.kind === 'bloater' ? 1.35 : 1, y0: sk.yaw, level: world.level, dir: { x: dir.x || 0, z: dir.z || 0 } };
-    if (sk.boss) bossDying(sk);
+    sk.dying = { t: 0, fwd: sk.boss ? 1 : dir.x * fx + dir.z * fz > 0.05 ? 1 : -1, side: Math.random() < 0.5 ? -1 : 1, slow: sk.boss ? 2.2 : sk.kind === 'brute' || sk.kind === 'bloater' ? 1.35 : 1, y0: sk.yaw, level: world.level, world, dir: { x: dir.x || 0, z: dir.z || 0 } };
+    if (sk.boss) bossDying(sk); else { sk.state = 'stagger'; sk.t2 = 0.3; flinchNow(sk, res.cause, dir); }
     return;
   }
   // bones: the skeleton sags, then drops apart into a heap where it stood (a killing head blow still sends the skull flying)
-  if (res.cause === 'head') world.debris.add(N.head, dir, 4.2);
+  if (res.cause === 'head' && !N.head.metadata?.loose) world.debris.add(loose(sk, 'head'), dir, 4.2);
+  sk.state = 'stagger'; sk.t2 = 0.3; sk.flinch = null;
   sk.dying = { t: 0, bones: true, dir, world };
 }
 
@@ -810,8 +918,8 @@ export function puppetSkeleton(sk, dt, snap, level = null) {
 // ------------------------------------------------------------------ hits and deaths
 
 // a hit jerks the part that was struck: head snaps back, an arm is flung, a leg buckles, the body doubles over
-export function flinch(sk, zone, dir) {
-  if (sk.body.dead) return;
+export function flinch(sk, zone, dir) { if (!sk.body.dead) flinchNow(sk, zone, dir); }
+function flinchNow(sk, zone, dir) {
   const rx = dir ? dir.x * Math.cos(sk.yaw) - dir.z * Math.sin(sk.yaw) : 0;   // which way across the body the blow went
   sk.flinch = { zone, t: 0.42, side: rx > 0 ? 1 : -1 };
 }
@@ -857,19 +965,29 @@ function dieTick(sk, dt) {
   }
   if (D.bones) {
     // sag for a moment, then let every piece drop
-    const k = Math.min(1, D.t / 0.22);
-    N.hips.position.y = 0.95 - 0.3 * k; N.spine.rotation.x = 0.12 + 0.5 * k; N.head.rotation.x = 0.4 * k;
-    for (const s of ['L', 'R']) { if (!N['knee' + s].metadata?.loose) N['knee' + s].rotation.x = 1.2 * k; if (!N['hip' + s].metadata?.loose) N['hip' + s].rotation.x = -0.7 * k; }
+    sk.t += dt; sk.t2 -= dt; moveHumanoid(sk, dt, abilities(sk.body)); N.hips.position.y -= 0.3 * Math.min(1, D.t / 0.22);
     if (D.t >= 0.22) {
       const { dir, world } = D, soft = { x: dir.x * 0.3, y: 0, z: dir.z * 0.3 };
-      for (const z of ['armL', 'armR', 'legL', 'legR']) if (!sk.limbNode[z].metadata?.loose) world.debris.add(sk.limbNode[z], soft, 0.35, 0.3);
-      if (!N.head.metadata?.loose) world.debris.add(N.head, soft, 0.5, 0.4);
-      world.debris.add(N.spine, soft, 0.25, 0.2);
-      world.debris.add(N.hips, soft, 0.1, 0.1);
+      for (const z of ['armL', 'armR', 'legL', 'legR']) if (!sk.limbNode[z].metadata?.loose) world.debris.add(loose(sk, z), soft, 0.35, 0.3);
+      if (!N.head.metadata?.loose) world.debris.add(loose(sk, 'head'), soft, 0.5, 0.4);
+      world.debris.add(loose(sk, 'trunk'), soft, 0.25, 0.2);
+      world.debris.add(loose(sk, 'seat'), soft, 0.1, 0.1);
       sk.root.setEnabled(false);
       D.done = true;
     }
     return;
+  }
+  if (sk.rig) {
+    // struck dead: reels from the blow for a moment, then nothing holds it up any more (ragdoll.js), keeping its speed
+    sk.t += dt; sk.t2 -= dt; moveHumanoid(sk, dt, abilities(sk.body)); N.hips.position.y -= 0.12 * Math.min(1, D.t / 0.16);
+    const pts = samplePoints(sk);
+    if (D.t >= 0.15 * D.slow && D.last && D.level) {
+      const L = D.level, fx = Math.sin(D.y0) * D.fwd, fz = Math.cos(D.y0) * D.fwd;
+      D.rag = new Ragdoll(sk, L, (x, z) => heightAt(L, x, z), (x, z) => { const { c, r } = cellOf(x, z); return isWall(L, c, r); }, D.last, [fx * 0.9 + D.dir.x * 1.7, 0.25, fz * 0.9 + D.dir.z * 1.7]);
+      { const a = Math.atan2(fx + D.dir.x * 0.6, fz + D.dir.z * 0.6) + D.side * 0.5; D.rag.tip = [Math.sin(a), Math.cos(a)]; }
+      D.rag.step(dt); letGo(sk, D.dir, D.world); D.world = null;
+    }
+    D.last = pts; return;
   }
   const t = D.t / D.slow, f = D.fwd;
   // 0 - 0.3: knees give way; 0.3 - 0.95: topples, faster as it goes; then a small bounce and stillness
@@ -947,206 +1065,27 @@ export function kickCorpses(skeletons, feet, dt, debris) {
   return hard ? { hard, at } : null;
 }
 
-// how to bend hip and knee so a foot rises by s (thigh a, shin b, knee bend k); all in the body's own units
-function legIK(k, s, a = 0.45, b = 0.48) {
-  if (Math.abs(s) < 0.002) return [0, 0];
-  const L = Math.sqrt(a * a + b * b + 2 * a * b * Math.cos(k));
-  const L2 = Math.max(0.42, Math.min(a + b - 0.001, L - s));
-  const k2 = Math.acos(Math.max(-1, Math.min(1, (L2 * L2 - a * a - b * b) / (2 * a * b))));
-  return [-(Math.atan2(b * Math.sin(k2), a + b * Math.cos(k2)) - Math.atan2(b * Math.sin(k), a + b * Math.cos(k))), k2 - k];
-}
-
 // ------------------------------------------------------------------ procedural animation
 
 function animate(sk, dt, moving, ab, level = null) {
   if (sk.kind === 'spider') { animateSpider(sk, dt, moving); return; }
   if (sk.kind === 'bat') { animateBat(sk, dt, moving, ab, level); return; }
   if (sk.kind === 'lurker') { animateLurker(sk, dt, moving, ab); return; }
-  const N = sk.nodes, t = sk.t;
-  const crawling = ab.crawling;
-  const L = !sk.body.parts.legL.gone, R = !sk.body.parts.legR.gone;
-  sk.phase += dt * (moving ? (crawling ? 4 : 6.5) * Math.max(0.5, ab.speed + 0.3) : 0);
-  const p = sk.phase, sw = Math.sin(p) * moving;
-
-  // defaults
-  let hipsY = 0.95, spineX = 0.12, spineZ = Math.sin(t * 0.7) * 0.04, headX = 0.1 + Math.sin(t * 1.3) * 0.08, headZ = Math.sin(t * 0.9) * 0.12;
-  let shL = [0.15, 0, -0.12], shR = [0.15, 0, 0.12], elL = -0.35, elR = -0.35;
-  let hipL = 0, hipR = 0, knL = 0, knR = 0;
-  let jaw = 0.05 + Math.max(0, Math.sin(t * 7)) * 0.05;
-
-  if (sk.state === 'dormant') {
-    spineX = 0.5; headX = 0.6; hipsY = 0.9; shL = [0.3, 0, -0.05]; shR = [0.3, 0, 0.05]; jaw = 0.25;
-  } else if (sk.state === 'rising') {
-    const k = 1 - Math.max(0, sk.wake) / 0.6;
-    spineX = 0.5 - 0.4 * k; headX = 0.6 - 0.8 * k + Math.sin(t * 30) * 0.05; jaw = 0.3;
-  } else {
-    hipL = sw * 0.55; hipR = -sw * 0.55;
-    knL = Math.max(0, -Math.cos(p)) * 0.8 * moving; knR = Math.max(0, Math.cos(p)) * 0.8 * moving;
-    shL[0] = 0.15 - sw * 0.45; shR[0] = 0.15 + sw * 0.45;
-    hipsY = 0.95 - Math.abs(Math.sin(p)) * 0.04 * moving;
-    if (sk.state === 'windup') {
-      const k = 1 - Math.max(0, sk.t2) / (sk.t2max || sk.st.windup * ab.attackTime);
-      shR = [-2.6 * k, 0, 0.3 + 0.4 * k]; elR = -1.2 * k; spineX = 0.12 - 0.25 * k; spineZ = 0.12 * k; jaw = 0.3 * k;
-      shL = [0.3, 0, -0.3];
-    } else if (sk.state === 'strike') {
-      shR = [0.9, 0, 0.1]; elR = -0.1; spineX = 0.4; spineZ = -0.1; jaw = 0.35;
-    } else if (sk.state === 'recover') {
-      const k = Math.max(0, sk.t2) / sk.st.recover;
-      shR = [0.9 * k + 0.15 * (1 - k), 0, 0.12]; spineX = 0.12 + 0.28 * k;
-    } else if (sk.state === 'stagger') {
-      spineX = -0.35; headX = -0.4; shL = [-0.6, 0, -0.5]; shR = [-0.6, 0, 0.5];
-    }
+  const t = sk.t, wk = sk.state === 'windup' ? 1 - Math.max(0, sk.t2) / (sk.t2max || 1) : 0, draw = moveHumanoid(sk, dt, ab, level && ((x, z) => heightAt(level, x, z)), SK.strike);
+  const B = sk.bow;
+  if (B) {
+    // the string drawn to the cheek, snapping forward on release
+    const ny = 0.16 + 0.34 * draw;
+    B.nock.position.y = ny;
+    for (const [m, tip] of [[B.top, B.tipTop], [B.bot, B.tipBot]]) { const dy = ny - tip.y, dz = -tip.z, L = Math.hypot(dy, dz); m.position.set(0, (ny + tip.y) / 2, tip.z / 2); m.scaling.z = L; m.rotation.x = Math.atan2(-dy, dz); }
+    B.arrow.setEnabled(sk.state === 'windup' && sk.act === 'shoot' && wk > 0.25); B.arrow.position.y = ny - 0.31;
   }
-  if ((sk.kind === 'goblin' || sk.kind === 'brute') && !crawling && sk.state !== 'dormant') {
-    // goblins: crouched and twitchy, head forward; brutes: heavy, stooped, swaying shoulders
-    const brute = sk.kind === 'brute';
-    spineX += brute ? 0.18 : 0.18; headX -= brute ? 0.05 : 0.25;
-    hipsY -= brute ? 0.02 : 0.07;
-    knL += brute ? 0.1 : 0.35; knR += brute ? 0.1 : 0.35; hipL -= brute ? 0.05 : 0.2; hipR -= brute ? 0.05 : 0.2;
-    if (brute) { spineZ += Math.sin(p) * 0.08 * moving; shL[2] -= 0.15; shR[2] += 0.15; }
-    else headZ += Math.sin(t * 6) * 0.05;
-    if (sk.state === 'chase' && !brute) { shR = [0.7 + sw * 0.3, 0, 0.2]; elR = -0.9; }   // dagger held ready
-  }
-  if (sk.kind === 'orc' && !crawling && sk.state !== 'dormant') {
-    // a heavy, rolling stride, the shield up in front, the cleaver low; a chop from high over the shoulder
-    spineX += 0.1; hipsY -= 0.02; knL += 0.12; knR += 0.12; hipL -= 0.07; hipR -= 0.07; spineZ += Math.sin(p) * 0.05 * moving;
-    if (sk.state !== 'stagger') { shL = [0.75, 0, -0.22]; elL = -1.15; }
-    if (sk.state === 'chase') { shR = [0.35 + sw * 0.25, 0, 0.25]; elR = -0.65; }
-  }
-  if (sk.st.human && !crawling) {
-    if (sk.state === 'dormant') { spineX = 0.04; headX = 0.12 + Math.sin(t * 0.6 + sk.id) * 0.06; headZ = 0; hipsY = 0.95; shL = [0.12, 0, -0.08]; shR = [0.12, 0, 0.08]; elL = elR = -0.25; jaw = 0; }     // standing guard, not asleep on its feet
-    else { spineX -= 0.02; jaw = sk.state === 'windup' ? 0.12 : 0; }
-    if (sk.kind === 'bandit' && sk.state === 'chase') { shR = [0.75 + sw * 0.18, 0, 0.18]; elR = -1.05; shL = [0.45 - sw * 0.25, 0, -0.22]; elL = -0.8; spineX += 0.06; knL += 0.14; knR += 0.14; hipL -= 0.08; hipR -= 0.08; hipsY -= 0.015; }      // blade up, knees bent
-  }
-  if (sk.kind === 'zombie' && !crawling && sk.state !== 'dormant') {
-    // hunched, head lolling, arms reaching out in front; a dragging, uneven gait
-    spineX += 0.22; headX += 0.15; headZ += 0.18;
-    hipsY -= 0.03 + Math.max(0, Math.sin(p)) * 0.04 * moving;
-    spineZ += Math.sin(p) * 0.09 * moving;
-    if (sk.state === 'chase' || sk.state === 'idle' || sk.state === 'rising') {
-      const reach = sk.state === 'rising' ? 1 - Math.max(0, sk.wake) / 0.6 : 1;
-      shL = [1.35 * reach + Math.sin(t * 2.1) * 0.08, 0, -0.08]; shR = [1.3 * reach + Math.sin(t * 2.4 + 1) * 0.08, 0, 0.08];
-      elL = -0.25 - Math.sin(t * 3) * 0.1; elR = -0.3 - Math.sin(t * 3.3) * 0.1;
-      jaw = 0.12 + Math.max(0, Math.sin(t * 2.5)) * 0.12;
-    } else if (sk.state === 'windup') {
-      // both arms rise to grab
-      const k = 1 - Math.max(0, sk.t2) / (sk.t2max || sk.st.windup * ab.attackTime);
-      shL = [1.3 + 0.9 * k, 0, -0.25 * k]; shR = [1.3 + 0.9 * k, 0, 0.25 * k]; elL = elR = -0.2; spineX = 0.1 - 0.2 * k; jaw = 0.35 * k;
-    } else if (sk.state === 'strike') {
-      shL = [1.2, 0, 0.15]; shR = [1.2, 0, -0.15]; elL = elR = -0.05; spineX = 0.55; jaw = 0.45;
-    }
-    hipL *= 0.8; knR *= 0.5;  // a stiff leg
-  }
-  const wk = sk.state === 'windup' ? 1 - Math.max(0, sk.t2) / (sk.t2max || 1) : 0;    // how far into its wind-up
-  if (sk.kind === 'ghoul' && !crawling && sk.state !== 'dormant') {
-    // low and forward, claws out; a deep crouch before it springs, stretched out in the air
-    spineX += 0.35; headX -= 0.3; hipsY -= 0.1; knL += 0.45; knR += 0.45; hipL -= 0.25; hipR -= 0.25;
-    if (sk.state === 'chase') { shL = [0.9 + sw * 0.3, 0, -0.35]; shR = [0.9 - sw * 0.3, 0, 0.35]; elL = elR = -0.7; jaw = 0.25 + Math.max(0, Math.sin(t * 9)) * 0.15; }
-    if (sk.state === 'windup' && sk.act === 'leap') { hipsY -= 0.25 * wk; knL += 1.1 * wk; knR += 1.1 * wk; hipL -= 0.8 * wk; hipR -= 0.8 * wk; spineX += 0.3 * wk; shL = [-0.6 * wk, 0, -0.5]; shR = [-0.6 * wk, 0, 0.5]; jaw = 0.5 * wk; }
-    if (sk.state === 'leap') { spineX = 0.9; headX = -0.7; shL = [2.4, 0, -0.3]; shR = [2.4, 0, 0.3]; elL = elR = -0.2; hipL = hipR = -0.9; knL = knR = 1.4; jaw = 0.6; }
-    if (sk.state === 'strike') { const r = sk.comboed ? shL : shR; r[0] = 1.6; r[2] = sk.comboed ? 0.4 : -0.4; jaw = 0.55; }
-  }
-  if ((sk.kind === 'archer' || sk.kind === 'bowman') && !crawling && sk.state !== 'dormant') {
-    // the bow: carried low; raised and drawn to the cheek in the wind-up; the string snaps forward on release
-    let draw = 0;
-    shL = [0.25 + sw * 0.2, 0, -0.15]; elL = -0.4;
-    if (sk.act === 'shoot' && (sk.state === 'windup' || sk.state === 'strike')) {
-      const up = Math.min(1, wk * 2.2);
-      draw = sk.state === 'strike' ? 0 : Math.max(0, (wk - 0.3) / 0.7);
-      shL = [0.25 + 1.3 * up, 0.0, -0.15 + 0.1 * up]; elL = -0.4 * (1 - up);
-      shR = [0.15 + 1.35 * up, 0, 0.12 + 0.55 * up]; elR = -0.35 - 1.95 * up * (0.6 + draw * 0.4);
-      spineZ -= 0.1 * up; headZ = -0.15 * up; headX = 0.05;
-    }
-    const B = sk.bow;
-    if (B) {
-      const ny = 0.16 + 0.34 * draw;
-      B.nock.position.y = ny;
-      for (const [m, tip] of [[B.top, B.tipTop], [B.bot, B.tipBot]]) {
-        const dy = ny - tip.y, dz = -tip.z, L = Math.hypot(dy, dz);
-        m.position.set(0, (ny + tip.y) / 2, tip.z / 2); m.scaling.z = L; m.rotation.x = Math.atan2(-dy, dz);
-      }
-      B.arrow.setEnabled(sk.state === 'windup' && sk.act === 'shoot' && wk > 0.25);
-      B.arrow.position.y = ny - 0.31;
-    }
-  }
-  if (sk.kind === 'bloater' && !crawling && sk.state !== 'dormant') {
-    // a rolling waddle; swelling and shaking as it is about to burst
-    spineZ += Math.sin(p) * 0.12 * moving; hipsY -= 0.02; shL[2] -= 0.35; shR[2] += 0.35; headX += 0.1;
-    if (sk.state === 'windup' && sk.act === 'burst') { shL = [0.6, 0, -0.9 * wk]; shR = [0.6, 0, 0.9 * wk]; spineX = 0.0 + Math.sin(t * 40) * 0.04 * wk; jaw = 0.5 * wk; headX = -0.5 * wk; }
-  }
-  if (sk.kind === 'necro' && !crawling && sk.state !== 'dormant') {
-    // the staff planted in step; raised high to cast; both arms up to call the dead out of the ground
-    shL = [0.55, 0, -0.1]; elL = -0.75; headX -= 0.05;
-    if (sk.state === 'windup' && sk.act === 'cast') { shL = [0.55 + 1.6 * wk, 0, -0.15]; elL = -0.75 * (1 - wk); shR = [1.2 * wk, 0, 0.3]; elR = -0.6; spineX -= 0.15 * wk; }
-    if (sk.state === 'windup' && sk.act === 'raise') { shL = [2.6 * Math.min(1, wk * 1.5), 0, -0.4]; elL = -0.2; shR = [2.6 * Math.min(1, wk * 1.5), 0, 0.4]; elR = -0.2; spineX = -0.25 * wk; headX = -0.45 * wk; jaw = 0.4 * wk; }
-    if (sk.state === 'strike' && (sk.act === 'cast' || sk.act === 'raise')) { shL = [1.6, 0, -0.2]; elL = 0; }
-  }
-  if (sk.kind === 'sorcerer' && !crawling && sk.state !== 'dormant') {
-    // the staff in step; thrust forward with the fire, lifted over his friends for the ward, wrapped in his robe to vanish
-    shL = [0.6, 0, -0.12]; elL = -0.8; shR = [0.25 + sw * 0.15, 0, 0.15]; elR = -0.5;
-    if (sk.state === 'windup' && sk.act === 'fire') { shL = [0.6 + 1.3 * wk, 0, -0.12]; elL = -0.8 - 0.5 * wk; shR = [1.3 * wk, 0, 0.45]; elR = -0.7; spineX -= 0.16 * wk; jaw = 0.18; }
-    if (sk.state === 'windup' && sk.act === 'ward') { const u = Math.min(1, wk * 1.6); shL = [2.5 * u, 0, -0.35]; elL = -0.25; shR = [2.3 * u, 0, 0.5]; elR = -0.3; headX = -0.35 * u; jaw = 0.2; }
-    if (sk.state === 'windup' && sk.act === 'blink') { shL = [0.9, 0, 0.45 * wk]; shR = [0.9, 0, -0.45 * wk]; elL = elR = -1.7; spineX = 0.35 * wk; hipsY -= 0.12 * wk; knL += 0.4 * wk; knR += 0.4 * wk; hipL -= 0.25 * wk; hipR -= 0.25 * wk; }
-    if (sk.state === 'strike' && sk.act !== 'melee') { shL = [1.55, 0, -0.1]; elL = 0; shR = [1.3, 0, 0.3]; elR = -0.1; spineX = 0.2; }
-  }
-  if (sk.armored && sk.kind === 'skeleton' && sk.state === 'chase') { shL = [0.55, 0, -0.25]; elL = -1.1; }   // (guard up)
-  if (crawling) {
-    // body flat to the ground, dragging itself along with its arms
-    hipsY = 0.32; spineX = 1.35; headX = -1.0;
-    const a = Math.sin(p) * Math.min(1, moving + 0.2);
-    shL = [-2.6 + a * 0.6, 0, -0.3]; shR = [-2.6 - a * 0.6, 0, 0.3]; elL = -0.4 - Math.max(0, a) * 0.6; elR = -0.4 - Math.max(0, -a) * 0.6;
-    hipL = -1.25 + a * 0.2; hipR = -1.25 - a * 0.2; knL = 0.3; knR = 0.3;
-    if (sk.state === 'windup') { headX = -1.4; jaw = 0.4; }
-    if (sk.state === 'strike') { headX = -0.6; spineX = 1.15; }
-    if (!sk.body.parts.armL.gone && !sk.body.parts.armR.gone) { /* both arms pull */ }
-  }
-  // breathing (the living-dead kind): the chest rises and falls; skeletons just rattle their jaws
-  const breath = BONES.has(sk.kind) ? 0 : Math.sin(t * (sk.kind === 'goblin' || sk.kind === 'ghoul' ? 3.2 : 1.6) + sk.id);
-  const swell = sk.kind === 'bloater' && sk.state === 'windup' && sk.act === 'burst' ? wk * 0.3 + Math.sin(t * 30) * 0.03 * wk : 0;
-  N.spine.scaling.set(1 + breath * 0.012 + swell, 1 + breath * 0.01 + swell * 0.6, 1 + breath * 0.03 + swell);
-  if (!BONES.has(sk.kind)) { shL[2] -= breath * 0.03; shR[2] += breath * 0.03; }
-  // flinch from the last hit
-  if (sk.flinch) {
-    const F = sk.flinch;
-    F.t -= dt;
-    if (F.t <= 0) sk.flinch = null;
-    else {
-      const x = F.t / 0.42, a = Math.sin(Math.min(1, (1 - x) * 4) * Math.PI / 2) * ease(x);   // snaps in, eases out
-      if (F.zone === 'head') { headX -= 0.75 * a; spineX -= 0.25 * a; headZ += F.side * 0.3 * a; }
-      else if (F.zone === 'torso') { spineX += 0.5 * a; hipsY -= 0.05 * a; headX += 0.3 * a; spineZ += F.side * 0.15 * a; }
-      else if (F.zone === 'armL') { shL[0] -= 0.9 * a; shL[2] -= 0.6 * a; elL -= 0.4 * a; spineZ -= 0.12 * a; }
-      else if (F.zone === 'armR') { shR[0] -= 0.9 * a; shR[2] += 0.6 * a; elR -= 0.4 * a; spineZ += 0.12 * a; }
-      else if (F.zone === 'legL') { knL += 0.9 * a; hipL -= 0.3 * a; hipsY -= 0.09 * a; spineZ -= 0.15 * a; }
-      else if (F.zone === 'legR') { knR += 0.9 * a; hipR -= 0.3 * a; hipsY -= 0.09 * a; spineZ += 0.15 * a; }
-    }
-  }
-  // feet on uneven ground (stairs, slopes, tomb lids): drop the hips to the lower foot, bend the other leg up
-  if (level && !crawling && sk.state !== 'dormant' && sk.state !== 'rising' && L && R) {
-    const sc = sk.root.scaling.y, hw = (SHAPE[sk.kind] || SHAPE.skeleton)[1] * sc;
-    const cy = Math.cos(sk.yaw), sy = Math.sin(sk.yaw);
-    const dh = [[-1, hipL], [1, hipR]].map(([sx, hp]) => {
-      const lx = sx * hw, lz = -Math.sin(hp) * 0.9 * sc;
-      return Math.max(-0.45, Math.min(0.45, heightAt(level, sk.x + lx * cy + lz * sy, sk.z - lx * sy + lz * cy) - sk.h)) / sc;
-    });
-    const drop = Math.min(0, dh[0], dh[1]);
-    sk.ik = sk.ik || [0, 0, 0];
-    const k = Math.min(1, dt * 12);
-    sk.ik[0] += (drop - sk.ik[0]) * k; sk.ik[1] += (dh[0] - drop - sk.ik[1]) * k; sk.ik[2] += (dh[1] - drop - sk.ik[2]) * k;
-    hipsY += sk.ik[0];
-    const [hl, kl] = legIK(knL, sk.ik[1]), [hr, kr] = legIK(knR, sk.ik[2]);
-    hipL += hl; knL += kl; hipR += hr; knR += kr;
-  }
-
-  N.hips.position.y = hipsY;
-  N.spine.rotation.set(spineX, 0, spineZ);
-  N.head.rotation.set(headX, 0, headZ);
-  N.jaw.rotation.x = jaw; N.jaw.position.y = -0.04 - jaw * 0.05;
-  if (!N.shoulderL.metadata?.loose) { N.shoulderL.rotation.set(-shL[0], shL[1], shL[2]); N.elbowL.rotation.x = elL; }
-  if (!N.shoulderR.metadata?.loose) { N.shoulderR.rotation.set(-shR[0], shR[1], shR[2]); N.elbowR.rotation.x = elR; }
-  if (!N.hipL.metadata?.loose) { N.hipL.rotation.x = hipL; N.kneeL.rotation.x = knL; }
-  if (!N.hipR.metadata?.loose) { N.hipR.rotation.x = hipR; N.kneeR.rotation.x = knR; }
-  for (const e of sk.eyes) e.scaling.setAll(sk.state === 'windup' ? 1.8 : 1 + Math.sin(t * 5) * 0.1);
+  // about to burst: swelling and shaking
+  if (sk.st.bursts) { const s = sk.state === 'windup' && sk.act === 'burst' ? wk * 0.22 + Math.sin(t * 30) * 0.03 * wk : Math.sin(t * 1.6) * 0.012; sk.nodes.spine.scaling.set(1 + s, 1 + s * 0.4, 1 + s); }
+  for (const e of sk.eyes) e.scaling.setAll(sk.state === 'windup' ? 1.5 : 1 + Math.sin(t * 5) * 0.1);
   if (sk.orb) sk.orb.scaling.setAll(sk.state === 'windup' ? 1 + wk * 1.2 : 1 + Math.sin(t * 4) * 0.12);
+  // far off, a body of a quarter the triangles will do
+  if (sk.body3) { const c = sk.root.getScene().activeCamera?.globalPosition, d = c ? Math.hypot(c.x - sk.x, c.z - sk.z) : 0, far = d > (sk.isFar ? 11 : 12.5); if (far !== !!sk.isFar) { sk.isFar = far; sk.body3.setEnabled(!far); sk.body3far.setEnabled(far); } }
 }
 
 // eight legs in two alternating sets of four, the body bobbing; fangs working; crouched before a pounce,
@@ -1278,6 +1217,7 @@ export class Debris {
       const k = Math.min(4.5, sp * 1.3 + 0.8);
       it.v = new Vector3(vx / sp * k + (Math.random() - 0.5), 0.8 + Math.random() * 1.4, vz / sp * k + (Math.random() - 0.5));
       it.w = new Vector3((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 12);
+      if (it.node.rotationQuaternion) { it.node.rotation.copyFrom(it.node.rotationQuaternion.toEulerAngles()); it.node.rotationQuaternion = null; it.lay = null; }
       it.rest = false; it.bounces = 0; hit = Math.max(hit, k * 0.5);
     }
     return hit;
@@ -1286,6 +1226,10 @@ export class Debris {
     for (const it of this.items) {
       if (it.rest) continue;
       const p = it.node.position;
+      if (it.lay) {                       // settling flat on the floor
+        const L = it.lay; L.t = Math.min(1, L.t + dt / 0.16); Quaternion.SlerpToRef(L.q0, L.q1, L.t, it.node.rotationQuaternion); p.y = L.y0 + (L.y1 - L.y0) * L.t;
+        if (L.t === 1) { it.rest = true; it.lay = null; } continue;
+      }
       it.v.y -= 14 * dt;
       const nx = p.x + it.v.x * dt, nz = p.z + it.v.z * dt;
       const { c, r } = cellOf(nx, nz);
@@ -1296,7 +1240,11 @@ export class Debris {
       const floor = heightAt(this.level, p.x, p.z) + 0.06;
       if (p.y <= floor) {
         p.y = floor;
-        if (it.bounces++ >= 2 || Math.abs(it.v.y) < 1.2) {
+        if ((it.bounces++ >= 2 || Math.abs(it.v.y) < 1.2) && it.node.metadata?.flat) {
+          const F = it.node.metadata.flat, q0 = Quaternion.FromEulerVector(it.node.rotation), up = F.v.applyRotationQuaternion(q0), s = up.y < 0 ? -1 : 1, turn = new Quaternion();
+          Quaternion.FromUnitVectorsToRef(up.scale(s), Vector3.Up(), turn);
+          it.node.rotationQuaternion = q0.clone(); it.lay = { t: 0, q0, q1: turn.multiply(q0), y0: p.y, y1: floor - 0.055 - (s > 0 ? F.lo : -F.hi) };
+        } else if (it.bounces > 2 || Math.abs(it.v.y) < 1.2) {
           it.rest = true;
           // lie flat: limbs hang along their local -y, so tip them over
           it.node.rotation.x = Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1);

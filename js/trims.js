@@ -1,0 +1,157 @@
+// What the walking monsters wear and carry, hung on their joints (skeleton.js) and melted into one bending skin with
+// rig.js: weapons, shields, robes that swing with the legs, hair, teeth and eyes. The bodies themselves are in flesh.js.
+// N: up (the upper body), face (the head, measured so that the eyes are at (0.037, 0.104, 0.1)), gripL / gripR (measured
+// down the forearm: the palm is at y -0.33), waist (scaled so that this body's waist is 0.17 x 0.13), cap (so that the
+// skull is 0.1 x 0.105 x 0.112 about it), staff (upright in the left hand), eyeAt (where the eyes are, on the head).
+import { MeshBuilder } from '../vendor/babylon.js';
+import { V, deform, limb, tube, curve, smooth, lathe, loft, bladeSection } from './shapes.js';
+import { zombieMats, goblinMats } from './models.js';
+import { bestMats, buildArcherGear } from './bestiary.js';
+import { humanMats } from './humans.js';
+import { gearMats } from './gear.js';
+
+function part(parent, mesh, pos, mat, rot) {
+  mesh.parent = parent; if (pos) mesh.position.copyFrom(pos); if (rot) mesh.rotation.copyFrom(rot);
+  mesh.material = mat; mesh.isPickable = false; return mesh;
+}
+const keep = m => { m.metadata = { ...(m.metadata || {}), keep: true }; return m; };
+const ragged = (a, k = 1) => (Math.sin(a * 7.3) * 0.5 + Math.sin(a * 13.1 + 1.7) * 0.3 + Math.sin(a * 23.9 + 0.3) * 0.2) * k;
+const hash = a => { const s = Math.sin(a * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const ball = (scene, d, seg = 10) => MeshBuilder.CreateSphere('b', { diameter: d, segments: seg }, scene);
+const half = (scene, d, seg = 10) => MeshBuilder.CreateSphere('h', { diameter: d, segments: seg, slice: 0.5 }, scene);
+const box = (scene, w, h, d) => MeshBuilder.CreateBox('x', { width: w, height: h, depth: d }, scene);
+const cone = (scene, h, d, tess = 6) => MeshBuilder.CreateCylinder('c', { height: h, diameterTop: 0, diameterBottom: d, tessellation: tess }, scene);
+const cyl = (scene, h, top, bot, tess = 10) => MeshBuilder.CreateCylinder('y', { height: h, diameterTop: top, diameterBottom: bot, tessellation: tess }, scene);
+const torus = (scene, d, t, tess = 16) => MeshBuilder.CreateTorus('t', { diameter: d, thickness: t, tessellation: tess }, scene);
+// cloth hanging from the hips to this height above the floor: it follows the legs (see swing)
+const hang = (m, top, bot, k = 1) => { m.metadata = { ...(m.metadata || {}), hang: [top, bot, k] }; return m; };
+const X90 = V(Math.PI / 2, 0, 0);
+
+// the weights of a point of hanging cloth (in the resting body's frame): the hips above, then the leg on its side,
+// then the shin, softly, so the cloth swings and folds with the stride instead of standing like a bell
+export function swing(N, [top, bot, k], x, y) {
+  const v = smooth(top, bot, y), low = Math.max(0, Math.min(1, (0.56 - y) / 0.34)), s = smooth(-0.13, 0.13, x), leg = Math.min(0.92, v * 1.7) * k, shin = leg * low * low * 0.62;
+  return [[N.hips, 1 - leg], [N.hipL, (leg - shin) * (1 - s)], [N.hipR, (leg - shin) * s], [N.kneeL, shin * (1 - s)], [N.kneeR, shin * s]];
+}
+function eyes(scene, sk, glow, mat, d = 0.02) {
+  for (const p of sk.nodes.eyeAt) { const e = keep(part(sk.nodes.head, ball(scene, d, 8), p, mat)); sk.eyes.push(e); if (glow) glow.addIncludedOnlyMesh(e); }
+}
+// eyes that look, for the living
+function gaze(scene, sk, H) {
+  for (const p of sk.nodes.eyeAt) { part(sk.nodes.head, ball(scene, 0.025, 10), V(p.x, p.y, p.z - 0.0135), H.white); part(sk.nodes.head, ball(scene, 0.0115, 8), V(p.x * 0.985, p.y - 0.0005, p.z - 0.004), H.iris).scaling.z = 0.5; }
+}
+const teeth = (scene, at, mat, n, w, z, y, h, up) => { for (let i = 0; i < n; i++) { const a = -0.8 + i / (n - 1) * 1.6; part(at, cone(scene, h * (0.8 + hash(i + n) * 0.5), 0.009, 4), V(Math.sin(a) * w, y, z + Math.cos(a) * w * 0.8), mat).rotation.x = up ? 0 : Math.PI; } };
+const nails = (scene, N, mat, len) => { for (const s of 'LR') for (let i = 0; i < 4; i++) part(N['wrist' + s], cone(scene, len, 0.011, 4), V((s === 'L' ? -1 : 1) * 0.004, -0.168 - (i === 1 || i === 2 ? 0.012 : 0), 0.055 - i * 0.022), mat).rotation.set(Math.PI - 0.5, 0, 0); };
+
+export const TRIMS = {
+  zombie(scene, M, sk, glow, N) {
+    const Z = zombieMats(scene); eyes(scene, sk, glow, Z.eye, 0.019);
+    // lank strands left on the skull; the shirt's tatters and a rope belt
+    for (let i = 0; i < 15; i++) { const a = 1.0 + i * 0.3 + hash(i) * 0.2, y = 0.165 - hash(i * 3) * 0.05, r = 0.1, p = V(Math.sin(a) * r * 0.97, y - 0.14, Math.cos(a) * r * 1.1); part(N.cap, tube(scene, 'strand', curve(p, V(p.x * 1.4, y - 0.05, p.z * 1.35), V(p.x * 1.22, y - 0.13 - hash(i * 7) * 0.09, p.z * 1.25), 5), t => 0.0095 * (1 - t * 0.75), 4), null, Z.hair); }
+    const hem = hang(part(N.waist, lathe(scene, 'zHem', 0.26, t => 0.168 + 0.018 * t, { tess: 26, steps: 6, round: 0 }), V(0, -0.09, 0.0), Z.cloth), 0.98, 0.72, 0.9);
+    deform(hem, (x, y, z) => { const a = Math.atan2(x, z); return [x, y < -0.02 ? -0.02 + (y + 0.02) * (0.55 + 0.75 * Math.abs(ragged(a * 2.3 + 2, 1))) : y, z * 0.765]; });
+    part(N.waist, torus(scene, 0.35, 0.022, 20), V(0, 0.05, 0), Z.rag).scaling.z = 0.765; hang(part(N.hips, tube(scene, 'rope', curve(V(0.07, 0.05, 0.135), V(0.09, -0.1, 0.16), V(0.085, -0.22, 0.15), 6), 0.009, 5), null, Z.rag), 0.98, 0.7);
+  },
+  goblin(scene, M, sk, glow, N) {
+    const G = goblinMats(scene); eyes(scene, sk, glow, G.eye, 0.022); loin(scene, N, G, 0.2); teeth(scene, N.jaw, G.tooth, 5, 0.026, 0.066, -0.022, 0.018, true);
+    part(N.hips, box(scene, 0.08, 0.09, 0.05), V(0.15, -0.01, 0.06), G.leather).rotation.y = -0.6; for (const sx of [-1, 1]) part(N.face, torus(scene, 0.03, 0.005, 10), V(sx * 0.122, 0.06, -0.005), G.metal);
+    // a tuft of hair, a dagger
+    for (let i = 0; i < 6; i++) part(N.cap, tube(scene, 'gTuft', curve(V((i - 2.5) * 0.008, 0.098, -0.02), V((i - 2.5) * 0.018, 0.18, -0.06), V((i - 2.5) * 0.03, 0.15 - hash(i) * 0.05, -0.15), 5), t => 0.011 * (1 - t * 0.8), 5), null, G.braid);
+    part(N.gripR, limb(scene, 'gdagger', 0.3, 0.03, 0.003, { flat: 0.2, tess: 8 }), V(0, -0.34, 0.2), G.metal, V(-Math.PI / 2, 0, 0)).rotation.z = Math.PI / 2;
+    part(N.gripR, box(scene, 0.08, 0.022, 0.022), V(0, -0.34, 0.05), G.club); part(N.gripR, cyl(scene, 0.11, 0.025, 0.025, 6), V(0, -0.34, 0.0), G.leather, X90);
+  },
+  brute(scene, M, sk, glow, N) {
+    const G = goblinMats(scene); bigOne(scene, sk, glow, N, G);
+    part(N.up, half(scene, 0.34, 12), V(-0.3, 0.575, -0.01), G.metal).scaling.set(1, 0.7, 1); for (let i = 0; i < 4; i++) part(N.up, cone(scene, 0.1, 0.045, 5), V(-0.42 + i * 0.055, 0.675 - i * 0.004, -0.02 + (i % 2) * 0.05), G.tooth).rotation.z = 0.3;
+    // a heavy club studded with iron
+    const club = part(N.gripR, lathe(scene, 'gclub', 0.82, t => 0.022 + 0.058 * t * t + 0.012 * Math.sin(t * 25) * t, { tess: 12 }), V(0, -0.345, 0.32), G.club); club.rotation.x = -Math.PI / 2;
+    for (let i = 0; i < 9; i++) { const a = i * 2.4, yy = -0.12 - (i % 3) * 0.1, r = 0.04 + 0.05 * ((0.41 - yy) / 0.82) ** 2; part(club, cone(scene, 0.07, 0.03, 4), V(Math.cos(a) * r, yy, Math.sin(a) * r), G.metal).rotation.set(Math.sin(a) * 1.57, 0, -Math.cos(a) * 1.57); }
+    part(club, torus(scene, 0.075, 0.018, 12), V(0, 0.15, 0), G.metal);
+  },
+  orc(scene, M, sk, glow, N) {
+    const G = goblinMats(scene); bigOne(scene, sk, glow, N, G);
+    for (const [sx, k] of [[-1, 1], [1, 0.85]]) { const p = part(N.up, half(scene, 0.27 * k, 12), V(sx * 0.275, 0.565, 0), G.metal); p.scaling.set(1, 0.72, 1.05); p.rotation.z = -sx * 0.45; for (let i = 0; i < 3; i++) part(p, cone(scene, 0.07, 0.034, 5), V(sx * 0.02 * i - sx * 0.02, 0.13 * k, -0.05 + i * 0.05), G.tooth); }
+    part(N.cap, tube(scene, 'oKnot', curve(V(0, 0.095, -0.03), V(0, 0.22, -0.11), V(0, -0.05, -0.17), 8), t => 0.03 * (1 - t * 0.55) + 0.006 * Math.sin(t * 20), 7), null, G.braid); part(N.cap, torus(scene, 0.055, 0.016, 10), V(0, 0.118, -0.043), G.metal);
+    const cl = part(N.gripR, box(scene, 0.02, 0.15, 0.46), V(0, -0.36, 0.38), G.metal); deform(cl, (x, y, z) => [y < 0 ? x * 0.2 : x, y * (z > 0 ? 1.1 : 0.6) - 0.02, z]);
+    part(N.gripR, MeshBuilder.CreateCylinder('oHook', { height: 0.02, diameter: 0.17, tessellation: 12, arc: 0.6 }, scene), V(0, -0.33, 0.6), G.metal).rotation.set(0, 0, Math.PI / 2); part(N.gripR, cyl(scene, 0.26, 0.032, 0.032, 8), V(0, -0.35, 0.05), G.club, X90);
+    const sh = part(N.gripL, cyl(scene, 0.03, 0.56, 0.56, 24), V(-0.085, -0.17, 0.02), G.club, V(0, 0, Math.PI / 2)); part(sh, torus(scene, 0.56, 0.03, 26), null, G.metal); part(sh, half(scene, 0.15, 10), V(0, 0.012, 0), G.metal); for (let i = 0; i < 2; i++) part(sh, box(scene, 0.03, 0.012, 0.52), V(-0.12 + i * 0.24, 0.018, 0), G.metal);
+  },
+  ghoul(scene, M, sk, glow, N) {
+    const S = bestMats(scene), Z = zombieMats(scene); eyes(scene, sk, glow, S.gEye, 0.018); teeth(scene, N.jaw, Z.nail, 7, 0.026, 0.062, -0.018, 0.024, true); nails(scene, N, S.claw, 0.06);
+    const rag = hang(part(N.waist, lathe(scene, 'ghRag', 0.3, t => 0.176 + 0.03 * t, { tess: 24, steps: 6, round: 0 }), V(0, -0.07, 0), Z.rag), 0.98, 0.65, 0.9); deform(rag, (x, y, z) => { const a = Math.atan2(x, z); return [x, y < -0.02 ? -0.02 + (y + 0.02) * (0.4 + 1.1 * Math.abs(ragged(a * 2.1 + 1, 1))) : y, z * 0.765]; });
+    for (let i = 0; i < 9; i++) { const a = 1.5 + i * 0.4, p = V(Math.sin(a) * 0.098, 0.01, Math.cos(a) * 0.11); part(N.cap, tube(scene, 'strand', curve(p, V(p.x * 1.2, -0.05, p.z * 1.2), V(p.x * 1.1, -0.17 - hash(i) * 0.1, p.z * 1.1), 5), t => 0.006 * (1 - t * 0.7), 4), null, Z.hair); }
+  },
+  bloater(scene, M, sk, glow, N) { const S = bestMats(scene); eyes(scene, sk, glow, S.bEye, 0.016); },
+  bandit(scene, M, sk, glow, N) {
+    const H = humanMats(scene), G = gearMats(scene); raider(scene, sk, N, H, G, false);
+    const sec = (w, c) => ({ pts: bladeSection(w, 0.011, { fuller: 0.35 }), c: [c, 0] });
+    part(N.gripR, loft(scene, 'rBlade', [{ t: 0.04, ...sec(0.036, 0) }, { t: 0.25, ...sec(0.04, 0.002) }, { t: 0.48, ...sec(0.05, 0.008) }, { t: 0.6, ...sec(0.034, 0.018) }, { t: 0.68, ...sec(0.004, 0.032) }]), V(0, -0.345, 0.03), G.steel || G.iron).rotation.z = Math.PI / 2;
+    part(N.gripR, box(scene, 0.022, 0.13, 0.02), V(0, -0.345, 0.06), G.brass); part(N.gripR, cyl(scene, 0.13, 0.026, 0.026, 8), V(0, -0.345, -0.005), G.dleather, X90); part(N.gripR, ball(scene, 0.036, 7), V(0, -0.345, -0.075), G.brass);
+    part(N.hips, cyl(scene, 0.2, 0.035, 0.016, 8), V(-0.18, -0.07, 0.04), G.dleather).rotation.set(-0.3, 0, -0.12); part(N.hips, cyl(scene, 0.09, 0.02, 0.02, 6), V(-0.168, 0.07, 0.085), G.wood).rotation.set(-0.3, 0, -0.12);
+  },
+  bowman(scene, M, sk, glow, N) { raider(scene, sk, N, humanMats(scene), gearMats(scene), true); buildArcherGear(scene, M, sk, false); },
+  sorcerer(scene, M, sk, glow, N) {
+    const H = humanMats(scene), G = gearMats(scene), rob = H.robe; gaze(scene, sk, H); for (const p of N.eyeAt) { const e = keep(part(N.head, ball(scene, 0.0095, 6), V(p.x * 0.985, p.y, p.z - 0.001), H.eye)); sk.eyes.push(e); if (glow) glow.addIncludedOnlyMesh(e); }
+    robe(scene, N, rob, H.lining, G.brass); part(N.waist, torus(scene, 0.362, 0.036, 24), V(0, 0.06, 0), G.brass).scaling.z = 0.78;
+    for (const [x, z, m] of [[-0.12, 0.13, H.scarf[0]], [-0.165, 0.06, G.wood]]) { part(N.hips, cyl(scene, 0.075, 0.028, 0.045, 8), V(x, -0.03, z), m); part(N.hips, cyl(scene, 0.02, 0.018, 0.018, 6), V(x, 0.015, z), G.brass); }
+    for (const sx of [-1, 1]) { const m = part(N.up, lathe(scene, 'sPauldron', 0.1, t => 0.06 + 0.055 * t, { tess: 16, round: 0.2 }), V(sx * 0.215, 0.565, 0), H.lining); m.rotation.z = -sx * 0.5; part(m, torus(scene, 0.232, 0.014, 20), V(0, -0.05, 0), G.brass); }
+    const collar = part(N.up, lathe(scene, 'sCollar', 0.22, t => 0.15 - 0.055 * t, { tess: 24, steps: 8, round: 0 }), V(0, 0.65, -0.01), H.lining); deform(collar, (x, y, z) => { const f = smooth(-0.02, 0.09, z); return [x * (1 - 0.1 * f), y - 0.17 * f * smooth(-0.1, 0.12, y), z]; });
+    part(N.up, ball(scene, 0.052, 8), V(0, 0.46, 0.168), H.fire).scaling.z = 0.5; part(N.up, torus(scene, 0.066, 0.012, 14), V(0, 0.46, 0.165), G.brass).rotation.x = Math.PI / 2;
+    part(N.jaw, tube(scene, 'sBeard', curve(V(0, -0.045, 0.085), V(0, -0.1, 0.12), V(0, -0.17, 0.1), 7), t => 0.024 * (1 - t) ** 0.8 + 0.003, 8), null, H.beard);
+    for (const sx of [-1, 1]) part(N.face, tube(scene, 'sMo', curve(V(sx * 0.004, 0.05, 0.12), V(sx * 0.026, 0.047, 0.113), V(sx * 0.036, 0.01, 0.092), 5), t => 0.007 * (1 - t * 0.5), 5), null, H.beard);
+    const st = N.staff; part(st, tube(scene, 'sShaft', [V(0, -0.75, 0), V(0.004, -0.2, 0.004), V(-0.003, 0.4, 0), V(0, 0.98, 0)], t => 0.0165 + 0.004 * Math.sin(t * 22), 8), null, G.wood); for (const y of [-0.74, 0.18, 0.95]) part(st, cyl(scene, 0.05, 0.045, 0.045, 10), V(0, y, 0), G.brass);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; part(st, tube(scene, 'sClaw', curve(V(Math.cos(a) * 0.02, 0.97, Math.sin(a) * 0.02), V(Math.cos(a) * 0.12, 1.07, Math.sin(a) * 0.12), V(Math.cos(a) * 0.03, 1.21, Math.sin(a) * 0.03), 6), t => 0.0125 * (1 - t * 0.6), 5), null, G.brass); }
+    const orb = keep(part(st, ball(scene, 0.095, 10), V(0, 1.085, 0), H.fire)); if (glow) glow.addIncludedOnlyMesh(orb); sk.orb = orb;
+  },
+  necro(scene, M, sk, glow, N) {
+    const S = bestMats(scene); eyes(scene, sk, glow, S.nEye, 0.019); robe(scene, N, S.robe, S.robe, null, true); part(N.waist, torus(scene, 0.362, 0.034, 24), V(0, 0.06, 0), S.robeTrim).scaling.z = 0.78; hang(part(N.hips, box(scene, 0.06, 0.42, 0.012), V(0.06, -0.16, 0.175), S.robeTrim), 0.98, 0.5);
+    const mantle = part(N.up, lathe(scene, 'nMantle', 0.24, t => 0.09 + 0.19 * Math.sqrt(t), { tess: 24 }), V(0, 0.5, -0.005), S.robe); deform(mantle, (x, y, z) => [x * 1.05, y < -0.08 ? -0.08 - (0.03 + ragged(Math.atan2(x, z) * 4, 0.025)) : y, z * 0.78]);
+    part(N.up, tube(scene, 'nCord', curve(V(-0.09, 0.6, 0.1), V(0, 0.38, 0.22), V(0.09, 0.6, 0.1), 8), 0.005, 4), null, S.staff); part(N.up, ball(scene, 0.05, 6), V(0, 0.4, 0.2), M.bone).scaling.z = 0.6;
+    hoodOn(scene, N, S.robe, 1);
+    const st = N.staff, pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(V(Math.sin(t * 9) * 0.012, -0.7 + t * 1.7, Math.cos(t * 7) * 0.01)); } part(st, tube(scene, 'nShaft', pts, t => 0.02 + 0.006 * Math.sin(t * 30), 6), null, S.staff);
+    part(st, ball(scene, 0.12, 10), V(0, 1.06, 0), M.bone).scaling.set(0.85, 1, 1); for (const sx of [-1, 1]) part(st, ball(scene, 0.035, 6), V(sx * 0.025, 1.08, 0.045), M.dark);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; part(st, tube(scene, 'nClaw', curve(V(Math.cos(a) * 0.04, 1.1, Math.sin(a) * 0.04), V(Math.cos(a) * 0.09, 1.18, Math.sin(a) * 0.09), V(Math.cos(a) * 0.03, 1.26, Math.sin(a) * 0.03), 5), t => 0.012 * (1 - t * 0.7), 4), null, S.staff); }
+    const orb = keep(part(st, ball(scene, 0.09, 10), V(0, 1.19, 0), S.orb)); if (glow) glow.addIncludedOnlyMesh(orb); sk.orb = orb;
+  },
+};
+// a belt with a flap of fur before and behind
+function loin(scene, N, G, w) {
+  part(N.waist, torus(scene, 0.348, 0.032, 24), V(0, 0.05, 0), G.club).scaling.z = 0.765;
+  for (const s of [1, -1]) { const m = part(N.waist, MeshBuilder.CreateGround('flap', { width: w, height: 0.38, subdivisionsX: 8, subdivisionsY: 8 }, scene), V(0, -0.13, s > 0 ? 0.158 : -0.142), G.fur);
+    deform(m, (x, y, z) => [x * s * (1 - 0.25 * smooth(0.1, -0.18, z)), z < -0.12 ? z - ragged(x * 30, 0.03) : z, s * (0.012 * Math.cos(x * 40) - x * x * 2.2 + 0.03 * smooth(0.12, -0.05, z))]); hang(m, 0.98, 0.62, 0.95); }
+}
+function bigOne(scene, sk, glow, N, G) {
+  eyes(scene, sk, glow, G.eye, 0.02); loin(scene, N, G, 0.2);
+  for (const sx of [-1, 1]) part(N.jaw, cone(scene, 0.075, 0.026, 6), V(sx * 0.036, 0.002, 0.092), G.tooth).rotation.set(-0.1, 0, -sx * 0.18);
+  part(N.hips, box(scene, 0.09, 0.1, 0.06), V(0.2, -0.03, 0.08), G.leather).rotation.y = -0.6;
+  for (const s of 'LR') for (let i = 0; i < 3; i++) { const c = part(N['grip' + s], cone(scene, 0.045, 0.024, 4), V(0, -0.12 - i * 0.035, -0.062), G.metal); c.rotation.x = -Math.PI / 2; c.metadata = { ...(c.metadata || {}), fore: 1 }; }
+}
+function raider(scene, sk, N, H, G, bow) {
+  const coat = H.coat[0], hair = H.hair[0], scarf = H.scarf[0]; gaze(scene, sk, H);
+  part(N.waist, torus(scene, 0.348, 0.034, 24), V(0, 0.06, 0), G.dleather).scaling.set(1, 1.25, 0.765); part(N.waist, box(scene, 0.05, 0.045, 0.012), V(0, 0.06, 0.152), G.brass); part(N.hips, ball(scene, 0.1, 8), V(0.15, -0.01, 0.08), G.leather).scaling.set(0.8, 1, 0.65);
+  const skirt = hang(part(N.waist, lathe(scene, 'rSkirt', 0.36, t => 0.177 + 0.045 * t, { tess: 32, steps: 9, round: 0 }), V(0, -0.12, 0), G.leather), 0.96, 0.6);
+  deform(skirt, (x, y, z) => { const a = Math.atan2(x, z), slit = Math.exp(-((Math.sin(a) / 0.22) ** 2)) * smooth(0.1, -0.17, y); return [x * (1 + 0.05 * Math.sin(a * 6) * smooth(0.1, -0.1, y)), y < -0.12 ? y + ragged(a * 3, 0.018) + slit * 0.13 : y, z * 0.765 * (1 + 0.05 * Math.sin(a * 6) * smooth(0.1, -0.1, y))]; });
+  const strap = part(N.up, torus(scene, 0.5, 0.026, 28), V(0, 0.31, 0.012), G.dleather); strap.scaling.set(0.9, 0.7, 0.72); strap.rotation.z = 0.85;
+  for (const sx of [-1, 1]) if (!bow || sx < 0) { const p = part(N.up, half(scene, 0.21, 12), V(sx * 0.225, 0.535, 0), G.leather); p.rotation.z = -sx * 0.45; p.scaling.set(1, 0.72, 1.05); for (let i = 0; i < 3; i++) part(p, ball(scene, 0.016, 5), V(sx * 0.07, 0.07, -0.05 + i * 0.05), G.iron); }
+  // a scarf over nose and mouth, knotted behind
+  const mask = part(N.cap, ball(scene, 2, 26), V(0, -0.125, 0.006), scarf); deform(mask, (x, y, z) => { const f = z > 0 ? 1 : 0, top = 0.62 + 0.22 * Math.exp(-((x / 0.3) ** 2)) * f, over = y > top; return [x * (over ? 0.08 : 0.104) * (1 - 0.3 * smooth(0, -1, y)), Math.min(y, top) * 0.082, (z * 0.124 + f * 0.026 * Math.exp(-((x / 0.22) ** 2)) * smooth(-0.55, 0.05, y)) * (over ? 0.84 : 1)]; });
+  const wrap = part(N.neck, lathe(scene, 'rScarf', 0.11, t => 0.078 + 0.04 * t, { tess: 18 }), V(0, 0.03, 0.005), scarf); deform(wrap, (x, y, z) => [x * (1 + 0.05 * Math.sin(y * 90 + Math.atan2(x, z) * 2)), y, z]);
+  for (const sx of [-1, 1]) part(N.face, tube(scene, 'rTail', curve(V(sx * 0.01, 0.06, -0.115), V(sx * 0.04, 0.02, -0.155), V(sx * 0.045, -0.09, -0.13), 5), t => 0.014 * (1 - t * 0.4), 5), null, scarf);
+  if (!bow) { const cap = part(N.cap, ball(scene, 2, 26), null, hair); deform(cap, (x, y, z) => { const line = -0.95 + 0.95 * smooth(-0.35, 0.75, z) - 0.25 * smooth(0.45, 0.9, Math.abs(x)) * smooth(-0.2, 0.4, z), under = y < line, k = under ? 0.85 : 1.03 + 0.025 * Math.sin(x * 17 + z * 6) * Math.sin(z * 14); return [x * 0.103 * k, (under ? line : y) * 0.108 * (under ? 1 : k), z * 0.115 * k]; }); }
+  else {
+    hoodOn(scene, N, coat, 0.35);
+    const cowl = part(N.neck, lathe(scene, 'rCowl', 0.17, t => 0.1 + 0.085 * t, { tess: 22, round: 0.1 }), V(0, 0.0, -0.01), coat); deform(cowl, (x, y, z) => [x, y < -0.05 ? y + ragged(Math.atan2(x, z) * 3, 0.014) : y, z * 0.92]);
+  }
+}
+// a hood up over the skull, open round the face, hanging to the shoulders (pk: how far its peak falls back)
+function hoodOn(scene, N, mat, pk) {
+  const h = part(N.cap, ball(scene, 2, 28), V(0, -0.03, -0.004), mat);
+  deform(h, (x, y, z) => { const inside = z > 0.25 && y < 0.55 - 1.5 * Math.max(0, Math.abs(x) - 0.5), k = 0.045 * pk * smooth(0.1, -1, z) * smooth(-0.5, 0.7, y); return inside ? [x * 0.085, y * 0.12, z * 0.05] : [x * 0.122 * (1 + 0.12 * smooth(0, -0.8, y)), y * (y > 0 ? 0.152 : 0.17) + k, z * 0.148 - k * 0.8]; });
+}
+// a long robe in folds; torn at the hem (rag)
+function robe(scene, N, mat, under, trim, rag = false) {
+  const open = (x, y, z) => { const a = Math.atan2(x, z), s = Math.sign(a) || 1, w = 0, b = s * (w + (Math.PI - w) * Math.abs(a) / Math.PI), r = Math.hypot(x, z) * (1 + (0.045 * Math.sin(a * 9) + 0.03 * Math.sin(a * 5 + 1)) * smooth(0.35, -0.3, y)); return [Math.sin(b) * r, rag && y < -0.35 ? y + ragged(a * 3, 0.05) : y, Math.cos(b) * r * (0.78 + 0.1 * smooth(0.4, -0.3, y))]; };
+  const skirt = hang(part(N.waist, lathe(scene, 'sSkirt', 0.95, t => 0.182 + 0.115 * t + 0.03 * t * t, { tess: 40, steps: 16, round: 0 }), V(0, -0.41, 0), mat), 0.98, 0.4); deform(skirt, open);
+  if (trim) { const hem = hang(part(N.waist, torus(scene, 0.655, 0.018, 40), V(0, -0.88, 0), trim), 0.98, 0.4); deform(hem, (x, y, z) => { const p = open(x, -0.45, z); return [p[0] * 0.985, y, p[2] * 0.985]; }); }
+  for (const s of 'LR') { const sl = part(N['grip' + s], lathe(scene, 'sSleeve', 0.26, t => 0.06 + 0.06 * t * t, { tess: 18, round: 0 }), V(0, -0.125, 0), mat); if (rag) deform(sl, (x, y, z) => [x, y < -0.1 ? y + ragged(Math.atan2(x, z) * 3, 0.03) : y, z]); else { const h = part(N['grip' + s], torus(scene, 0.24, 0.014, 20), V(0, -0.255, 0), trim); h.metadata = { ...(h.metadata || {}), fore: 1 }; } sl.metadata = { ...(sl.metadata || {}), fore: 1 }; }
+}

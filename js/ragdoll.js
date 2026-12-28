@@ -92,8 +92,10 @@ export class Ragdoll {
     this.sticks = this.sticks.filter(([a, b]) => this.on[a] && this.on[b]);
     if (push) for (const i of [0, 1, 3, 6]) { this.q[i * 3] -= push[0] / 60; this.q[i * 3 + 1] -= push[1] / 60; this.q[i * 3 + 2] -= push[2] / 60; }
     this.still = 0; this.asleep = false;
-    for (const k of ['hips', 'spine', 'neck', 'head', 'shoulderL', 'elbowL', 'shoulderR', 'elbowR', 'hipL', 'kneeL', 'hipR', 'kneeR']) {
-      const n = N[k]; if (n.metadata?.loose) continue;
+    this.from = []; this.age = 0;       // how the limbs were held: they ease from there into the fall
+    if (sk.rig) for (const k of ['chest', 'clavL', 'clavR', 'neck', 'head', 'shoulderL', 'elbowL', 'shoulderR', 'elbowR', 'hipL', 'kneeL', 'hipR', 'kneeR']) if (!N[k].metadata?.loose) this.from.push([N[k], N[k].rotationQuaternion.clone(), new Quaternion()]);
+    for (const k of ['hips', 'spine', 'chest', 'clavL', 'clavR', 'neck', 'head', 'shoulderL', 'elbowL', 'shoulderR', 'elbowR', 'hipL', 'kneeL', 'hipR', 'kneeR']) {
+      const n = N[k]; if (!n || n.metadata?.loose) continue;
       n.rotationQuaternion = n.rotationQuaternion || new Quaternion(); n.rotationQuaternion.copyFromFloats(0, 0, 0, 1);
     }
     sk.root.rotationQuaternion = sk.root.rotationQuaternion || new Quaternion();
@@ -105,6 +107,13 @@ export class Ragdoll {
     dt = Math.min(dt, 1 / 30);
     const p = this.p, q = this.q, n = PTS.length;
     let moved = 0;
+    // struck down where it stood: as long as the trunk is upright it goes on tipping over (tip: which way)
+    const high = p[4] - p[1], long = Math.hypot(p[3] - p[0], high, p[5] - p[2]) || 1, up = this.tip && this.age < 4 && high / long > 0.3;
+    if (up) { const f = 7.5 * this.sc * dt * dt; for (const [i, k] of [[1, 1], [2, 1], [3, 1], [6, 1], [0, -0.35], [9, -0.35], [12, -0.35]]) { p[i * 3] += this.tip[0] * f * k; p[i * 3 + 2] += this.tip[1] * f * k; } }
+    // and its legs slide out from under it instead of propping it up
+    const prop = this.slip = this.tip && this.age < 6 && p[1] - this.ground(p[0], p[2]) > 0.2 * this.sc;
+    if (prop) { const f = 5.5 * this.sc * dt * dt; for (const [i, k, s] of [[10, 0.5, 1], [11, 1.2, 1], [13, 0.5, -1], [14, 1.2, -1]]) { { const y = i * 3 + 1, rise = p[y] - q[y]; if (rise > 0) q[y] += rise * 0.6; }      // (sliding, not kicking up)
+      if (p[i * 3 + 1] > p[1] - 0.05) continue; p[i * 3] -= (this.tip[0] + this.tip[1] * 0.3 * s) * f * k; p[i * 3 + 2] -= (this.tip[1] - this.tip[0] * 0.3 * s) * f * k; } }
     for (let i = 0; i < n; i++) {
       if (!this.on[i]) continue;
       const o = i * 3;
@@ -125,9 +134,9 @@ export class Ragdoll {
       this.collide();
     }
     for (let i = 0; i < n; i++) if (this.on[i]) moved = Math.max(moved, Math.abs(p[i * 3] - q[i * 3]) + Math.abs(p[i * 3 + 1] - q[i * 3 + 1]) + Math.abs(p[i * 3 + 2] - q[i * 3 + 2]));
-    this.still = moved < 0.0025 ? this.still + dt : 0;
+    this.still = moved < 0.0025 && !up && !prop ? this.still + dt : 0;
     if (this.still > 0.8) this.asleep = true;
-    this.apply();
+    this.age += dt; this.apply();
   }
   collide() {
     const p = this.p, q = this.q;
@@ -144,7 +153,8 @@ export class Ragdoll {
       if (p[o + 1] < g) {
         p[o + 1] = g;
         // friction on the floor: most of the sliding is lost
-        q[o] += (p[o] - q[o]) * 0.35; q[o + 2] += (p[o + 2] - q[o + 2]) * 0.35;
+        const f = this.slip && i > 9 && i !== 12 ? 0.02 : 0.35;      // (legs sliding out from under it don't grip)
+        q[o] += (p[o] - q[o]) * f; q[o + 2] += (p[o + 2] - q[o + 2]) * f;
       }
     }
   }
@@ -190,7 +200,7 @@ export class Ragdoll {
     const Q = qAxes(right, up, fwd);
     sk.root.rotationQuaternion.copyFromFloats(Q[0], Q[1], Q[2], Q[3]);
     // the pelvis point is where the hips node sits: place the root under it
-    const off = qRot(Q, [0, this.hipsY * sc, 0]);
+    const off = qRot(Q, [N.hips.position.x * sc, this.hipsY * sc, N.hips.position.z * sc]);
     sk.root.position.set(pel[0] - off[0], pel[1] - off[1], pel[2] - off[2]);
     sk.x = pel[0]; sk.z = pel[2];
     // bones hang along -y (arms, legs) or stand along +y (the neck): turn each so it points at its next point
@@ -206,5 +216,7 @@ export class Ragdoll {
     if (this.on[7]) { const s = aim(N.shoulderR, Q, 6, 7, DOWN); if (this.on[8]) aim(N.elbowR, s, 7, 8, DOWN); }
     if (this.on[10]) { const s = aim(N.hipL, Q, 9, 10, DOWN); if (this.on[11]) aim(N.kneeL, s, 10, 11, DOWN); }
     if (this.on[13]) { const s = aim(N.hipR, Q, 12, 13, DOWN); if (this.on[14]) aim(N.kneeR, s, 13, 14, DOWN); }
+    if (this.age < 0.25) { const k = this.age / 0.25; for (const [n, q0, q1] of this.from) { q1.copyFrom(['chest', 'clavL', 'clavR'].includes(n.name) ? Quaternion.Identity() : n.rotationQuaternion); Quaternion.SlerpToRef(q0, q1, k, n.rotationQuaternion); } }
+    else if (this.from.length) { for (const [n] of this.from) if (['chest', 'clavL', 'clavR'].includes(n.name)) n.rotationQuaternion.set(0, 0, 0, 1); this.from.length = 0; }
   }
 }

@@ -6,7 +6,6 @@
 import { MeshBuilder, StandardMaterial, Color3, TransformNode, Mesh, VertexData } from '../vendor/babylon.js';
 import { V, deform, limb, tube, curve, bump, smooth, lathe, loft, bladeSection } from './shapes.js';
 import { makeSurface } from './textures.js';
-import { zombieMats } from './models.js';
 import { gearMats } from './gear.js';
 
 function part(parent, mesh, pos, mat, rot) {
@@ -166,68 +165,6 @@ export function buildSpider(scene, M, sk, glow, hitbox) {
 }
 
 // ------------------------------------------------------------------ the ghoul
-export function buildGhoul(scene, M, sk, glow) {
-  const S = bestMats(scene), Z = zombieMats(scene), N = sk.nodes, { hips, spine, neck, head } = N;
-  const seed = sk.id * 1.91;
-  // a rag about the hips
-  const rag = part(hips, lathe(scene, 'ghRag', 0.22, t => 0.15 + 0.02 * t, { tess: 12 }), V(0, -0.06, 0), Z.rag);
-  rag.scaling.z = 0.7;
-  deform(rag, (x, y, z) => [x, y < -0.05 ? -0.05 - (0.07 + ragged(Math.atan2(x, z) * 2 + seed, 0.05)) : y, z]);
-  // torso: starved, every rib showing, the belly sucked in, the spine a ridge down the back
-  const body = part(spine, lathe(scene, 'ghBody', 0.62, t => 0.12 + 0.05 * smooth(0.15, 0.6, t) - 0.03 * smooth(0.85, 1, t), { tess: 14 }), V(0, 0.3, 0), S.gskin);
-  body.scaling.z = 0.62;
-  deform(body, (x, y, z) => [x, y, z - 0.035 * bump(x, y, z, 0, -0.17, 0.08, 0.12)]);
-  for (let i = 0; i < 6; i++) for (const sx of [-1, 1]) {
-    const y = 0.48 - i * 0.045, w = 0.11 + 0.025 * Math.sin((i + 1) / 7 * Math.PI);
-    part(spine, tube(scene, 'ghRib', curve(V(sx * 0.02, y, 0.1), V(sx * w, y + 0.01, 0.07), V(sx * (w + 0.015), y - 0.03, -0.02), 4), 0.009, 4), null, S.gskin);
-  }
-  for (let i = 0; i < 9; i++) part(spine, ball(scene, 0.035, 5), V(0, 0.08 + i * 0.06, -0.085), S.gdark).scaling.z = 0.6;
-  for (const sx of [-1, 1]) part(spine, ball(scene, 0.1, 8), V(sx * 0.19, 0.55, -0.01), S.gskin).scaling.set(1, 0.7, 0.85);
-  part(neck, limb(scene, 'ghNeck', 0.16, 0.035, 0.045, { tess: 9 }), V(0, 0.03, 0.02), S.gskin);
-  // head: long and narrow, no nose but two slits, pointed ears, a wide lipless mouth full of needle teeth
-  const skull = part(head, ball(scene, 0.23, 16), V(0, 0.11, 0.0), S.gskin);
-  deform(skull, (x, y, z) => {
-    const ax = Math.abs(x), face = z > 0 ? 1 : 0;
-    let nx = x * 0.82, ny = y * 1.12, nz = z * 1.08;
-    nz -= 0.025 * smooth(0.02, 0.1, y) * (1 - face);
-    nx *= 1 - 0.25 * bump(ax, y, z, 0.07, -0.03, 0.06, 0.06);           // hollow cheeks
-    nz += 0.018 * bump(ax, y, z, 0.04, 0.035, 0.1, 0.05);               // brow
-    nz += 0.02 * smooth(-0.02, -0.1, y) * face;                          // muzzle
-    return [nx, ny, nz];
-  });
-  for (const sx of [-1, 1]) {
-    const ear = part(head, cone(scene, 0.11, 0.05, 5), V(sx * 0.1, 0.17, -0.03), S.gskin); ear.rotation.set(-0.6, 0, -sx * 1.0); ear.scaling.z = 0.35;
-    part(head, box(scene, 0.008, 0.025, 0.01), V(sx * 0.012, 0.085, 0.125), M.dark).rotation.z = sx * 0.3;
-    const so = part(head, ball(scene, 0.05, 8), V(sx * 0.04, 0.12, 0.09), M.dark); so.scaling.z = 0.5;
-    const eye = keep(part(head, ball(scene, 0.02, 6), V(sx * 0.04, 0.12, 0.104), S.gEye));
-    sk.eyes.push(eye); if (glow) glow.addIncludedOnlyMesh(eye);
-  }
-  part(head, box(scene, 0.11, 0.022, 0.03), V(0, 0.035, 0.105), M.dark);
-  for (let i = 0; i < 9; i++) { const a = -0.8 + i / 8 * 1.6; part(head, cone(scene, 0.03, 0.009, 3), V(Math.sin(a) * 0.055, 0.045, 0.085 + Math.cos(a) * 0.04), Z.nail).rotation.x = Math.PI; }
-  const jaw = keep(part(head, ball(scene, 0.15, 10), V(0, 0.0, 0.0), S.gskin));
-  deform(jaw, (x, y, z) => [x * (1 - 0.3 * smooth(0, 0.08, z)), y * 0.35, z * 0.95 + 0.055]);
-  for (let i = 0; i < 8; i++) { const a = -0.75 + i / 7 * 1.5; part(jaw, cone(scene, 0.028, 0.009, 3), V(Math.sin(a) * 0.05, 0.03, 0.055 + Math.cos(a) * 0.04), Z.nail); }
-  N.jaw = jaw;
-  // arms: long, thin, knotted; hands that end in hooked black claws
-  for (const side of ['L', 'R']) {
-    const sh = N['shoulder' + side], el = N['elbow' + side];
-    part(sh, limb(scene, 'ghUpper', 0.32, 0.034, 0.026, { bulge: 0.1, at: 0.3, tess: 8 }), V(0, -0.16, 0), S.gskin);
-    part(el, ball(scene, 0.046, 6), V(0, 0, -0.008), S.gdark);
-    part(el, limb(scene, 'ghFore', 0.3, 0.03, 0.02, { bulge: 0.12, at: 0.2, tess: 8 }), V(0, -0.15, 0), S.gskin);
-    const palm = part(el, ball(scene, 0.08, 8), V(0, -0.32, 0.008), S.gskin); palm.scaling.set(0.9, 1.1, 0.4);
-    fingers(scene, el, S.gskin, { y: -0.35, width: 0.06, len: 0.14, r: 0.0075, curl: 0.55, z: 0.012, claw: S.claw, clawLen: 0.055 });
-  }
-  // legs: thin, knees knobbly, long clawed feet
-  for (const side of ['L', 'R']) {
-    const hp = N['hip' + side], kn = N['knee' + side];
-    part(hp, limb(scene, 'ghThigh', 0.45, 0.045, 0.03, { bulge: 0.1, tess: 8 }), V(0, -0.225, 0), S.gskin);
-    part(kn, ball(scene, 0.055, 6), V(0, 0, 0.012), S.gdark);
-    part(kn, limb(scene, 'ghShin', 0.43, 0.032, 0.022, { bulge: 0.15, at: 0.25, tess: 8 }), V(0, -0.22, 0), S.gskin);
-    const foot = part(kn, ball(scene, 0.12, 8), V(0, -0.455, 0.05), S.gskin); foot.scaling.set(0.6, 0.35, 1.7);
-    for (let i = 0; i < 3; i++) part(kn, cone(scene, 0.04, 0.014, 4), V(-0.022 + i * 0.022, -0.465, 0.15), S.claw).rotation.x = Math.PI / 2;
-  }
-}
-
 // ------------------------------------------------------------------ the archer's bow, quiver and hood (on a skeleton)
 // sk.bow: { string: [top, bottom], nock, arrow } updated by the animation as the string is drawn
 export function buildArcherGear(scene, M, sk, hooded = true) {
@@ -261,134 +198,7 @@ export function buildArcherGear(scene, M, sk, hooded = true) {
 }
 
 // ------------------------------------------------------------------ the bloater
-export function buildBloater(scene, M, sk, glow) {
-  const S = bestMats(scene), Z = zombieMats(scene), N = sk.nodes, { hips, spine, neck, head } = N;
-  part(hips, lathe(scene, 'blHips', 0.24, t => 0.2 + 0.02 * Math.sin(t * Math.PI), { tess: 12 }), V(0, -0.04, 0), Z.rag).scaling.z = 0.75;
-  // the belly: huge, sagging, stretched shiny, bruised, veined, with glowing boils and a stitched split
-  const gut = part(spine, ball(scene, 0.86, 22), V(0, 0.28, 0.06), S.bskin);
-  deform(gut, (x, y, z) => {
-    let nx = x, ny = y, nz = z;
-    ny -= 0.06 * smooth(0.0, -0.4, y);                                          // sags
-    nz += 0.08 * bump(x, y, z, 0, -0.08, 0.4, 0.3);                             // forward bulge
-    nx *= 1 + 0.08 * smooth(0, -0.3, y);
-    nz -= 0.05 * bump(x, y, z, 0, 0.2, -0.4, 0.3);
-    return [nx, ny, nz * 0.92];
-  });
-  for (let i = 0; i < 7; i++) {
-    const a = hash(i * 5.3 + sk.id) * Math.PI * 2, b = (hash(i * 2.9) - 0.5) * 1.2;
-    const p = V(Math.sin(a) * Math.cos(b) * 0.4, 0.28 + Math.sin(b) * 0.38, 0.06 + Math.cos(a) * Math.cos(b) * 0.4);
-    part(spine, ball(scene, 0.14, 6), p, S.bruise).scaling.set(1, 1, 0.3);
-  }
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + 0.3, b = (hash(i * 4.1 + 2) - 0.4) * 1.1;
-    const dir = V(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b));
-    const boil = keep(part(spine, ball(scene, 0.05 + hash(i) * 0.04, 6), V(dir.x * 0.42, 0.28 + dir.y * 0.4, 0.06 + dir.z * 0.42), S.boil));
-    if (glow) glow.addIncludedOnlyMesh(boil);
-  }
-  for (let i = 0; i < 6; i++) {
-    const a = i * 1.05 + 0.4, p0 = V(Math.sin(a) * 0.3, 0.6, Math.cos(a) * 0.28 + 0.06);
-    part(spine, tube(scene, 'blVein', curve(p0, V(Math.sin(a) * 0.46, 0.32, Math.cos(a) * 0.46 + 0.06), V(Math.sin(a + 0.3) * 0.36, 0.0, Math.cos(a + 0.3) * 0.36 + 0.06), 6), 0.009, 4), null, S.vein);
-  }
-  const seam = [];
-  for (let i = 0; i <= 8; i++) seam.push(V(-0.05 + i * 0.012, 0.42 - i * 0.05, 0.5 - Math.abs(i - 4) * 0.012));
-  part(spine, tube(scene, 'blSeam', seam, 0.01, 4), null, M.dark);
-  for (let i = 0; i < 7; i++) part(spine, box(scene, 0.06, 0.006, 0.006), seam[i + 1], Z.cord ?? Z.rag).rotation.z = 0.3;
-  for (const sx of [-1, 1]) part(spine, ball(scene, 0.16, 8), V(sx * 0.27, 0.58, 0), S.bskin).scaling.set(1, 0.8, 0.9);
-  part(neck, limb(scene, 'blNeck', 0.1, 0.07, 0.09, { tess: 10 }), V(0, 0.0, 0.02), S.bskin);
-  // a small head sunk between the shoulders, puffy, slack-mouthed
-  const skull = part(head, ball(scene, 0.23, 14), V(0, 0.07, 0.02), S.bskin);
-  deform(skull, (x, y, z) => [x * 1.05, y * 0.95 + (y < 0 ? y * 0.15 : 0), z]);
-  for (const sx of [-1, 1]) {
-    const so = part(head, ball(scene, 0.04, 6), V(sx * 0.045, 0.09, 0.11), M.dark); so.scaling.z = 0.5;
-    const eye = keep(part(head, ball(scene, 0.018, 6), V(sx * 0.045, 0.09, 0.122), S.bEye));
-    sk.eyes.push(eye); if (glow) glow.addIncludedOnlyMesh(eye);
-  }
-  const jaw = keep(part(head, ball(scene, 0.15, 10), V(0, -0.02, 0.02), S.bskin));
-  deform(jaw, (x, y, z) => [x * 1.0, y * 0.45, z * 0.9 + 0.04]);
-  part(jaw, box(scene, 0.07, 0.02, 0.02), V(0, 0.02, 0.1), M.dark);
-  N.jaw = jaw;
-  for (const side of ['L', 'R']) {
-    const sh = N['shoulder' + side], el = N['elbow' + side];
-    part(sh, limb(scene, 'blUpper', 0.3, 0.07, 0.055, { bulge: 0.12, tess: 9 }), V(0, -0.15, 0), S.bskin);
-    part(el, ball(scene, 0.08, 7), V(0, 0, 0), S.bskin);
-    part(el, limb(scene, 'blFore', 0.27, 0.06, 0.045, { bulge: 0.15, tess: 9 }), V(0, -0.14, 0), S.bskin);
-    const palm = part(el, ball(scene, 0.11, 8), V(0, -0.3, 0.01), S.bskin); palm.scaling.set(1, 0.9, 0.55);
-    fingers(scene, el, S.bskin, { y: -0.33, width: 0.07, len: 0.06, r: 0.014, curl: 0.5, z: 0.015 });
-  }
-  for (const side of ['L', 'R']) {
-    const hp = N['hip' + side], kn = N['knee' + side];
-    part(hp, limb(scene, 'blThigh', 0.46, 0.1, 0.075, { bulge: 0.1, tess: 10 }), V(0, -0.225, 0), S.bskin);
-    part(kn, ball(scene, 0.1, 7), V(0, 0, 0.01), S.bskin);
-    part(kn, limb(scene, 'blShin', 0.42, 0.075, 0.06, { tess: 9 }), V(0, -0.22, 0), Z.rag);
-    const foot = part(kn, ball(scene, 0.15, 8), V(0, -0.45, 0.04), S.bskin); foot.scaling.set(0.8, 0.45, 1.4);
-  }
-}
-
 // ------------------------------------------------------------------ the necromancer
-// sk.orb: the glowing orb on the staff (also where spells leave from)
-export function buildNecro(scene, M, sk, glow) {
-  const S = bestMats(scene), N = sk.nodes, { hips, spine, neck, head } = N;
-  // robe: from the waist down to the ground, wide and ragged at the hem; a sash
-  const skirt = part(hips, lathe(scene, 'nSkirt', 0.95, t => 0.17 + 0.17 * t * t, { tess: 18, steps: 14 }), V(0, -0.43, 0), S.robe);
-  deform(skirt, (x, y, z) => [x * (1 + 0.04 * Math.sin(Math.atan2(x, z) * 7)), y < -0.42 ? -0.42 - (0.04 + ragged(Math.atan2(x, z) * 3 + sk.id, 0.04)) : y, z * 0.9]);
-  part(hips, torus(scene, 0.36, 0.035), V(0, 0.05, 0), S.robeTrim).scaling.z = 0.75;
-  part(hips, box(scene, 0.06, 0.4, 0.015), V(0.08, -0.18, 0.15), S.robeTrim).rotation.z = 0.1;
-  const torso = part(spine, lathe(scene, 'nTorso', 0.64, t => 0.16 + 0.05 * smooth(0.0, 0.7, t), { tess: 14 }), V(0, 0.3, 0), S.robe);
-  torso.scaling.z = 0.7;
-  // a mantle over the shoulders, with a trim
-  const mantle = part(spine, lathe(scene, 'nMantle', 0.24, t => 0.24 - 0.12 * (1 - t), { tess: 16 }), V(0, 0.52, 0), S.robe);
-  deform(mantle, (x, y, z) => [x, y < -0.08 ? -0.08 - (0.03 + ragged(Math.atan2(x, z) * 4 + sk.id, 0.025)) : y, z * 0.8]);
-  for (const sx of [-1, 1]) part(spine, ball(scene, 0.11, 8), V(sx * 0.18, 0.55, 0), S.robe).scaling.set(1, 0.8, 0.9);
-  // a bone amulet
-  part(spine, tube(scene, 'nCord', curve(V(-0.09, 0.6, 0.1), V(0, 0.4, 0.16), V(0.09, 0.6, 0.1), 8), 0.005, 4), null, S.staff);
-  part(spine, ball(scene, 0.05, 6), V(0, 0.42, 0.165), M.bone).scaling.z = 0.6;
-  part(neck, limb(scene, 'nNeck', 0.14, 0.035, 0.04, { tess: 8 }), V(0, 0.03, 0), M.bone);
-  // a skull-like face deep in a hood; green eyes
-  const face = part(head, ball(scene, 0.2, 14), V(0, 0.1, 0.0), M.bone);
-  deform(face, (x, y, z) => [x * 0.86 * (1 - 0.25 * smooth(0, -0.08, y) * (z > 0 ? 1 : 0)), y * 1.05, z]);
-  for (const sx of [-1, 1]) {
-    const so = part(head, ball(scene, 0.052, 8), V(sx * 0.036, 0.11, 0.085), M.dark); so.scaling.z = 0.5;
-    const eye = keep(part(head, ball(scene, 0.022, 6), V(sx * 0.036, 0.11, 0.098), S.nEye));
-    sk.eyes.push(eye); if (glow) glow.addIncludedOnlyMesh(eye);
-  }
-  const jaw = keep(part(head, ball(scene, 0.12, 10), V(0, -0.03, 0), M.bone));
-  deform(jaw, (x, y, z) => [x * (1 - 0.35 * smooth(-0.02, 0.06, z)), y * 0.35, z * 0.8 + 0.04]);
-  N.jaw = jaw;
-  const hood = part(head, ball(scene, 0.32, 16), V(0, 0.12, -0.02), S.robe);
-  deform(hood, (x, y, z) => {
-    let nz = z, ny = y * 1.1;
-    if (z > 0.02) nz = 0.02 + (z - 0.02) * 0.35 + 0.05 * smooth(0.06, 0.16, y);       // the opening
-    return [x * (z > 0.05 ? 1.08 : 1), ny + 0.03 * smooth(0, -0.15, z), nz];
-  });
-  part(head, MeshBuilder.CreateDisc('nHoodIn', { radius: 0.11, tessellation: 14 }, scene), V(0, 0.1, 0.06), M.dark).scaling.y = 1.2;
-  // sleeves flaring wide at the wrist; bone hands
-  for (const side of ['L', 'R']) {
-    const sh = N['shoulder' + side], el = N['elbow' + side];
-    part(sh, limb(scene, 'nUpper', 0.3, 0.06, 0.07, { tess: 10 }), V(0, -0.15, 0), S.robe);
-    const sl = part(el, lathe(scene, 'nSleeve', 0.28, t => 0.065 + 0.07 * t * t, { tess: 12 }), V(0, -0.13, 0), S.robe);
-    deform(sl, (x, y, z) => [x, y < -0.12 ? -0.12 - (0.02 + ragged(Math.atan2(x, z) * 3 + (side === 'L' ? 1 : 2), 0.025)) : y, z]);
-    part(el, box(scene, 0.045, 0.035, 0.022), V(0, -0.3, 0.004), M.bone);
-    fingers(scene, el, M.bone, { y: -0.315, width: 0.042, len: 0.08, r: 0.0065, curl: side === 'L' ? 1.2 : 0.4 });
-  }
-  // the staff in the left hand: a gnarled shaft, a skull on top, the orb held in its jaws
-  const st = node(scene, 'nStaffN', N.elbowL, V(0, -0.33, 0.02), V(Math.PI / 2, 0, 0));
-  const pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(V(Math.sin(t * 9) * 0.012, -0.7 + t * 1.7, Math.cos(t * 7) * 0.01)); }
-  part(st, tube(scene, 'nShaft', pts, t => 0.02 + 0.006 * Math.sin(t * 30), 6), null, S.staff);
-  const sk2 = part(st, ball(scene, 0.12, 10), V(0, 1.06, 0), M.bone); sk2.scaling.set(0.85, 1, 1);
-  for (const sx of [-1, 1]) part(st, ball(scene, 0.035, 6), V(sx * 0.025, 1.08, 0.045), M.dark);
-  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; part(st, tube(scene, 'nClaw', curve(V(Math.cos(a) * 0.04, 1.1, Math.sin(a) * 0.04), V(Math.cos(a) * 0.09, 1.18, Math.sin(a) * 0.09), V(Math.cos(a) * 0.03, 1.26, Math.sin(a) * 0.03), 5), t => 0.012 * (1 - t * 0.7), 4), null, S.staff); }
-  const orb = keep(part(st, ball(scene, 0.09, 10), V(0, 1.19, 0), S.orb));
-  if (glow) glow.addIncludedOnlyMesh(orb);
-  sk.orb = orb;
-  // legs under the robe (seen when it strides)
-  for (const side of ['L', 'R']) {
-    const hp = N['hip' + side], kn = N['knee' + side];
-    part(hp, limb(scene, 'nThigh', 0.45, 0.06, 0.045, { tess: 8 }), V(0, -0.225, 0), S.robe);
-    part(kn, limb(scene, 'nShin', 0.42, 0.045, 0.035, { tess: 8 }), V(0, -0.22, 0), S.robe);
-    const foot = part(kn, ball(scene, 0.11, 8), V(0, -0.45, 0.04), S.staff); foot.scaling.set(0.7, 0.45, 1.4);
-  }
-}
-
 // ------------------------------------------------------------------ iron armour for the older kinds
 // a helmet on the head and a breastplate with pauldrons on the torso; each its own joint, so a battered-off piece
 // can fly away as debris: sk.plates = { head, torso }

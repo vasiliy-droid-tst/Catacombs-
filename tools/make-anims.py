@@ -9,7 +9,11 @@ HERE = os.path.dirname(os.path.abspath(__file__)); FPS = 24
 CLIPS = {'idle': ('Idle_Loop', 0, 'loop'), 'torch': ('Idle_Torch_Loop', 0, 'loop'), 'walk': ('Walk_Loop', 0, 'loop'), 'jog': ('Jog_Fwd_Loop', 0, 'loop'),
   'sprint': ('Sprint_Loop', 0, 'loop'), 'crouch': ('Crouch_Idle_Loop', 0, 'loop'), 'sneak': ('Crouch_Fwd_Loop', 0, 'loop'),
   'jump': ('Jump_Start', 0, 'once'), 'air': ('Jump_Loop', 0, 'loop'), 'land': ('Jump_Land', 0, 'once'), 'death': ('Death01', 0, 'once'),
-  'hit': ('Hit_Chest', 0, 'once'), 'slash': ('Sword_Regular_A', 1, 'once'), 'slashRec': ('Sword_Regular_A_Rec', 1, 'once'), 'guard': ('Idle_Shield_Loop', 1, 'loop')}
+  'hit': ('Hit_Chest', 0, 'once'), 'slash': ('Sword_Regular_A', 1, 'once'), 'slashRec': ('Sword_Regular_A_Rec', 1, 'once'), 'guard': ('Idle_Shield_Loop', 1, 'loop'),
+  # the monsters' own
+  'zidle': ('Zombie_Idle_Loop', 1, 'loop'), 'zwalk': ('Zombie_Walk_Fwd_Loop', 1, 'loop'), 'zclaw': ('Zombie_Scratch', 1, 'once'), 'ready': ('Sword_Idle', 0, 'loop'), 'chop': ('Sword_Attack', 0, 'once'),
+  'cutB': ('Sword_Regular_B', 1, 'once'), 'cutBRec': ('Sword_Regular_B_Rec', 1, 'once'), 'cutC': ('Sword_Regular_C', 1, 'once'), 'hook': ('Melee_Hook', 1, 'once'), 'headhit': ('Hit_Head', 0, 'once'), 'knock': ('Hit_Knockback', 1, 'once'),
+  'spellIdle': ('Spell_Simple_Idle_Loop', 0, 'loop'), 'spell': ('Spell_Simple_Shoot', 0, 'once')}
 BONES = ['hips', 'torso', 'chest', 'neck', 'head', 'clavL', 'armL', 'foreL', 'clavR', 'armR', 'foreR', 'hipL', 'kneeL', 'ankleL', 'toeL', 'hipR', 'kneeR', 'ankleR', 'toeR']
 PARENT = [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 13, 0, 15, 16, 17]
 S1 = ['DEF-hips', 'DEF-spine.001', 'DEF-spine.003', 'DEF-neck', 'DEF-head', 'DEF-shoulder.L', 'DEF-upper_arm.L', 'DEF-forearm.L', 'DEF-shoulder.R', 'DEF-upper_arm.R', 'DEF-forearm.R',
@@ -88,13 +92,16 @@ for key, (clip, L, kind) in CLIPS.items():
     if key in ('jump', 'air', 'land', 'death'): off = None if key != 'death' else 0
     pos[:, 1] -= (np.min(low) + base) if key not in ('air', 'jump', 'death') else 0
     speed = 0
-    if key in ('walk', 'jog', 'sprint', 'sneak'):
+    if key in ('walk', 'jog', 'sprint', 'sneak', 'zwalk'):
         dt = ts[1]; v = []
         for f in feet:
             y = f[1][:, 1] + pos[:, 1] + base; z = f[1][:, 2]; vz = -np.gradient(z, dt); on = y < 0.035; v += list(vz[on & (vz > 0)])
         speed = float(np.median(v))
     if kind == 'loop': pos[:, [0, 2]] -= pos[:, [0, 2]].mean(0)
     print(f'{key:9} {clip:22} {T:.2f}s {n} frames  hips y {pos[:,1].min():+.3f}..{pos[:,1].max():+.3f}  speed {speed:.2f} m/s  seam {np.max(np.abs(np.array(loc)[:, 0] - np.array(loc)[:, -1])):.3f}')
+    if key in ('slash', 'chop', 'cutB', 'cutC', 'hook', 'zclaw', 'spell'):      # when the hand is fastest: the moment of the blow
+        for h in 'LR':
+            c = qr(G[BONES.index('chest')], [-.225 if h == 'L' else .225, .24, 0]) + qr(G[BONES.index('arm' + h)], [0, -.28, 0]) + qr(G[BONES.index('fore' + h)], [0, -.3, 0]); v = np.linalg.norm(np.gradient(c, ts[1], axis=0), axis=1); print('   ', h, 'fastest at', round(float(np.argmax(v) / (n - 1)), 2), 'reach forward', c[:, 2].round(2)[::max(1, n // 12)].tolist())
     data = np.concatenate([np.moveaxis(np.array(loc), 0, 1).reshape(n, -1) * 32767, pos * 10000], 1).round().astype('<i2')
     out[key] = {'t': round(T, 4), 'n': n, 'loop': kind == 'loop', 'at': len(blob) // 2, **({'speed': round(speed, 3)} if speed else {})}; blob += data.tobytes()
 js = f'''// Recorded human movement for the characters, made by tools/make-anims.py from the "Universal Animation Library" 1 and 2

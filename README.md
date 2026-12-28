@@ -489,6 +489,12 @@ jogging, sprinting, crouching, jumping, landing, falling) that blends with speed
 while the chest looks ahead. The recordings are from the [Universal Animation Library](https://quaternius.com) by Quaternius (CC0);
 `tools/make-anims.py` turns them into `js/anims.js`, and `js/rig.js` mixes them and builds the skin.
 
+The bodies (the players' from the neck down, and every walking monster but the bare bones and the Golden Knight) are real human
+shapes from [MakeHuman](http://www.makehumancommunity.org) (CC0), mixed, dressed and painted by `tools/make-bodies.py` with the
+recipes in `tools/body-kinds.py`; it writes `js/bodies.js`, `js/hero-body.js` and the pictures in `img/`. `js/flesh.js` puts a body on
+its joints, `js/trims.js` adds what it wears and carries, and `js/moves.js` moves it: recorded walking, blows, wounds and
+spells, timed to the fight. The dead let go of their weapons, topple and lie as they fell (`js/ragdoll.js`).
+
 Their heads (faces, necks, eyes, hair) come from [MakeHuman](http://www.makehumancommunity.org)'s free (CC0) human model:
 `tools/make-heads.py` mixes two invented faces, paints the skin, grows the beard, lays the braid over the shoulder and
 writes `js/heads.js` and `img/`. They blink and glance about. The cloak is one piece of cloth from the neck over the

@@ -1,0 +1,183 @@
+# The kinds of body, read by make-bodies.py: how each is mixed (age, muscle, weight; MakeHuman's own shapes), what stands
+# off the skin (cloth) and how the skin and the clothes are painted. A garment: inside(p) = how far inside its edge a
+# point lies (metres, below 0: outside), so cloth and paint agree on where it ends.
+C = lambda *c: np.array(c, float)
+def grey(A): return (A @ C(.3, .59, .11))[..., None]
+def tint(A, col, keep=.35, gain=1.0):            # recolour skin, keeping its light and dark
+    g = grey(A); m = .62; return np.clip((g / m) ** gain * col * (1 - keep) + A / m * col * keep, 0, 1)
+mix = lambda A, col, k: A * (1 - np.asarray(k)[..., None]) + np.asarray(col) * np.asarray(k)[..., None]
+rag = lambda p, amp, f=26, s=5: (fbm(p.P, f, s) - .5) * 2.4 * amp       # a torn edge
+def weave(p, f=260): return .5 + .5 * np.sin(p.x * f + p.z * f * .6) * np.sin(p.y * f * 1.02 + p.z * f * .5)
+def folds(p): q = p.P * C(1, .45, 1) + (fbm(p.P, 7, 40)[..., None] - .5) * .12; return vnoise(q, 19, 31) * .6 + vnoise(q, 41, 33) * .4
+def wear(A, p, ins, col, thick=.01, dirt=.35, seam=True, kind='cloth'):
+    """paint a garment: weave, folds, dirt, a dark worn edge and its shadow on the skin under it"""
+    k = sm(-.0015, .0015, ins); sh = sm(-.016, 0, ins) * (1 - k); A = A * (1 - .55 * sh)[..., None]
+    f = folds(p); n = fbm(p.P, 60, 50); d = fbm(p.P, 9, 60)
+    if kind == 'leather': tex = .72 + .34 * n + .22 * (fbm(p.P, 150, 70) - .5) + .2 * (f - .5); tex = tex + .25 * sm(.62, .75, d)
+    else: tex = (.8 + .14 * weave(p)) * (.62 + .62 * f) * (.9 + .2 * n)
+    e = 1 - .5 * np.exp(-np.maximum(0, ins) / .004) + (.18 * np.exp(-((ins - .012) / .003) ** 2) if seam else 0)
+    c = C(*col) * (tex * e)[..., None]; c = mix(c, C(*col) * .38, dirt * sm(.5, .72, d)); return A * (1 - k[..., None]) + c * k[..., None]
+def off(p, ins, thick=.012, fold=.008): return sm(-.002, .012, ins) * (thick + fold * (folds(p) - .4))
+def blood(A, p, k, c=(.2, .025, .02)): return mix(A, C(*c) * (.7 + .6 * fbm(p.P, 45, 9))[..., None], k)
+def wound(A, p, cs, f=30):
+    for x, y, z, r in cs:
+        d = np.sqrt((p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2) / r + (fbm(p.P, f, 12) - .5) * .9
+        A = mix(A, C(.13, .1, .09), .5 * sm(1.6, .9, d)); A = blood(A, p, .95 * sm(1, .8, d), (.33, .05, .04)); A = mix(A, C(.08, .01, .01), sm(.55, .3, d))
+    return A
+veins = lambda p, f=16, w=.035: np.exp(-(np.abs(fbm(p.P, f, 80) - .5) / w) ** 2)
+eyeholes = lambda A, p, y, k=.7, x=.034: mix(A, C(.05, .03, .03), k * np.exp(-(((np.abs(p.x) - x) / .02) ** 2 + ((p.y - y) / .014) ** 2)) * (p.z > .04) * (p.head > .5))
+wrist = lambda p, a, b: np.where(p.arm > .5, np.minimum(p.at - a, b - p.at), -1.)
+sleeve = lambda p, a: np.where(p.arm > .02, a - p.at, 1.)
+trunk = lambda p, lo, hi: np.minimum(np.where(p.leg + p.trunk > .3, p.y - lo, 1.), hi - p.y)
+
+# ---- the dead man: a torn shirt and trousers, a foot bare
+def z_shirt(p):
+    hem = np.minimum(p.y - .90 - rag(p, .05, 22), 1.505 + .02 * (p.z < 0) - p.y - .25 * np.maximum(0, p.z) * (np.abs(p.x) < .1) + np.abs(p.x) * .18)
+    s = np.minimum(hem, sleeve(p, np.where(p.left, .15, .33) + rag(p, .06, 24, 9))); hole = (fbm(p.P + C(.3, 0, 0), 8.5, 21) - .655) * .16
+    rip = (np.sqrt(((p.x + .09) / .075) ** 2 + ((p.y - 1.27) / .13) ** 2) - 1 + (fbm(p.P, 24, 3) - .5) * .9) * .07; rip = np.where(p.z > 0, rip, 1.)
+    return np.where((p.hand > .5) | (p.head > .4), -1, np.minimum(np.minimum(s, -hole), rip))
+def z_trous(p): return np.where((p.hand > .3) | (p.arm > .3), -1, np.minimum(1.0 - p.y, np.minimum(p.y - np.where(p.left, .43, .15) - rag(p, .07, 20, 15), (.7 - fbm(p.P, 8, 25)) * .16)))
+def z_shoe(p): return np.where(p.left | (p.y > .4), -1, .115 + rag(p, .012) - p.y)
+def z_cloth(p): return np.maximum(np.maximum(off(p, z_shirt(p), .017, .016), off(p, z_trous(p), .012, .012)), off(p, z_shoe(p), .008, .0))
+def z_paint(p, A, N):
+    A = tint(A, C(.5, .55, .43), .3, 1.25); d = fbm(p.P, 10, 1); A = mix(A, C(.36, .33, .3), .5 * sm(.5, .7, d)); A = mix(A, C(.3, .34, .22), .55 * sm(.52, .7, fbm(p.P, 14, 6)))
+    A = mix(A, C(.2, .17, .24), .4 * veins(p) * sm(.4, .6, fbm(p.P, 5, 8))); A = mix(A, C(.12, .1, .07), .55 * np.maximum(sm(.52, .55, p.at) * p.hand, sm(.09, .0, p.y)) * (.5 + fbm(p.P, 40, 2)))
+    A = wound(A, p, [(-.09, 1.27, .13, .06), (.05, 1.575, .09, .026), (-.5, 1.15, .02, .045), (.32, 1.4, .0, .04), (-.1, .34, .03, .045)]); A = eyeholes(A, p, EYE['zombie'], .85)
+    A = blood(A, p, .85 * sm(.05, .0, np.abs(p.x) + .4 * (fbm(p.P, 40, 3) - .5) * .1) * sm(1.60, 1.575, p.y) * sm(1.48, 1.55, p.y) * (p.z > .03) * (p.head > .2))
+    A = wear(A, p, z_trous(p), (.27, .24, .2), dirt=.6); A = wear(A, p, z_shirt(p), (.44, .35, .25), dirt=.7); A = blood(A, p, .7 * sm(.53, .66, fbm(p.P, 7, 90)) * sm(.0, .01, z_shirt(p)) * (p.z > 0) * sm(1.05, 1.2, p.y))
+    return wear(A, p, z_shoe(p), (.2, .15, .11), kind='leather')
+
+# ---- goblins
+def g_vest(p): return np.where((p.arm > .35) | (p.head > .3), -1, np.minimum(np.minimum(p.y - 1.17 - rag(p, .03, 30), 1.50 - p.y + np.abs(p.x) * .1), np.where(p.z > 0, np.abs(p.x) - .075 - .05 * sm(1.3, 1.17, p.y), 1.)))
+def g_cloth_(p, top=.99, low=.79): return np.where(p.arm > .3, -1, np.minimum(top - p.y, p.y - low - rag(p, .05, 24, 4)))
+g_wrap = lambda p: wrist(p, .40, .51)
+g_foot = lambda p: np.where(p.leg > .5, np.minimum(p.y - .09, .20 + rag(p, .02) - p.y), -1)
+def g_cloth(p): return np.max([off(p, g_vest(p), .013, .004), off(p, g_cloth_(p), .02, .014), off(p, g_wrap(p), .007, .003), off(p, g_foot(p), .007, .003)], 0)
+def greenskin(A, p, a, b, eye):
+    A = tint(A, a, .12, 1.3); A = mix(A, b, .6 * sm(.45, .68, fbm(p.P, 11, 1))); A = mix(A, a * 1.35, .35 * sm(.0, .12, p.z) * p.trunk * sm(1.5, 1.2, p.y)); w = vnoise(p.P, 85, 7); A = mix(A, b * .7, .55 * sm(.80, .9, w)); A = mix(A, a * 1.5, .3 * sm(.75, .8, vnoise(p.P + .002, 85, 7)) * (w < .8))
+    A = mix(A, b * .55, .5 * np.maximum(sm(.56, .66, p.at) * p.hand, sm(.07, .0, p.y))); A = mix(A, C(.45, .22, .18), .45 * np.exp(-((np.abs(p.x) - 0) / .035) ** 2 - ((p.y - eye + .062) / .012) ** 2) * (p.z > .05)); return eyeholes(A, p, eye, .8)
+def g_paint(p, A, N):
+    A = greenskin(A, p, C(.31, .37, .17), C(.19, .23, .10), EYE['goblin']); A = wear(A, p, g_wrap(p), (.36, .25, .15), kind='leather'); A = wear(A, p, g_foot(p), (.36, .3, .22)); A = wear(A, p, g_cloth_(p), (.33, .26, .18), dirt=.6); return wear(A, p, g_vest(p), (.38, .24, .13), kind='leather')
+
+# ---- orcs: the big ones
+def o_trous(p): return np.where(p.arm > .3, -1, np.minimum(1.0 - p.y, p.y - .33 - rag(p, .04, 22, 4)))
+def o_strap(p): d = np.abs((p.x * .78 + (p.y - 1.27) * .62)); return np.where((p.arm > .5) | (p.head + p.neck > .5) | (p.y < .98), -1, .035 - d)
+o_wrap = lambda p: wrist(p, .34, .50)
+o_foot = lambda p: np.where(p.leg > .5, np.minimum(.30 - p.y, 1.), -1)
+def o_cloth(p): return np.max([off(p, o_trous(p), .016, .012), off(p, o_strap(p), .012, 0), off(p, o_wrap(p), .012, .002), off(p, o_foot(p), .014, .004)], 0)
+def scars(A, p, l, c=(.5, .3, .27)):
+    for x, y, a, n in l: u = (p.x - x) * np.cos(a) + (p.y - y) * np.sin(a); v = -(p.x - x) * np.sin(a) + (p.y - y) * np.cos(a); A = mix(A, C(*c), .7 * np.exp(-(v / .0045) ** 2) * sm(n, n * .7, np.abs(u)) * (p.z > 0) * p.trunk)
+    return A
+def o_paint(p, A, N, name='orc', a=C(.37, .43, .32), b=C(.2, .25, .18)):
+    A = greenskin(A, p, a, b, EYE[name]); A = scars(A, p, [(.1, 1.32, .5, .09), (.12, 1.28, .5, .07), (-.08, 1.15, -.7, .08)])
+    if name == 'orc': A = mix(A, C(.42, .08, .05), .7 * (p.head > .5) * sm(.012, .007, np.abs(np.abs(p.x) - .045 - (p.y - EYE[name]) * .1)) * sm(EYE[name] - .08, EYE[name] - .07, p.y) * sm(EYE[name] + .06, EYE[name] + .05, p.y) * (p.z > .03))
+    A = wear(A, p, o_trous(p), (.34, .24, .15), kind='leather', dirt=.5); A = wear(A, p, o_foot(p), (.25, .17, .11), kind='leather'); A = wear(A, p, o_wrap(p), (.3, .2, .12), kind='leather'); return wear(A, p, o_strap(p), (.27, .17, .1), kind='leather')
+
+# ---- the ghoul: starved, grey
+def gh_rag(p): return np.where(p.arm > .3, -1, np.minimum(.985 - p.y + rag(p, .01), p.y - .76 - rag(p, .08, 24, 4)))
+def gh_cloth(p):
+    r = np.sin((p.y + np.abs(p.x) * .35) * 190) * .0035 * sm(1.13, 1.2, p.y) * sm(1.44, 1.38, p.y) * p.trunk * sm(.03, .07, np.abs(p.x)); sp = np.exp(-(p.x / .012) ** 2) * (p.z < 0) * p.trunk * (.004 + .005 * np.sin(p.y * 160)) * sm(.95, 1.0, p.y)
+    return np.maximum(off(p, gh_rag(p), .013, .014), 0) + r + sp
+def gh_paint(p, A, N):
+    A = tint(A, C(.50, .50, .46), .15, 1.35); A = mix(A, C(.27, .26, .29), .5 * sm(.48, .68, fbm(p.P, 9, 1))); A = mix(A, C(.22, .2, .28), .4 * veins(p, 13, .03) * sm(.4, .6, fbm(p.P, 5, 8))); rib = .5 + .5 * np.sin((p.y + np.abs(p.x) * .35) * 190 + np.pi); A = A * (1 - .4 * rib * sm(1.13, 1.2, p.y) * sm(1.44, 1.38, p.y) * p.trunk)[..., None]
+    A = mix(A, C(.1, .06, .07), .8 * np.maximum(sm(.6, .72, p.at) * p.hand, .7 * sm(.05, .0, p.y))); A = eyeholes(A, p, EYE['ghoul'], .95); A = blood(A, p, .9 * np.exp(-(p.x / .05) ** 2) * sm(EYE['ghoul'] - .045, EYE['ghoul'] - .075, p.y + .02 * (fbm(p.P, 40, 4) - .5)) * sm(1.35, 1.5, p.y) * (p.z > .02))
+    A = blood(A, p, .75 * p.hand * sm(.45, .55, fbm(p.P, 14, 4))); return wear(A, p, gh_rag(p), (.3, .25, .2), dirt=.7)
+
+# ---- the bloater: about to burst
+def b_trous(p): return np.where(p.arm > .3, -1, np.minimum(.97 - .1 * (p.z > .05) * sm(.2, 0, np.abs(p.x)) - p.y, np.minimum(p.y - np.where(p.left, .3, .45) - rag(p, .07, 18, 4), (.68 - fbm(p.P, 7, 25)) * .16)))
+BOILS = [(np.cos(a) * .17 * s, 1.0 + .05 * i, 0, r) for i, (a, s, r) in enumerate([(.4, 1, .03), (2.1, .8, .04), (1.2, .9, .028), (2.8, 1, .035), (.9, .6, .045), (1.9, .5, .03), (.2, 1.1, .03), (2.5, .9, .03)])]
+def boil(p, k=1): return sum(np.exp(-(((p.x - x) / (r * k)) ** 2 + ((p.y - y) / (r * k)) ** 2)) * (p.z > 0) * p.trunk for x, y, _, r in BOILS)
+def b_cloth(p): return off(p, b_trous(p), .013, .013) + .016 * np.minimum(1, boil(p))
+def b_paint(p, A, N):
+    A = tint(A, C(.42, .44, .31), .15, 1.25); A = mix(A, C(.42, .28, .34), .55 * sm(.47, .7, fbm(p.P, 6, 1))); A = mix(A, C(.25, .3, .2), .6 * veins(p, 9, .03)); b = np.minimum(1, boil(p)); A = mix(A, C(.6, .24, .16), .7 * sm(.1, .5, b)); A = mix(A, C(.62, .58, .3), .85 * sm(.72, .95, b))
+    st = np.exp(-((np.abs(p.x) - .16 - .03 * np.sin(p.y * 30)) / .02) ** 2) * (np.sin(p.y * 130) > .3) * (p.z > 0) * sm(.95, 1, p.y) * sm(1.25, 1.2, p.y); A = mix(A, C(.4, .18, .2), .5 * st); A = eyeholes(A, p, EYE['bloater'], .8)
+    A = mix(A, C(.35, .42, .12), .8 * np.exp(-(p.x / .04) ** 2) * sm(EYE['bloater'] - .05, EYE['bloater'] - .08, p.y) * sm(1.3, 1.5, p.y) * (p.z > .03)); return wear(A, p, b_trous(p), (.28, .26, .24), dirt=.7)
+
+# ---- men: a linen shirt, a leather jerkin, trousers, boots, bracers and gloves
+def m_jerkin(p): return np.where((p.arm > .42) | (p.head > .3), -1, np.minimum(p.y - .80 - rag(p, .012), 1.50 + .05 * (p.z < 0) - p.y + np.abs(p.x) * .15))
+m_shirt = lambda p: np.where((p.head > .5) | (p.hand > .5), -1, np.minimum(1.56 - p.y, np.where(p.leg > .5, -1, 1.)))
+m_trous = lambda p: np.where(p.arm > .3, -1, np.minimum(1.0 - p.y, 1.))
+m_boot = lambda p: np.where(p.leg > .5, .40 - p.y + .03 * (p.z > 0), -1)
+m_brace = lambda p: wrist(p, .33, .515)
+m_glove = lambda p: np.where(p.arm > .5, p.at - .50, -1)
+def m_cloth(p): return np.max([off(p, m_shirt(p), .014, .014), off(p, m_trous(p), .010, .010), off(p, m_jerkin(p), .026, .004), off(p, m_boot(p), .020, .006) * np.where(p.y < .07, .45, 1), off(p, m_brace(p), .015, 0), off(p, m_glove(p), .003, 0)], 0)
+def m_paint(p, A, N, coat=(.42, .29, .19), shirt=(.62, .56, .45), trous=(.27, .25, .23), skin=C(.52, .40, .32)):
+    A = tint(A, skin, .35, 1.2); A = A * (1 - .3 * sm(1.60, 1.575, p.y) * sm(1.5, 1.55, p.y) * (p.z > .02))[..., None]; A = wear(A, p, m_shirt(p), shirt, dirt=.4); A = wear(A, p, m_trous(p), trous, dirt=.4); A = wear(A, p, m_boot(p), (.25, .17, .12), kind='leather'); A = wear(A, p, m_glove(p), (.24, .17, .12), kind='leather')
+    A = wear(A, p, m_brace(p), (.34, .22, .14), kind='leather'); A = mix(A, C(.12, .08, .05), .8 * (m_brace(p) > .004) * (np.abs((p.at - .33) % .055 - .027) < .005)); j = m_jerkin(p); A = wear(A, p, j, coat, kind='leather')
+    lace = (np.abs(p.x) < .03) * (p.z > 0) * (j > .01) * (p.y > 1.04) * (p.trunk > .5); A = mix(A, C(.1, .07, .05), .75 * lace * (np.abs(p.x) < .005)); A = mix(A, C(.75, .66, .5), .85 * lace * (np.abs((p.y + p.x * .8) % .05 - .025) < .004)); return mix(A, C(.1, .06, .04), .8 * (np.abs(p.y - 1.0) < .024) * (p.trunk + p.leg > .4) * (p.arm < .3))
+
+# ---- robed men: only what shows round the robe
+r_robe = lambda p: np.where((p.head > .5) | (p.hand > .35), -1, np.minimum(1.55 - p.y, 1.))
+def r_cloth(p): return off(p, r_robe(p), .024, .016) + .018 * sm(.2, .5, p.at) * np.where(p.arm > .5, 1, 0) * sm(.53, .5, p.at)
+def slipper(A, p): return mix(A, C(.11, .08, .07), .92 * sm(.16, .12, p.y) * (p.leg > .5))
+def r_paint(p, A, N, robe=(.5, .09, .12), skin=C(.54, .46, .41), ink=(.3, .06, .06), eye='sorcerer'):
+    A = tint(A, skin, .3, 1.25); A = eyeholes(A, p, EYE[eye], .45); A = mix(A, C(*ink), .7 * (p.head > .6) * (p.y > EYE[eye] + .035) * (np.abs(np.abs(p.x) - .03) < .004)); return wear(A, p, r_robe(p), robe, dirt=.3)
+
+# ---- the players, in their own colour (their tunic or dress is painted grey and coloured in the game) with leather over it
+def hero_joints(shx):
+    def f(G):
+        y = 1.53
+        G.update(hips=(0, .93, 0), torso=(0, 1.01, 0), chest=(0, 1.25, 0), neck=(0, 1.63, .01), head=(0, 1.77, .01))
+        for s, x in (('L', -1), ('R', 1)):
+            d = np.array([x * np.sin(ARM), -np.cos(ARM), 0]); a = np.array([x * shx, y, 0]); hx = .095 if shx > .2 else .088
+            G.update({'clav' + s: (x * .05, 1.51, 0), 'arm' + s: a, 'fore' + s: a + d * .28, 'wrist' + s: a + d * .5, 'hip' + s: (x * hx, .87, 0), 'knee' + s: (x * hx, .44, 0), 'ankle' + s: (x * hx, .035, 0), 'toe' + s: (x * hx, -.01, .1)})
+        return G
+    return f
+def hm_tunic(p): return np.where(p.hand + p.head > .6, -1, np.where(p.leg > .55, p.y - .85, 1.))
+def hm_jerkin(p):
+    o = np.where(p.z > .02, np.abs(p.x) - .012 - .05 * sm(1.26, 1.5, p.y), 1.); return np.where((p.arm > .3) | (p.head + p.neck > .55), -1, np.minimum(np.minimum(p.y - 1.0, 1.52 - p.y + np.abs(p.x) * .1), o))
+def h_cap(p, a=.115, up=.0): return np.where((p.arm > .12) & (p.at < .3), a - p.at + .05 * sm(.02, -.06, p.z) * 0, -1.) - .02 * (p.arm < .25)
+h_trous = lambda p: np.where(p.arm > .3, -1, .92 - p.y)
+def h_boot(top): return lambda p: np.where(p.leg > .5, top - p.y + .02 * np.cos(np.arctan2(p.x - np.sign(p.x) * .09, p.z)), -1)
+def h_cuff(top): return lambda p: np.where(p.leg > .5, np.minimum(top + .012 - p.y, p.y - top + .055), -1)
+def hm_cloth(p): return np.max([off(p, hm_tunic(p), .012, .016), off(p, hm_jerkin(p), .021, .003), off(p, h_cap(p), .017, .002), off(p, wrist(p, .30, .47), .017, .001), off(p, h_trous(p), .010, .012), off(p, h_boot(.38)(p), .019, .009) * np.where(p.y < .04, .5, 1), off(p, h_cuff(.38)(p), .030, .004)], 0)
+GREY = (.78, .78, .78)
+def stitches(A, p, ins, d=.011, col=(.62, .5, .34)): return mix(A, C(*col), .6 * (np.abs(ins - d) < .0016) * (np.sin((p.x + p.y * 1.3 + p.z) * 420) > -.2))
+def lacing(A, p, lo, hi, w, step=.042): f = (np.abs(p.x) < w) * (p.z > 0) * (p.y > lo) * (p.y < hi) * (p.arm < .3); return mix(A, C(.62, .54, .40), .9 * f * (np.minimum(np.abs((p.y + p.x * .7) % step - step / 2), np.abs((p.y - p.x * .7) % step - step / 2)) < .0035))
+def straps(A, p, ins, a, gap): return mix(A, C(.12, .08, .05), .8 * (ins > .004) * (np.abs((p.at - a) % gap - gap / 2) < .006))
+def hm_paint(p, A, N, lt=(.40, .26, .16)):
+    A = wear(A, p, hm_tunic(p), GREY, dirt=.12); A = wear(A, p, h_trous(p), (.24, .19, .15), dirt=.3); A = wear(A, p, h_boot(.38)(p), (.33, .21, .13), kind='leather'); A = wear(A, p, h_cuff(.38)(p), (.42, .28, .17), kind='leather')
+    A = mix(A, C(.1, .07, .05), .75 * (p.leg > .5) * (p.y < -.005)); b = wrist(p, .30, .47); A = wear(A, p, b, lt, kind='leather'); A = straps(A, p, b, .30, .057); A = stitches(A, p, b, .008); c = h_cap(p); A = wear(A, p, c, (.36, .23, .14), kind='leather'); A = stitches(A, p, c)
+    j = hm_jerkin(p); A = wear(A, p, j, lt, kind='leather'); A = stitches(A, p, j); return lacing(A, p, 1.03, 1.44, .05)
+DRESS = [(0, .104), (.1, .158), (.28, .166), (.45, .142), (.7, .122), (1, .17)]
+def dress_r(t):
+    o = np.zeros_like(t) + DRESS[-1][1]
+    for (t0, r0), (t1, r1) in reversed(list(zip(DRESS, DRESS[1:]))): o = np.where(t <= t1, r0 + (r1 - r0) * sm(t0, t1, t), o)
+    return o
+def bmp(x, y, z, c, r): d = np.sqrt((x - c[0]) ** 2 + (y - c[1]) ** 2 + (z - c[2]) ** 2) / r; return np.where(d >= 1, 0, (1 - d * d) ** 2)
+def neck_edge(p): return .43 + .125 * np.minimum(1, (np.abs(np.arctan2(p.x, p.z)) / 1.2) ** 2)
+def hf_fix(P2, p):        # her neckline must meet the skin of heads.js: there the dress takes the shape it was cut to
+    x, y, z = P2.T; Y = y - 1.01; ph = np.arctan2(x, z / .66); R = dress_r((.56 - Y) / .56) + .002; X, Z = R * np.sin(ph), R * np.cos(ph); ax = np.abs(X); Z = Z + (.046 * bmp(ax, Y, Z, (.064, .38, .16), .08) + .012 * bmp(ax, Y, Z, (.03, .4, .16), .05)) * sm(-.02, .06, Z)
+    w = sm(.27, .37, Y) * (1 - sm(.115, .165, np.abs(x))) * sm(.30, .1, p.arm); return P2 * (1 - w[:, None]) + np.column_stack([X, y, Z * .66]) * w[:, None]
+def hf_dress(p): return np.where(p.hand + p.head > .6, -1, np.where(p.leg > .55, p.y - .85, 1.))
+def hf_bodice(p): return np.where((p.arm > .3), -1, np.minimum(p.y - .985 + .05 * np.maximum(0, 1 - np.abs(p.x) / .1) * (p.z > 0), 1.315 - .05 * (p.z < 0) - .02 * sm(.05, 0, np.abs(p.x)) * (p.z > 0) - p.y))
+def hf_cloth(p): return np.max([off(p, hf_dress(p), .008, .010), off(p, hf_bodice(p), .015, .001), off(p, h_cap(p, .085), .012, .001), off(p, wrist(p, .31, .465), .013, .001), off(p, h_trous(p), .006, .006), off(p, h_boot(.45)(p), .013, .006) * np.where(p.y < .04, .5, 1), off(p, h_cuff(.45)(p), .022, .003)], 0)
+def hf_paint(p, A, N, lt=(.36, .22, .14)):
+    A = wear(A, p, hf_dress(p), GREY, dirt=.08); A = wear(A, p, h_trous(p), (.22, .17, .15), dirt=.2); A = wear(A, p, h_boot(.45)(p), (.31, .19, .12), kind='leather'); A = wear(A, p, h_cuff(.45)(p), (.40, .26, .16), kind='leather'); A = mix(A, C(.1, .07, .05), .75 * (p.leg > .5) * (p.y < -.005))
+    b = wrist(p, .31, .465); A = wear(A, p, b, lt, kind='leather'); A = straps(A, p, b, .31, .052); A = stitches(A, p, b, .007); c = h_cap(p, .085); A = wear(A, p, c, lt, kind='leather'); A = stitches(A, p, c, .009)
+    j = hf_bodice(p); A = wear(A, p, j, lt, kind='leather'); A = stitches(A, p, j, .009); A = mix(A, C(.09, .06, .04), .8 * (j > .008) * (p.z > 0) * (np.abs(p.x) < .010)); return lacing(A, p, 1.02, 1.28, .034, .036)
+covered = lambda *f: lambda p: -np.max([g(p) for g in f], 0)
+
+L3 = 'old_caucasian_male/old_lightskinned_male_diffuse.png'; L2 = 'middleage_caucasian_male/middleage_lightskinned_male_diffuse.png'; L1 = 'young_caucasian_male/young_lightskinned_male_diffuse.png'
+EYE = dict.fromkeys(['zombie', 'goblin', 'orc', 'brute', 'ghoul', 'bloater', 'bandit', 'sorcerer', 'necro'], 1.665)
+face = lambda **k: {n.replace('__', '/').replace('_', '-'): v for n, v in k.items()}
+KINDS = {
+    'man': dict(macro=(0, .5, .5), skin=L1),
+    'zombie': dict(macro=(.7, .3, .28), skin=L3, curl={'L': .28, 'R': .4}, loose=(z_shirt, 10), cloth=z_cloth, paint=z_paint, mix={'cheek/*-cheek-volume-decr': 1.1, 'mouth/mouth-scale-horiz-incr': .5, 'head/head-fat-decr': .8, 'chin/chin-jaw-drop-incr': .5}),
+    'goblin': dict(macro=(.75, .42, .3), skin=L3, sh=.2, wide=.93, head=1.34, hand=1.3, foot=1.3, arm=.98, curl={'L': .5, 'R': .95}, cloth=g_cloth, paint=g_paint,
+                   mix={'ears/*-ear-shape-pointed': 1.6, 'ears/*-ear-scale-incr': 1.9, 'ears/*-ear-wing-incr': 1.6, 'nose/nose-scale-depth-incr': 1.6, 'nose/nose-hump-incr': 1.5, 'nose/nose-scale-vert-incr': .8, 'nose/nose-point-down': 1.0, 'chin/chin-prominent-incr': 1.3, 'chin/chin-width-decr': .8, 'mouth/mouth-scale-horiz-incr': 1.4, 'forehead/forehead-trans-backward': .9, 'cheek/*-cheek-bones-incr': 1.2, 'stomach/stomach-tone-decr': .8}),
+    'orc': dict(macro=(.25, 1, .62), skin=L2, sh=.262, wide=1.1, deep=1.05, head=1.12, hand=1.2, foot=1.2, arm=1.13, leg=1.08, curl={'L': .8, 'R': .95}, cloth=o_cloth, paint=o_paint,
+                mix={'ears/*-ear-shape-pointed': 1.5, 'ears/*-ear-scale-incr': .9, 'ears/*-ear-wing-incr': .8, 'nose/nose-scale-horiz-incr': 1.3, 'nose/nose-base-up': 1.0, 'nose/nose-flaring-incr': 1.4, 'nose/nose-scale-vert-decr': .8, 'chin/chin-width-incr': 1.4, 'chin/chin-prognathism-incr': 1.5, 'chin/chin-height-incr': .5, 'mouth/mouth-scale-horiz-incr': 1.3, 'mouth/mouth-angles-down': .8, 'forehead/forehead-trans-backward': 1.0, 'forehead/forehead-nubian-incr': .7, 'head/head-square': .8}),
+    'brute': dict(macro=(.45, .92, 1), skin=L2, sh=.275, wide=1.13, deep=1.02, head=1.0, headz=.03, hand=1.35, foot=1.3, arm=1.2, leg=1.12, curl={'L': .6, 'R': .95}, cloth=o_cloth, paint=lambda p, A, N: o_paint(p, A, N, 'brute', C(.46, .45, .33), C(.27, .25, .18)),
+                  mix={'ears/*-ear-shape-pointed': 1.2, 'nose/nose-scale-horiz-incr': 1.6, 'nose/nose-base-up': 1.2, 'nose/nose-flaring-incr': 1.5, 'chin/chin-width-incr': 1.6, 'chin/chin-prognathism-incr': 1.6, 'mouth/mouth-scale-horiz-incr': 1.5, 'mouth/mouth-angles-down': 1, 'forehead/forehead-trans-backward': 1.3, 'head/head-square': 1, 'neck/neck-scale-horiz-incr': 1.2}),
+    'ghoul': dict(macro=(.6, .1, 0), skin=L3, sh=.215, wide=.92, deep=.86, head=1.05, headz=.035, hand=1.35, foot=1.25, arm=.93, leg=.92, curl={'L': .42, 'R': .42}, cloth=gh_cloth, paint=gh_paint,
+                  mix={'ears/*-ear-shape-pointed': 1.7, 'ears/*-ear-scale-incr': .9, 'nose/nose-scale-depth-decr': 1.9, 'nose/nose-base-up': 1.2, 'cheek/*-cheek-volume-decr': 1.7, 'cheek/*-cheek-bones-incr': 1.2, 'mouth/mouth-scale-horiz-incr': 1.8, 'head/head-fat-decr': 1.2, 'chin/chin-prognathism-incr': .9, 'head/head-scale-vert-incr': .8, 'torso/torso-muscle-pectoral-decr': .6}),
+    'bloater': dict(macro=(.5, .1, 1), skin=L3, sh=.27, wide=1.16, deep=1.3, head=1.03, hand=1.12, foot=1.1, arm=1.1, leg=1.05, curl={'L': .3, 'R': .3}, cloth=b_cloth, paint=b_paint, mix={'stomach/stomach-pregnant-incr': 1.0, 'head/head-fat-incr': 1.3, 'chin/chin-width-incr': .7, 'neck/neck-scale-horiz-incr': 1}),
+    'bandit': dict(boots=1, macro=(.2, .68, .48), skin=L1, curl={'L': .5, 'R': .98}, loose=(lambda p: np.maximum(m_jerkin(p), np.minimum(m_shirt(p), .02 * (p.arm > .3))), 22), cloth=m_cloth, paint=m_paint, mix={'chin/chin-width-incr': .4, 'nose/nose-hump-incr': .5, 'eyebrows/eyebrows-angle-down': .8}),
+    'sorcerer': dict(boots=1, macro=(.55, .35, .35), skin=L2, curl={'L': .98, 'R': .3}, loose=(r_robe, 60), cloth=r_cloth, paint=lambda p, A, N: slipper(r_paint(p, A, N), p), mix={'cheek/*-cheek-volume-decr': 1, 'cheek/*-cheek-bones-incr': .8, 'nose/nose-hump-incr': .8, 'chin/chin-triangle': .5, 'eyebrows/eyebrows-angle-down': 1}),
+    'necro': dict(boots=1, macro=(1, .1, .1), skin=L3, curl={'L': .98, 'R': .3}, loose=(r_robe, 60), cloth=r_cloth, paint=lambda p, A, N: slipper(r_paint(p, A, N, (.2, .2, .24), C(.44, .45, .40), (.1, .1, .1), 'necro'), p), mix={'cheek/*-cheek-volume-decr': 1.5, 'nose/nose-hump-incr': 1, 'head/head-fat-decr': 1}),
+    'hero-m': dict(hero=1, macro=(.1, .72, .5), g=.108, deep=.98, sole=.06, foot=1.0, turn=.0, joints=hero_joints(.225), tris=8000, loose=(lambda p: np.maximum(hm_jerkin(p), .02 * (p.trunk > .5)), 14), cloth=hm_cloth, paint=hm_paint, tint=lambda p: np.minimum(hm_tunic(p), covered(hm_jerkin, h_cap, h_trous, lambda q: wrist(q, .30, .47))(p) + .004),
+                   keep=lambda p: (p.hand < .45) & (p.y < 1.625) & (p.head < .5)),
+    'hero-f': dict(hero=1, sex='female', macro=(0, .55, .42), g=.108, sole=.06, foot=.95, turn=.0, arm=.98, joints=hero_joints(.185), tris=8000, loose=(lambda p: np.maximum(hf_bodice(p), .012 * (p.trunk > .5)), 8), cloth=hf_cloth, paint=hf_paint, fix=hf_fix, tint=lambda p: np.minimum(hf_dress(p), covered(hf_bodice, lambda q: h_cap(q, .085), h_trous, lambda q: wrist(q, .31, .465))(p) + .004),
+                   keep=lambda p: (p.hand < .45) & (p.head < .5) & ((p.y - 1.01 < neck_edge(p) + .012) | (np.abs(p.x) > .15)) & (p.y < 1.60)),
+}
