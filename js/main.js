@@ -660,12 +660,15 @@ const mirrors = MIRRORS.map((m, i) => {
   const tex = new MirrorTexture('mirrorTex' + i, TOUCH ? 256 : 512, scene, true);
   tex.mirrorPlane = Plane.FromPositionAndNormal(pos, normal.scale(-1));
   tex.level = 1.0;
-  const near = 18;
-  tex.renderListPredicate = mesh => {
-    if (mesh === glass || mesh === dull || mesh.renderingGroupId !== 0 || mesh.name.startsWith('mirror')) return false;
+  // (invisible ones too: flames hang on them)
+  // what it reflects: kept as a list (see mirrorScan). Asking every mesh on the map again each frame cost more than drawing them.
+  const near = 14;
+  const inReach = mesh => {
+    if (mesh.renderingGroupId !== 0 || mesh.name.startsWith('mirror')) return false;
     const bs = mesh.getBoundingInfo().boundingSphere;
     return Vector3.Distance(bs.centerWorld, pos) - bs.radiusWorld < near;
   };
+  tex.renderList = [];
   // while the reflection renders, show your own body too
   // (and let your torch light the reflection a little more, or your own figure is lost in the dark)
   let keep = 1;
@@ -686,7 +689,7 @@ const mirrors = MIRRORS.map((m, i) => {
     const eye = MeshBuilder.CreateSphere('mirrorSkullEye', { diameter: 0.04, segments: 4 }, scene);
     eye.parent = skull; eye.position.set(sx * 0.032, 0.0, -0.068); eye.material = M.dark; eye.isPickable = false;
   }
-  return { pos, home: pos.clone(), normal, glass, dull, tex, holder, on: null };
+  return { pos, home: pos.clone(), normal, half: m.w / 2, glass, dull, tex, holder, inReach, on: null, at: 0, next: [] };
 });
 // the mirrors hang in the old catacombs, wherever in the stretch that floor lies
 function hangMirrors() {
@@ -701,8 +704,53 @@ function updateMirrors() {
     if (!mirrorsOn) { if (m.on !== false || m.holder.isEnabled()) { m.on = false; m.holder.setEnabled(false); } continue; }
     if (!m.holder.isEnabled()) { m.holder.setEnabled(true); m.on = null; }
     const dx = player.x - m.pos.x, dz = player.z - m.pos.z;
-    const on = Math.hypot(dx, dz) < 16 && dx * m.normal.x + dz * m.normal.z > 0.15;
-    if (on !== m.on) { m.on = on; m.glass.setEnabled(on); m.dull.setEnabled(!on); }
+    const on = Math.hypot(dx, dz) < 16 && dx * m.normal.x + dz * m.normal.z > 0.15 && mirrorSeen(m);
+    if (on !== m.on) { m.on = on; m.glass.setEnabled(on); m.dull.setEnabled(!on); m.at = 0; m.next = []; }
+    if (on) mirrorScan(m);
+  }
+}
+// is a working mirror on the screen? (only then does your own body need to be there)
+const mirrorInView = () => mirrors.some(m => m.on && m.glass.isInFrustum(scene.frustumPlanes));
+// is any part of the glass in sight, or is there a wall in between?
+function mirrorSeen(m) {
+  const x = m.pos.x + m.normal.x * 0.3, z = m.pos.z + m.normal.z * 0.3, sx = m.normal.z * m.half, sz = -m.normal.x * m.half;
+  for (const k of [0, -1, 1]) if (openLine(camera.position.x, camera.position.z, x + sx * k, z + sz * k)) return true;
+  return false;
+}
+// go through the map's meshes a few at a time and note what the mirror can show: a fresh list about three times a second
+const SCAN = 150;
+function mirrorScan(m) {
+  const all = scene.meshes, end = Math.min(all.length, m.at + (m.tex.renderList.length ? SCAN : SCAN * 5));   // the first list: at once, almost
+  for (; m.at < end; m.at++) if (m.inReach(all[m.at])) m.next.push(all[m.at]);
+  if (m.at >= all.length) { m.tex.renderList = [...new Set([...m.next, ...(selfAv?.root.getChildMeshes() || [])])].filter(q => !q.isDisposed()); m.next = []; m.at = 0; }
+}
+
+// ------------------------------------------------------------------ what stands behind a wall isn't drawn
+// The engine draws everything in front of the camera, walls or not. The dead and the partners are 30-80 meshes each, so those
+// with solid wall between them and the camera go to the layer only mirrors draw. They live on as before: they move, make
+// noise and can be hit. (In the open graveyard you see over the walls, so there everybody is drawn.)
+const HIDDEN_LAYER = SELF_LAYER;
+function openLine(x0, z0, x1, z1) {              // like lineOfSight, but you can see past a pillar
+  const dx = x1 - x0, dz = z1 - z0, n = Math.ceil(Math.hypot(dx, dz) / 0.25);
+  for (let i = 1; i < n; i++) if (isWall(level, Math.floor((x0 + dx * i / n) / CELL), Math.floor((z0 + dz * i / n) / CELL))) return false;
+  return true;
+}
+function inSight(x, z, wide) {
+  const ex = camera.position.x, ez = camera.position.z, dx = x - ex, dz = z - ez, d = Math.hypot(dx, dz);
+  if (d < 4 || openLine(ex, ez, x, z)) return true;
+  const sx = -dz / d * wide, sz = dx / d * wide;                  // and both its sides: an arm or a wing round the corner
+  return openLine(ex, ez, x + sx, z + sz) || openLine(ex, ez, x - sx, z - sz) || openLine(ex, ez, x + sx / 2, z + sz / 2) || openLine(ex, ez, x - sx / 2, z - sz / 2);
+}
+function hideBehindWalls() {
+  const open = !!floor.surface;
+  for (const sk of skeletons) {
+    if (!sk.root.isEnabled()) continue;
+    const see = open || inSight(sk.x, sk.z, (sk.body.dead ? 2.2 : 1.1) * Math.max(1, sk.st.scale || 1));   // a fallen body lies wide
+    if (see !== (sk.inView ?? true)) { sk.inView = see; for (const m of sk.root.getChildMeshes()) m.layerMask = see ? MAIN_LAYER : HIDDEN_LAYER; }
+  }
+  for (const rp of remotes.values()) if (rp.avatar?.cur) {
+    const see = open || inSight(rp.avatar.cur.x, rp.avatar.cur.z, 1.1);
+    if (see !== (rp.avatar.inView ?? true)) { rp.avatar.inView = see; rp.avatar.setLayer(see ? MAIN_LAYER : HIDDEN_LAYER); }
   }
 }
 let selfAv = null;
@@ -2888,14 +2936,15 @@ function render(dt, cmd) {
     rp.avatar.tag.textContent = rp.dead ? `${rp.name} — down` : rp.name;
   }
   // your own body: seen from behind in third person, and in mirrors
-  updateMirrors();
-  if (view3 || mirrors.some(m => m.on)) {
+  updateMirrors(); hideBehindWalls();
+  const mirrored = mirrorInView();
+  if (view3 || mirrored) {
     selfAv.root.setEnabled(true);
     selfAv.root.scaling.setAll(BODY);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon),
       blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz), vx: player.vx, vz: player.vz }, dt, time, true);
     // too close (backed against a wall): step out of the camera's way rather than fill the screen
-    if (view3 && camDist < TP.near && !mirrors.some(m => m.on)) selfAv.root.setEnabled(false);
+    if (view3 && camDist < TP.near && !mirrored) selfAv.root.setEnabled(false);
   } else selfAv.root.setEnabled(false);
   if (view3) {
     // your torch lights the world from the flame in your hand; a shot flashes from in front of you

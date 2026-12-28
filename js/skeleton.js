@@ -1254,6 +1254,9 @@ export class Debris {
     node.metadata = { ...(node.metadata || {}), loose: true };
     node.computeWorldMatrix(true);
     node.setParent(null);
+    // broken off behind a wall, where its owner wasn't being drawn (main.js, hideBehindWalls): a loose piece is always drawn
+    for (const m of node.getChildMeshes(false)) m.layerMask = 0x0FFFFFFF;
+    if (node.layerMask !== undefined) node.layerMask = 0x0FFFFFFF;
     if (!node.rotationQuaternion) { /* keep euler */ }
     const r = () => Math.random() - 0.5;
     this.items.push({
