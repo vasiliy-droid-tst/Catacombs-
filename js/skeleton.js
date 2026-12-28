@@ -2,7 +2,7 @@
 // Each zone's hitbox hangs off the same joint as its bones, so it follows the animation.
 import { Mesh, VertexData, MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, Quaternion, Matrix } from '../vendor/babylon.js';
 import { newBody, applyHit, abilities, KINDS } from './zones.js';
-import { heightAt, cellOf, isWall, isWalkable, lineOfSight, DIRS, cellCenter, waterDepth, ceilAt, WATER } from './map.js';
+import { heightAt, cellOf, wayOn, wallAt, isWall, isWalkable, lineOfSight, DIRS, cellCenter, waterDepth, ceilAt, WATER } from './map.js';
 import { moveBody, settle } from './physics.js';
 import { follow, TRIBE } from './tactics.js';
 import { buildBones, zombieMats } from './models.js';
@@ -295,14 +295,7 @@ function chooseTarget(sk, world) {
 function stepToward(sk, world, flow, player, sees, dist) {
   let tx = player.x, tz = player.z;
   if (!(sees && dist < 7)) {
-    const { c, r } = cellOf(sk.x, sk.z);
-    const here = flow[r]?.[c] ?? Infinity;
-    let best = null, bestD = here;
-    for (const d of DIRS) {
-      const v = flow[r + d.dr]?.[c + d.dc];
-      if (v !== undefined && v < bestD) { bestD = v; best = d; }
-    }
-    if (best) { const cc = cellCenter(c + best.dc, r + best.dr); tx = cc.x; tz = cc.z; }
+    const q = wayOn(world.level, flow, sk.x, sk.z); if (q) { tx = q.x; tz = q.z; }
   }
   return Math.atan2(tx - sk.x, tz - sk.z);
 }
@@ -692,7 +685,6 @@ function updateLurker(sk, dt, world) {
 // surf: 0 the floor, 1 the wall on its left, 2 the wall on its right, 3 the ceiling. Only the model moves there: the
 // spider still walks the floor grid underneath, so pathfinding and collision stay as they are. Guests get surf in the
 // snapshot and pose it themselves.
-const wallAt = (level, x, z) => { const { c, r } = cellOf(x, z); return isWall(level, c, r); };
 function wallDist(level, sk, side) {
   const px = Math.cos(sk.yaw) * side, pz = -Math.sin(sk.yaw) * side;   // to its right (side 1) or left (-1)
   for (let d = 0.2; d <= 1.6; d += 0.1) if (wallAt(level, sk.x + px * d, sk.z + pz * d)) return d;
@@ -983,7 +975,7 @@ function dieTick(sk, dt) {
     const pts = samplePoints(sk);
     if (D.t >= 0.15 * D.slow && D.last && D.level) {
       const L = D.level, fx = Math.sin(D.y0) * D.fwd, fz = Math.cos(D.y0) * D.fwd;
-      D.rag = new Ragdoll(sk, L, (x, z) => heightAt(L, x, z), (x, z) => { const { c, r } = cellOf(x, z); return isWall(L, c, r); }, D.last, [fx * 0.9 + D.dir.x * 1.7, 0.25, fz * 0.9 + D.dir.z * 1.7]);
+      D.rag = new Ragdoll(sk, L, (x, z) => heightAt(L, x, z), (x, z) => wallAt(L, x, z), D.last, [fx * 0.9 + D.dir.x * 1.7, 0.25, fz * 0.9 + D.dir.z * 1.7]);
       { const a = Math.atan2(fx + D.dir.x * 0.6, fz + D.dir.z * 0.6) + D.side * 0.5; D.rag.tip = [Math.sin(a), Math.cos(a)]; }
       D.rag.step(dt); letGo(sk, D.dir, D.world); D.world = null;
     }
@@ -1017,7 +1009,7 @@ function dieTick(sk, dt) {
     const pts = samplePoints(sk);
     if (t >= RAG_AT && D.last) {
       const L = D.level, fx = Math.sin(D.y0) * f, fz = Math.cos(D.y0) * f, kb = sk.boss ? 0.3 : 1;
-      D.rag = new Ragdoll(sk, L, (x, z) => heightAt(L, x, z), (x, z) => { const { c, r } = cellOf(x, z); return isWall(L, c, r); }, D.last,
+      D.rag = new Ragdoll(sk, L, (x, z) => heightAt(L, x, z), (x, z) => wallAt(L, x, z), D.last,
         [fx * 1.3 + D.dir.x * 1.6 * kb, 0.2, fz * 1.3 + D.dir.z * 1.6 * kb]);
       D.rag.step(dt);
       return;
@@ -1052,8 +1044,8 @@ export function kickCorpses(skeletons, feet, dt, debris) {
       }
       const S = D.slide;
       if (S) {
-        const pos = sk.root.position, nx = pos.x + S.vx * dt, nz = pos.z + S.vz * dt, { c, r } = cellOf(nx, nz);
-        if (isWall(D.level, c, r)) { S.vx *= -0.4; S.vz *= -0.4; }
+        const pos = sk.root.position, nx = pos.x + S.vx * dt, nz = pos.z + S.vz * dt;
+        if (wallAt(D.level, nx, nz)) { S.vx *= -0.4; S.vz *= -0.4; }
         else { pos.x = nx; pos.z = nz; sk.x = nx; sk.z = nz; pos.y = heightAt(D.level, nx, nz); }
         sk.root.rotation.y += S.w * dt;
         const fr = Math.max(0, 1 - dt * 3.2); S.vx *= fr; S.vz *= fr; S.w *= fr;
@@ -1232,8 +1224,7 @@ export class Debris {
       }
       it.v.y -= 14 * dt;
       const nx = p.x + it.v.x * dt, nz = p.z + it.v.z * dt;
-      const { c, r } = cellOf(nx, nz);
-      if (isWall(this.level, c, r) || !isWalkable(this.level, c, r) && false) { it.v.x *= -0.4; it.v.z *= -0.4; }
+      if (wallAt(this.level, nx, nz)) { it.v.x *= -0.4; it.v.z *= -0.4; }
       else { p.x = nx; p.z = nz; }
       p.y += it.v.y * dt;
       it.node.rotation.addInPlace(it.w.scale(dt));

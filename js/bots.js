@@ -3,7 +3,7 @@
 // see them walk, shoot, swing and block. Each bot follows an order (follow someone, hold a spot, attack, explore,
 // revive, retreat, or its own judgement); orders come from chat, or from an AI model running on the host's
 // computer (see brain.js). The moment-to-moment part (steering, aiming, blocking) is always done here.
-import { lineOfSight, cellOf, cellCenter, DIRS } from './map.js';
+import { lineOfSight, wayOn } from './map.js';
 import { moveBody, settle } from './physics.js';
 
 export const BOT_NAMES = ['Rook', 'Wren', 'Bram', 'Ivy', 'Moss', 'Fenn', 'Sable', 'Tamsin'];
@@ -168,10 +168,7 @@ function steer(ctx, b, dt, to, stop, run, calm) {
     if (d > stop) {
       let tx = to.x, tz = to.z;
       if (!(d < 8 && lineOfSight(level, b.x, b.z, to.x, to.z) && Math.abs((to.h ?? b.h) - b.h) < 0.6)) {
-        const flow = ctx.flowFor(to), { c, r } = cellOf(b.x, b.z);
-        let bestD = flow[r]?.[c] ?? Infinity, step = null;
-        for (const dd of DIRS) { const v = flow[r + dd.dr]?.[c + dd.dc]; if (v !== undefined && v < bestD) { bestD = v; step = dd; } }
-        if (step) { const cc = cellCenter(c + step.dc, r + step.dr); tx = cc.x; tz = cc.z; }
+        const q = wayOn(level, ctx.flowFor(to), b.x, b.z); if (q) { tx = q.x; tz = q.z; }
       }
       const l = Math.hypot(tx - b.x, tz - b.z) || 1;
       mx = (tx - b.x) / l; mz = (tz - b.z) / l;

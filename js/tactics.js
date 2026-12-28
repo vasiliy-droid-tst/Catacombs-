@@ -6,7 +6,7 @@
 // Orders come from the simple rules here (think), or from an AI model on the host's computer (see brain.js).
 // Fair play: only a few strike at once, those round you leave the way you came open, and below a quarter of your
 // health nobody new is sent behind you (except when they are Cunning).
-import { CELL, DIRS, canStep, cellCenter, cellOf, isWalkable, lineOfSight, waterDepth } from './map.js';
+import { CELL, DIRS, canStep, cellCenter, navCell, cellOf, isWalkable, lineOfSight, waterDepth } from './map.js';
 
 export const PACK_ORDERS = ['rush', 'flank', 'ambush', 'guard', 'fallback', 'lure'];
 // think: seconds between decisions; strike: how many may be at one player at once; behind: the most (and the share) sent
@@ -25,6 +25,7 @@ const MIND = sk => !sk.body.dead && !!TRIBE[sk.kind];
 const kin = (a, b) => TRIBE[a.kind] === TRIBE[b.kind];
 const UP = sk => sk.state !== 'dormant' && sk.state !== 'rising';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const per = () => Math.round(3 / CELL);        // how many steps make 3 m (the plans count in those)
 const NEAR = 9, REACH = 15, CALL = 10;       // metres between packmates; steps (cells) a plan looks ahead; how far a call carries
 const angle = d => { while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 
@@ -54,7 +55,7 @@ export class Tactics {
   trail(players) {
     for (const p of players) {
       const id = p.id ?? 0, { c, r } = cellOf(p.x, p.z), T = this.trails.get(id) || [];
-      if (!T.length || T[0].c !== c || T[0].r !== r) { T.unshift({ c, r }); if (T.length > 6) T.pop(); this.trails.set(id, T); }
+      if (!T.length || (T[0].c !== c || T[0].r !== r) && Math.abs(T[0].c - c) + Math.abs(T[0].r - r) >= per()) { T.unshift({ c, r }); if (T.length > 6) T.pop(); this.trails.set(id, T); }
     }
   }
   wayOut(p) {      // the direction back along the trail (null: just arrived)
@@ -96,7 +97,7 @@ export class Tactics {
     let best = null, bd = Infinity;
     for (const q of ctx.players) { if (q.dead) continue; for (const s of p.m) { const d = dist(s, q) + Math.abs(s.h - q.h) * 3; if (d < bd) { bd = d; best = q; } } }
     if (!best) return null;
-    const flow = ctx.flowFor(best), at = s => { const { c, r } = cellOf(s.x, s.z); return flow[r]?.[c] ?? Infinity; };
+    const flow = ctx.flowFor(best), at = s => { const { c, r } = navCell(ctx.level, s.x, s.z); return (flow[r]?.[c] ?? Infinity) / per(); };
     return { p: best, d: bd, flow, steps: Math.min(...p.m.map(at)), at, seen: p.m.some(s => dist(s, best) < 22 && lineOfSight(ctx.level, s.x, s.z, best.x, best.z)) };
   }
 
@@ -106,8 +107,8 @@ export class Tactics {
       const P = s.plan; if (!P) continue;
       if (this.t > P.until || (P.stuck || 0) > 2.5) { s.plan = null; continue; }
       if (P.do === 'flank' && P.prey && !P.prey.dead) {      // they moved: work the way round out again
-        const c = cellOf(P.prey.x, P.prey.z), e = P.path[P.path.length - 1];
-        if (Math.abs(c.c - e.c) + Math.abs(c.r - e.r) > 3) { const w = this.wayRound(s, P.prey, p, ctx); if (w) { P.path = w; P.i = 0; } else s.plan = null; }
+        const c = navCell(ctx.level, P.prey.x, P.prey.z), e = P.path[P.path.length - 1];
+        if (Math.abs(c.c - e.c) + Math.abs(c.r - e.r) > 3 * per()) { const w = this.wayRound(s, P.prey, p, ctx); if (w) { P.path = w; P.i = 0; } else s.plan = null; }
       }
       if (P.do === 'lure' && P.back && !P.home) { const w = this.path(s, P.spot, ctx); if (w) { P.path = w; P.i = 0; P.stuck = 0; P.near = null; P.home = true; } else s.plan = null; }
       if (P.do === 'fallback' && P.path && P.i >= P.path.length) this.arrive(s, ctx);
@@ -168,7 +169,7 @@ export class Tactics {
       for (const s of p.m) if (s.state === 'chase') { set(s, { do: 'guard', at: { x: s.x, z: s.z }, until: this.t + Math.max(12, secs) }); ok = true; }
     } else if (order === 'fallback') {
       const to = this.friends(p, q, ctx); if (!to) return false;
-      for (const s of sharp) { const path = this.path(s, cellOf(to.x, to.z), ctx); if (path && path.length > 1) { set(s, { do: 'fallback', path, to, until: this.t + 6 + path.length * 2 }); ok = true; } }
+      for (const s of sharp) { const path = this.path(s, navCell(ctx.level, to.x, to.z), ctx); if (path && path.length > 1) { set(s, { do: 'fallback', path, to, until: this.t + 6 + path.length * 2 / per() }); ok = true; } }
       if (ok) p.fled = true;
     }
     if (ok) {
@@ -195,10 +196,10 @@ export class Tactics {
   }
 
   // the cells from a monster to a cell, by steps it can take; cost(c, r) makes some of them dearer
-  path(s, to, ctx, cost = null, most = 30) {
-    const L = ctx.level, a = cellOf(s.x, s.z), key = (c, r) => r * L.W + c, best = new Map([[key(a.c, a.r), 0]]), from = new Map(), extra = new Map();
+  path(s, to, ctx, cost = null, most = 30 * per()) {
+    const L = ctx.level, a = navCell(L, s.x, s.z), key = (c, r) => r * L.W + c, best = new Map([[key(a.c, a.r), 0]]), from = new Map(), extra = new Map();
     const goal = key(to.c, to.r), rows = [[[a.c, a.r, 0, 0]]];         // waiting cells, by whole steps of cost
-    for (let b = 0, looked = 0; b < rows.length && looked < 900; b++) for (let i = 0; rows[b] && i < rows[b].length; i++) {
+    for (let b = 0, looked = 0; b < rows.length && looked < 900 * per(); b++) for (let i = 0; rows[b] && i < rows[b].length; i++) {
       const [c, r, n, d] = rows[b][i], k = key(c, r);
       if (k === goal) { const out = []; for (let x = k; x !== undefined; x = from.get(x)) out.unshift({ c: x % L.W, r: Math.floor(x / L.W) }); return out; }
       if (d > best.get(k) || n >= most) continue;
@@ -211,34 +212,36 @@ export class Tactics {
         const nd = d + 1 + e;
         if (nd < (best.get(nk) ?? Infinity)) { best.set(nk, nd); from.set(nk, k); (rows[nd] ||= []).push([nc, nr, n + 1, nd]); }
       }
-      if (rows.length > 200) break;
+      if (rows.length > 200 * per()) break;
     }
     return null;
   }
   // a way to the player that isn't the straight one: other cells, out of their sight if it can be, coming in from another side
   wayRound(s, prey, p, ctx) {
-    const L = ctx.level, to = cellOf(prey.x, prey.z), main = this.path(s, to, ctx); if (!main || main.length < 3) return null;
-    const on = new Set(main.slice(1, -1).map(q => q.c + ',' + q.r)), side = w => { const q = w[Math.max(0, w.length - 4)]; return Math.atan2(q.c - to.c, q.r - to.r); }, front = side(main);
+    const L = ctx.level, K = per(), to = navCell(L, prey.x, prey.z), main = this.path(s, to, ctx); if (!main || main.length < 3 * K) return null;
+    const on = new Set(); for (const q of main.slice(K, -K)) for (let y = 1 - K; y < K; y++) for (let x = 1 - K; x < K; x++) on.add((q.c + x) + ',' + (q.r + y));
+    const side = w => { const q = w[Math.max(0, w.length - 1 - 3 * K)]; return Math.atan2(q.c - to.c, q.r - to.r); }, front = side(main);
     const w = this.path(s, to, ctx, (c, r) => {
       if (c === to.c && r === to.r) return 0;
-      const q = cellCenter(c, r), near = Math.abs(c - to.c) + Math.abs(r - to.r) <= 4;
+      const q = cellCenter(c, r), near = Math.abs(c - to.c) + Math.abs(r - to.r) <= 4 * K;
       return (on.has(c + ',' + r) ? 4 : 0) + (near && Math.abs(angle(Math.atan2(c - to.c, r - to.r) - front)) < 1.2 ? 6 : 0) + (lineOfSight(L, prey.x, prey.z, q.x, q.z) ? 1 : 0);
     });
-    if (!w || w.length > main.length * 2 + 8 || Math.abs(angle(side(w) - front)) < 1.2) return null;      // it has to come in from another side
+    if (!w || w.length > main.length * 2 + 8 * K || Math.abs(angle(side(w) - front)) < 1.2) return null;      // it has to come in from another side
     return w;
   }
   // places to wait: beside the way the player will come, but not to be seen from it until they are close
   hides(p, q, ctx) {
     if (p.hid && this.t - p.hid.t < 1 && p.hid.for === q.p) return p.hid.out;
-    const L = ctx.level, lead = p.m.reduce((a, b) => q.at(b) < q.at(a) ? b : a), way = this.path(lead, cellOf(q.p.x, q.p.z), ctx); if (!way) return [];
+    const L = ctx.level, lead = p.m.reduce((a, b) => q.at(b) < q.at(a) ? b : a), K = per(), way = this.path(lead, navCell(L, q.p.x, q.p.z), ctx); if (!way) return [];
     const on = new Set(way.map(x => x.c + ',' + x.r)), out = [], done = new Set();
-    for (let i = 0; i < way.length - 3; i++) for (const d of DIRS) {
-      const c = way[i].c + d.dc, r = way[i].r + d.dr, k = c + ',' + r;
-      if (on.has(k) || done.has(k) || !isWalkable(L, c, r) || L.solids?.[k] || !canStep(L, way[i].c, way[i].r, d)) continue;
+    for (let i = 0; i < way.length - 3 * K; i += K) for (const d of DIRS) {
+      let far = 1; while (far < K && canStep(L, way[i].c + d.dc * (far - 1), way[i].r + d.dr * (far - 1), d)) far++;
+      const c = way[i].c + d.dc * far, r = way[i].r + d.dr * far, k = c + ',' + r;
+      if (on.has(k) || done.has(k) || !isWalkable(L, c, r) || L.solids?.[k] || !canStep(L, c - d.dc, r - d.dr, d)) continue;
       done.add(k);
       const m = cellCenter(c, r); if (lineOfSight(L, q.p.x, q.p.z, m.x, m.z) || waterDepth(L, m.x, m.z) > 0.3) continue;
-      const ahead = way[Math.min(way.length - 1, i + 2)], h = cellCenter(ahead.c, ahead.r);
-      out.push({ c, r, x: m.x, z: m.z, v: i * 0.4 + (lineOfSight(L, h.x, h.z, m.x, m.z) ? 1.5 : 0), look: Math.atan2(h.x - m.x, h.z - m.z) });
+      const ahead = way[Math.min(way.length - 1, i + 2 * K)], h = cellCenter(ahead.c, ahead.r);
+      out.push({ c, r, x: m.x, z: m.z, v: i / K * 0.4 + (lineOfSight(L, h.x, h.z, m.x, m.z) ? 1.5 : 0), look: Math.atan2(h.x - m.x, h.z - m.z) });
     }
     p.hid = { t: this.t, for: q.p, out: out.sort((a, b) => a.v - b.v).slice(0, 6) };
     return p.hid.out;
@@ -276,7 +279,7 @@ export class Tactics {
       const kinds = {}; for (const s of p.m) kinds[s.label.toLowerCase()] = (kinds[s.label.toLowerCase()] || 0) + 1;
       const hp = Math.round(p.m.reduce((a, s) => a + Math.max(0, s.body.hp) / s.body.max.body, 0) / p.m.length * 100);
       const can = [p.m.length > 1 && this.wayRoundAny(p, q, ctx) && 'flank', (!q.seen || q.d > 6) && p.m.some(s => SHARP.has(s.kind)) && this.hides(p, q, ctx).length && 'ambush', !q.seen && p.m.length > 2 && 'lure', !p.fled && p.m.some(s => SHARP.has(s.kind)) && this.friends(p, q, ctx) && 'fallback'].filter(Boolean);
-      L.push(`Pack ${name(p)}: ${Object.entries(kinds).map(([k, n]) => n + ' ' + k).join(', ')}, health ${hp}%, ${p.most - p.m.length} lost. Nearest player: ${ctx.nameOf?.(q.p) || 'Player'} (health ${Math.round(q.p.hp ?? 100)}), ${q.steps === Infinity ? 'not reachable' : q.steps * CELL + ' m to walk'}, ${q.seen ? 'in sight' : 'not in sight'}. Now: ${p.order}. Possible: rush, guard${can.map(x => ', ' + x).join('')}.`);
+      L.push(`Pack ${name(p)}: ${Object.entries(kinds).map(([k, n]) => n + ' ' + k).join(', ')}, health ${hp}%, ${p.most - p.m.length} lost. Nearest player: ${ctx.nameOf?.(q.p) || 'Player'} (health ${Math.round(q.p.hp ?? 100)}), ${q.steps === Infinity ? 'not reachable' : Math.round(q.steps * 3) + ' m to walk'}, ${q.seen ? 'in sight' : 'not in sight'}. Now: ${p.order}. Possible: rush, guard${can.map(x => ', ' + x).join('')}.`);
     }
     if (!live.length) return null;
     const rest = ctx.monsters.filter(s => MIND(s) && s.state === 'dormant').length;
@@ -318,7 +321,7 @@ export function follow(sk, player, sees, d, dt, level) {
   const go = (k = 1) => {      // along the path, cell by cell
     while (P.i < P.path.length) {
       const last = P.i === P.path.length - 1, q = last && P.spot || cellCenter(P.path[P.i].c, P.path[P.i].r), e = Math.hypot(q.x - sk.x, q.z - sk.z), at = cellOf(sk.x, sk.z);
-      if (last ? e < 0.6 || e < 2 && P.stuck > 0.4 : at.c === P.path[P.i].c && at.r === P.path[P.i].r) { P.i++; P.near = null; continue; }
+      if (last ? e < 0.6 || e < 2 && P.stuck > 0.4 : at.c === P.path[P.i].c && at.r === P.path[P.i].r || level.free && e < 0.7) { P.i++; P.near = null; continue; }
       if (P.near == null || e < P.near - 0.1) { P.near = e; P.stuck = 0; } else P.stuck += dt;
       if (P.stuck > 0.25) P.squeeze = 0.8; else P.squeeze = (P.squeeze || 0) - dt;            // a packmate in the way: slip past it
       return { dir: Math.atan2(q.x - sk.x, q.z - sk.z), k, squeeze: P.squeeze > 0 };

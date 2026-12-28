@@ -5,7 +5,7 @@
 // Cheap on the graphics card: all the splats of one colour are a single mesh whose quads are rewritten in place
 // (a ring of SPLATS), so hundreds of them still cost one draw call per colour. Pools are a few discs.
 import { Mesh, MeshBuilder, VertexData, StandardMaterial, DynamicTexture, ParticleSystem, Color3, Color4, Vector3, Texture } from '../vendor/babylon.js';
-import { heightAt, waterDepth, cellOf, isWall } from './map.js';
+import { heightAt, waterDepth, wallAt } from './map.js';
 
 const COLORS = {
   blood: { c: [0.46, 0.02, 0.02], spec: 0.5 },
@@ -95,8 +95,7 @@ export class Blood {
     }
   }
   splat(lv, x, z, size, K) {
-    const { c, r } = cellOf(x, z);
-    if (!lv || isWall(lv, c, r) || waterDepth(lv, x, z) > 0.02) return;
+    if (!lv || wallAt(lv, x, z) || waterDepth(lv, x, z) > 0.02) return;
     const y = heightAt(lv, x, z) + 0.015, a = Math.random() * Math.PI * 2;
     const i = K.next; K.next = (K.next + 1) % SPLATS;
     const ca = Math.cos(a) * size, sa = Math.sin(a) * size;

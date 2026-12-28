@@ -1,7 +1,7 @@
 // The things standing about in the rooms (rooms.js says what and where): barrels, bookcases, altars, prison bars,
 // crystals, mushrooms... Plain shapes painted by corner colours, so everything in a patch of the map is drawn in one go.
 import { Mesh, MeshBuilder, StandardMaterial, Color3, Vector3, Matrix, VertexBuffer } from '../vendor/babylon.js';
-import { heightAt, ceilAt } from './map.js';
+import { heightAt, ceilAt, CELL } from './map.js';
 import { rng } from './textures.js';
 
 const PATCH = 18;      // metres
@@ -114,7 +114,7 @@ export function* buildProps(scene, level, zone, M, matsOf) {
     const k = patches.get(id), y = heightAt(level, p.x, p.z), s = p.t === 'bonepillar' ? 1 : Math.abs(p.s);
     k.m = Matrix.Scaling(s, s, s).multiply(Matrix.RotationY(p.yaw)).multiply(Matrix.Translation(p.x, y, p.z));
     if (++n % 3 === 0) yield;
-    MAKE[p.t](k, p, p.t === 'bonepillar' ? ceilAt(level, Math.floor(p.x / 3), Math.floor(p.z / 3), y) - y : 0);
+    MAKE[p.t](k, p, p.t === 'bonepillar' ? ceilAt(level, Math.floor(p.x / CELL), Math.floor(p.z / CELL), y) - y : 0);
   }
   const meshes = [];
   for (const [id, k] of patches) for (const [where, list] of Object.entries(k.out)) {

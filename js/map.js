@@ -52,7 +52,8 @@ export const MAP = [
   '~~~~~~~~~~~~~~~~~~~~~',
 ];
 
-export const CELL = 3;        // metres per cell
+export let CELL = 3;          // metres per cell (1 in a level without squares: free.js)
+export const setCell = v => { CELL = v; };
 export const CEIL = 3.0;      // ceiling height (same everywhere, so the crypt is taller)
 export const LOW = -1.6;      // crypt floor height
 export const DEEP = -4.0;     // deep cavern floor (and the mountain ledge)
@@ -89,7 +90,7 @@ export function parseMap(rows = MAP, extra = {}) {
   const lift = extra.lift || null, at = (c, r) => lift && r >= 0 && c >= 0 && r < H && c < W ? lift[r * W + c] : 0;
   const grid = rows.map(r => r.split(''));
   const level = { W, H, grid, start: null, skeletons: [], torches: [], niches: [], bones: [], pillars: [], tombs: [], ramps: {}, stairs: [], trees: [], surface: false,
-    lift, roof: extra.roof || null, look: extra.look || null, zone: extra.zone || null, solids: extra.solids || null, shut: extra.shut || null };
+    lift, roof: extra.roof || null, look: extra.look || null, zone: extra.zone || null, solids: extra.solids || null, shut: extra.shut || null, free: extra.free || null };
   for (let r = 0; r < H; r++) {
     if (rows[r].length !== W) throw new Error(`map row ${r} has ${rows[r].length} cells, expected ${W}`);
     for (let c = 0; c < W; c++) {
@@ -133,13 +134,16 @@ export const zoneAt = (level, c, r) => level.zone && r >= 0 && c >= 0 && r < lev
 // height on a slope at (fx, fz), fractions of the cell from its west and north edges
 export const slopeH = (rp, fx, fz) => { const t = rp.d === 'n' ? 1 - fz : rp.d === 'e' ? fx : rp.d === 'w' ? 1 - fx : fz; return rp.top + (rp.bottom - rp.top) * Math.min(1, Math.max(0, t)); };
 // the flood's surface over a cell
-export const waterAt = (level, c, r) => WATER + liftAt(level, c, r);
+export const waterAt = (level, c, r) => level.free ? level.free.water((c + 0.5) * CELL, (r + 0.5) * CELL) : WATER + liftAt(level, c, r);
 export const isWall = (level, c, r) => WALLS.has(charAt(level, c, r));
 // walkable for navigation (pillars and tombs block a whole cell for the AI)
-export const isWalkable = (level, c, r) => { const ch = charAt(level, c, r); return !WALLS.has(ch) && ch !== 'O' && ch !== 'o' && ch !== 'X' && ch !== 'Y' && ch !== 'q' && ch !== '~'; };
+export const isWalkable = (level, c, r) => { const ch = charAt(level, c, r); return !WALLS.has(ch) && ch !== 'O' && ch !== 'o' && ch !== 'X' && ch !== 'Y' && ch !== 'q' && ch !== '~' && ch !== ','; };
+// is this very point inside a wall?
+export const wallAt = (level, x, z) => level.free ? level.free.wall(x, z) <= 0 : isWall(level, Math.floor(x / CELL), Math.floor(z / CELL));
 
 // floor height at world position (x, z)
 export function heightAt(level, x, z) {
+  if (level.free) return level.free.floor(x, z);
   const c = Math.floor(x / CELL), r = Math.floor(z / CELL);
   const ch = charAt(level, c, r);
   if (ch === 'v') {
@@ -153,12 +157,14 @@ export function heightAt(level, x, z) {
 }
 // how deep the water is where you stand (0 when dry)
 export function waterDepth(level, x, z) {
+  if (level.free) return Math.max(0, level.free.water(x, z) - level.free.ground(x, z));
   const ch = charAt(level, Math.floor(x / CELL), Math.floor(z / CELL));
   return isWater(ch) ? WATER - baseH(ch) : 0;     // (both rise and fall together with the cell)
 }
 // height of a cell's ceiling at one of its corners, given the floor there: the upper halls and the crypt share one
 // roof, the cavern has its own lower one, a ramp down to it slopes its roof with the floor, the ledge has only sky
 export function ceilAt(level, c, r, floorH) {
+  if (level.free) { const x = (c + 0.5) * CELL, z = (r + 0.5) * CELL; return level.free.sky(x, z) > 0 ? SKY : level.free.roof(x, z); }
   const ch = charAt(level, c, r), up = liftAt(level, c, r);
   if (isLedge(ch) || OPEN.has(ch)) return SKY + up;
   const own = level.roof ? level.roof[r * level.W + c] : NaN;
@@ -168,6 +174,7 @@ export function ceilAt(level, c, r, floorH) {
 }
 // height of a cell's floor along one of its edges (dir: 'n','s','e','w'); used for risers and navigation
 export function edgeHeight(level, c, r, dir) {
+  if (level.free) return level.free.ground((c + 0.5) * CELL, (r + 0.5) * CELL);
   const ch = charAt(level, c, r);
   if (ch === 'v') {
     return slopeH(level.ramps[`${c},${r}`], dir === 'w' ? 0 : dir === 'e' ? 1 : 0.5, dir === 'n' ? 0 : dir === 's' ? 1 : 0.5);
@@ -209,13 +216,20 @@ export function canStep(level, ac, ar, d) {
   const bc = ac + d.dc, br = ar + d.dr;
   if (!isWalkable(level, bc, br)) return false;
   if (level.shut && level.shut[ar * level.W + ac] & BIT[d.out]) return false;
+  if (level.free) return true;       // (its slopes are in `shut` already)
   const up = edgeHeight(level, bc, br, d.back) - edgeHeight(level, ac, ar, d.out);
   return up <= STEP && up >= -FALL;
 }
 
 // distance field towards (tc, tr): dist[r][c] = steps a walker needs to reach the target
 // (far: how many steps out it is worked out)
-export function flowField(level, tc, tr, far = 90) {
+// the cell somebody stands in; in a level without squares the nearest one that can be walked to (they may hug a wall)
+export function navCell(level, x, z) {
+  const q = cellOf(x, z); if (!level.free || isWalkable(level, q.c, q.r)) return q;
+  let best = q, bd = 1e9; for (let r = q.r - 3; r <= q.r + 3; r++) for (let c = q.c - 3; c <= q.c + 3; c++) if (isWalkable(level, c, r)) { const p = cellCenter(c, r), up = heightAt(level, p.x, p.z) - level.free.ground(x, z), d = Math.hypot(p.x - x, p.z - z) + (up > 0 ? up * 4 : -up * 0.5); if (d < bd) { bd = d; best = { c, r }; } }
+  return best;
+}
+export function flowField(level, tc, tr, far = level.free ? 300 : 90) {
   const dist = Array.from({ length: level.H }, () => new Array(level.W).fill(Infinity));
   if (!isWalkable(level, tc, tr)) return dist;
   dist[tr][tc] = 0;
@@ -239,6 +253,12 @@ export function flowField(level, tc, tr, far = 90) {
 // grid line of sight between two world points (walls only)
 export function lineOfSight(level, x0, z0, x1, z1) {
   const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+  if (level.free) {
+    // (a rise in the ground between two people hides them from each other too)
+    const F = level.free, n = Math.ceil(len / 0.4), a = F.ground(x0, z0) + 1.5, b = F.ground(x1, z1) + 1.5;
+    for (let i = 1; i < n; i++) { const t = i / n, x = x0 + dx * t, z = z0 + dz * t; if (F.wall(x, z) <= 0 || F.ground(x, z) > a + (b - a) * t) return false; }
+    return true;
+  }
   const n = Math.ceil(len / 0.25);
   for (let i = 1; i < n; i++) {
     const t = i / n, { c, r } = cellOf(x0 + dx * t, z0 + dz * t);
@@ -246,4 +266,28 @@ export function lineOfSight(level, x0, z0, x1, z1) {
     if (isWall(level, c, r) || ch === 'O' || ch === 'o') return false;
   }
   return true;
+}
+
+// where to walk next, going down the flow field from (x, z): the middle of the next cell. Without squares: the furthest point
+// of the way that can be walked to in a straight line. null: nowhere to go
+const clearWalk = (level, x0, z0, x1, z1) => {
+  const F = level.free, n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.35), l = Math.hypot(x1 - x0, z1 - z0) || 1, sx = (z1 - z0) / l * 0.4, sz = (x0 - x1) / l * 0.4; let h = F.ground(x0, z0);
+  for (let i = 1; i <= n; i++) {
+    const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n, g = F.ground(x, z); if (F.rim(x, z) < 0.4 || Math.abs(g - h) > 0.42) return false; h = g;
+    if (i < n && (Math.abs(F.ground(x + sx, z + sz) - g) > 0.46 || Math.abs(F.ground(x - sx, z - sz) - g) > 0.46)) return false;      // (not along the very edge of a drop)
+    for (const s of level.solids[Math.floor(x) + ',' + Math.floor(z)] || []) if (Math.hypot(x - s.x, z - s.z) < s.r + 0.36) return false;
+  }
+  return true;
+};
+export function wayOn(level, flow, x, z) {
+  let { c, r } = level.free ? navCell(level, x, z) : cellOf(x, z), at = flow[r]?.[c] ?? Infinity, out = null;
+  if (level.free && at < Infinity && !clearWalk(level, x, z, (c + 0.5) * CELL, (r + 0.5) * CELL)) out = cellCenter(c, r);
+  for (let i = 0; i < (level.free ? 9 : 1); i++) {
+    let best = null;
+    for (const d of DIRS) { const v = flow[r + d.dr]?.[c + d.dc]; if (v !== undefined && v < at && (!level.free || canStep(level, c, r, d))) { at = v; best = d; } }
+    if (!best) break;
+    c += best.dc; r += best.dr; const q = cellCenter(c, r);
+    if (!level.free || !out || clearWalk(level, x, z, q.x, q.z)) out = q; else if (i > 1) break;
+  }
+  return out;
 }

@@ -7,6 +7,7 @@ import { makeStone, makeRock, makeRipple, makeBone, makeSprite, makeWeb, makeSur
 import { TOMB, PILLAR_R } from './physics.js';
 import { TEXTURES, compute } from './texgen.js';
 import { buildProps } from './props.js';
+import { carveFree } from './freemesh.js';
 
 const CHUNK = 6;
 
@@ -20,7 +21,7 @@ function vnoise(x, y, z) {
   const h = (i, j, k) => hash3(xi + i, yi + j, zi + k);
   return L(L(L(h(0, 0, 0), h(1, 0, 0), sx), L(h(0, 1, 0), h(1, 1, 0), sx), sy), L(L(h(0, 0, 1), h(1, 0, 1), sx), L(h(0, 1, 1), h(1, 1, 1), sx), sy), sz);
 }
-const rockBump = (x, y, z) => vnoise(x * 0.6, y * 0.6, z * 0.6) * 0.6 + vnoise(x * 2.3 + 7, y * 2.3, z * 2.3) * 0.28 + vnoise(x * 5.1, y * 5.1 + 3, z * 5.1) * 0.12;
+export const rockBump = (x, y, z) => vnoise(x * 0.6, y * 0.6, z * 0.6) * 0.6 + vnoise(x * 2.3 + 7, y * 2.3, z * 2.3) * 0.28 + vnoise(x * 5.1, y * 5.1 + 3, z * 5.1) * 0.12;
 
 const seen = (a, b, c, n) => Vector3.Dot(Vector3.Cross(b.subtract(a), c.subtract(b)), n) < 0;
 class Builder {
@@ -163,6 +164,7 @@ export function levelMats(scene) { return mats ||= makeMats(scene); }
 export function buildSteps(scene, level, zone = 0) {
   const M = mats || makeMats(scene);
   mats = M;
+  if (level.free) return carveFree(scene, level, M, zone);
   return carve(scene, level, M, zone);
 }
 
@@ -264,7 +266,7 @@ const STYLE_MATS = {
 const ROUGH = { earth: { wall: 0.6, ceil: 0.3 }, cave: { wall: 1.0, ceil: 0.65 } };
 
 // small things joined up patch by patch (18 m), so only the patches in view are drawn
-function* patches(list) {
+export function* patches(list) {
   const by = new Map();
   for (const m of list) { const p = m.getAbsolutePosition(), k = Math.floor(p.x / 18) + ',' + Math.floor(p.z / 18); if (!by.has(k)) by.set(k, []); by.get(k).push(m); }
   for (const l of by.values()) yield Mesh.MergeMeshes(l, true, true);
@@ -767,7 +769,7 @@ function wallWithNiches(B, e, ha, hb, places, roof = CEIL) {
   }
 }
 
-function skullMeshes(scene, x, y, z, yaw, tilt = 0) {
+export function skullMeshes(scene, x, y, z, yaw, tilt = 0) {
   const s = MeshBuilder.CreateSphere('sk', { diameter: 0.2, segments: 8 }, scene);
   s.scaling.set(0.9, 0.95, 1.1); s.position.set(x, y + 0.1, z);
   const j = MeshBuilder.CreateBox('jaw', { width: 0.12, height: 0.05, depth: 0.1 }, scene);
@@ -776,7 +778,7 @@ function skullMeshes(scene, x, y, z, yaw, tilt = 0) {
   return [s, j];
 }
 
-function boneMeshes(scene, x, y, z, rand, count, spread = 0.25) {
+export function boneMeshes(scene, x, y, z, rand, count, spread = 0.25) {
   const out = [];
   for (let i = 0; i < count; i++) {
     const len = 0.25 + rand() * 0.25;
@@ -795,7 +797,7 @@ function boneMeshes(scene, x, y, z, rand, count, spread = 0.25) {
   return out;
 }
 
-function makeTorch(scene, t, M, i) {
+export function makeTorch(scene, t, M, i) {
   const root = new TransformNode('torch' + i, scene);
   const y = t.h + 1.9;
   root.position.set(t.x + t.nrm.x * 0.02, y, t.z + t.nrm.z * 0.02);
@@ -820,9 +822,9 @@ function makeTorch(scene, t, M, i) {
 }
 
 // a room's own light: a colour hanging in the air (candles, mushrooms, crystals, cold fire), or a fire in a brazier
-function makeGlow(scene, level, q, i) {
+export function makeGlow(scene, level, q, i) {
   const y = heightAt(level, q.x, q.z), pos = new Vector3(q.x, y + q.y, q.z), light = new PointLight('roomLight' + i, pos, scene);
-  light.diffuse = new Color3(...q.color); light.specular = light.diffuse.scale(0.35); light.intensity = q.k; light.range = 12;
+  light.diffuse = new Color3(...q.color); light.specular = light.diffuse.scale(0.35); light.intensity = q.k; light.range = q.range || 12;
   const out = { light, pos, base: q.k, seed: i * 9.7, glow: true };
   if (q.flicker) out.flame = makeFlame(scene, new Vector3(q.x, y + 1.05, q.z), 2);
   return out;

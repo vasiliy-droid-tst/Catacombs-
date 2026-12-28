@@ -554,6 +554,8 @@ On a phone, use the browser's **Add to Home screen** to install it like an app.
 index.html, style.css  page, HUD and menus
 js/main.js       scene, player, crossbow, HUD, game loop
 js/map.js        the level grid (one character per 3 m cell), heights, pathfinding, line of sight
+js/free.js       the test level without squares: one smooth shape (distance to the walls, floor and roof height everywhere), its plan, monsters and loot
+js/freemesh.js   builds the rock, walls, water, pillars and props of that level
 js/physics.js    grid collision for the player and skeletons (no Babylon: can run on a co-op host)
 js/zones.js      hit-zone damage rules (no Babylon)
 js/rig.js        the players' skeleton: mixes the recorded movements, builds the bending skin

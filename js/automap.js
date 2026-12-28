@@ -20,6 +20,13 @@ export class Automap {
   build() {
     const level = this.level;
     this.segs = [];
+    if (level.free) {        // no squares: the true outline of the walls, and the edge of the drop
+      const F = level.free; for (const [A, kind] of [[(x, z) => F.wall(x, z), '#'], [(x, z) => F.rim(x, z), 'ledge']]) for (const ch of F.outline(A, 1)) for (let i = 0; i + 1 < ch.length; i++) {
+        const [x0, z0] = ch[i], [x1, z1] = ch[i + 1], n = F.away((x0 + x1) / 2, (z0 + z1) / 2, kind === '#' ? F.wallA : F.rimA); if (kind === 'ledge' && F.wall((x0 + x1) / 2, (z0 + z1) / 2) < 0.2) continue;
+        this.segs.push({ c: Math.floor((x0 + x1) / 2 + n[0] * 0.8), r: Math.floor((z0 + z1) / 2 + n[1] * 0.8), e: [x0, z0, x1, z1], kind });
+      }
+      return;
+    }
     for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
       if (isWall(level, c, r)) continue;
       for (const d of DIRS) {
@@ -43,8 +50,9 @@ export class Automap {
 
   // mark the cells you can see from where you stand
   reveal(px, pz) {
-    const L = this.level, pc = Math.floor(px / CELL), pr = Math.floor(pz / CELL);
-    for (let r = pr - SEE; r <= pr + SEE; r++) for (let c = pc - SEE; c <= pc + SEE; c++) {
+    const L = this.level, pc = Math.floor(px / CELL), pr = Math.floor(pz / CELL), S = SEE * Math.round(3 / CELL);
+    if (L.free && (this.turn = (this.turn || 0) + 1) % 8) return;
+    for (let r = pr - S; r <= pr + S; r++) for (let c = pc - S; c <= pc + S; c++) {
       if (r < 0 || c < 0 || r >= L.H || c >= L.W || this.seen[r][c] || isWall(L, c, r)) continue;
       const cc = cellCenter(c, r);
       if (Math.abs(c - pc) + Math.abs(r - pr) <= 1 || lineOfSight(L, px, pz, cc.x, cc.z)) this.seen[r][c] = true;
@@ -55,7 +63,7 @@ export class Automap {
     if (!this.on) return;
     const g = this.g, W = this.cv.width, H = this.cv.height, dpr = this.dpr;
     if (!this.cv.width || this.cv.width !== Math.round(this.cv.clientWidth * dpr)) this.resize();
-    const s = Math.max(10, Math.min(24, Math.min(W, H) / dpr / 9)) * dpr;  // pixels per cell
+    const s = Math.max(10, Math.min(24, Math.min(W, H) / dpr / 9)) * dpr * CELL / 3;  // pixels per cell
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
     g.translate(W / 2, H / 2);
@@ -83,8 +91,9 @@ export class Automap {
       if (ch === 'X') { g.strokeStyle = 'rgba(230,220,198,0.7)'; g.lineWidth = 1.5 * dpr; g.strokeRect((c + 0.3) * s, (r + 0.1) * s, s * 0.4, s * 0.8); }
     }
     // walls
+    const known = (c, r) => this.seen[r]?.[c] || L.free && (this.seen[r]?.[c - 1] || this.seen[r]?.[c + 1] || this.seen[r - 1]?.[c] || this.seen[r + 1]?.[c]);
     for (const sg of this.segs) {
-      if (!near(sg.c, sg.r) || !this.seen[sg.r][sg.c]) continue;
+      if (!near(sg.c, sg.r) || !known(sg.c, sg.r)) continue;
       const [x0, y0, x1, y1] = sg.e;
       if (sg.kind === 'ledge') { g.strokeStyle = 'rgba(160,190,230,0.55)'; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 3 * dpr]); }
       else if (sg.kind === 'D' || sg.kind === 'U') { g.strokeStyle = sg.kind === 'D' ? 'rgba(90,210,255,0.95)' : 'rgba(225,205,160,0.5)'; g.lineWidth = 3.2 * dpr; g.setLineDash([]); }
@@ -99,7 +108,7 @@ export class Automap {
     g.setLineDash([]);
     // the way down, once seen: a glowing V of steps
     for (const sg of this.segs) {
-      if (sg.kind !== 'D' || !this.seen[sg.r][sg.c]) continue;
+      if (sg.kind !== 'D' || !this.seen[sg.r] || !this.seen[sg.r][sg.c]) continue;
       const nc = sg.c + (sg.e[0] === sg.e[2] ? (sg.e[0] > sg.c ? 1 : -1) : 0), nr = sg.r + (sg.e[1] === sg.e[3] ? (sg.e[1] > sg.r ? 1 : -1) : 0);
       g.fillStyle = 'rgba(90,210,255,0.35)'; g.fillRect(nc * s, nr * s, s, s);
     }
