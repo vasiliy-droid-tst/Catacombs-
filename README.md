@@ -235,6 +235,18 @@ On PC the game plays fullscreen with the keyboard locked (Chrome and Edge), so C
 forward) reaches the game instead of closing the tab. Turn it off in the pause menu. Other browsers ask before
 closing or reloading the tab mid-game, and browser shortcuts like Ctrl+S or Ctrl+D are blocked while you play.
 
+### Climbing
+Walk against a rock wall, a cliff or the wall of a stair shaft and keep pushing: after a moment you take hold of it.
+
+- Forward and back climb up and down, left and right go along the wall. **Jump** with a direction leaps (it takes a piece of your
+  stamina); jump while hanging still or pulling back, or crouch, lets go.
+- The **ring** by the crosshair is your stamina: about 10 seconds of climbing, 28 of hanging still. When it is empty you fall. It fills
+  again in 2 to 3 seconds on your feet. Heavy armour and a full pack make you slower; **Climber's boots** make you faster and last longer.
+- Ice and polished marble are too smooth. You cannot fight while climbing. The dead cannot follow, but archers and casters still shoot at you.
+- **Rock shelves** high on the walls of the great halls carry a chest, with better things than the floor they are on. Climb up beside one
+  and you pull yourself onto it. Where they are depends on the expedition.
+- Not in the boss rush or the deathmatch. Bots do not climb.
+
 ## The expedition
 
 **Camp.** Before going down, choose what to carry: the crossbow, sword, dagger, shield, bolts and arrows, burning ones,
@@ -328,6 +340,7 @@ switches either way by hand.
 | Aim (crossbow, longbow) / raise shield (sword) | Hold right click | Hold AIM / BLOCK |
 | Peek round a corner | Hold Q / E | Hold ◁ / ▷ |
 | Jump / climb a ledge | Space | JUMP |
+| Climb a rock wall | keep walking against it; Space leaps | keep pushing the stick against it; JUMP leaps |
 | Crouch | Hold Ctrl (or C) | CROUCH (tap on / off) |
 | Torch away / light it | T | TORCH (tap) |
 | Fire bolts / plain bolts | Mouse wheel while aiming the crossbow, or B | BOLT |
@@ -640,6 +653,7 @@ js/bossfx.js     what they throw at you: marks that burst (water, fire, rock), w
 js/blood.js      sprays, splats, wounds and pools
 js/ragdoll.js    ragdolls for the fallen (points and sticks), and kicking them
 js/level.js      builds walls (brick, rough earth, wet cave rock), niches, ribs, timber, the graveyard, water, cliffs, decor and torches from the grid
+js/climb.js      climbing: what can be climbed, stamina, rock shelves
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
 js/textures.js   procedural stone, rock, earth, cave rock, grass, gravel, ripple, bone, flame, cobweb, wood, leather, metal and cloth textures
 js/audio.js      synthesised sound with a stone-hall reverb

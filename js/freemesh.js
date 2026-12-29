@@ -83,6 +83,13 @@ export function* carveFree(scene, level, M, zone) {
     for (const [y, d, t] of [[h + 0.3, p.r * 2 + 0.41, 0.6], [h + 0.68, p.r * 2 + 0.22, 0.16], [top - 0.35, p.r * 2 + 0.46, 0.7], [top - 0.78, p.r * 2 + 0.22, 0.16]]) { const b = MeshBuilder.CreateCylinder('ring', { diameter: d, height: t, tessellation: 18 }, scene); b.position.set(p.x, y, p.z); keep(l, b); }
   }
   yield;
+  // rock shelves up on the walls (climb.js): a slab with a flat top, broken off unevenly below
+  for (const s of own(W.shelves || [])) {
+    const m = MeshBuilder.CreateCylinder('shelf', { diameter: s.r * 2, height: 0.5, tessellation: 22, subdivisions: 3 }, scene), p = m.getVerticesData('position'), uv = m.getVerticesData('uv'), l = look(s.x + s.nx * 0.5, s.z + s.nz * 0.5), k = us(l);
+    for (let i = 0; i < p.length; i += 3) { const y = p[i + 1], a = Math.atan2(p[i], p[i + 2]) + s.turn, low = (0.25 - y) / 0.5, f = 1 + 0.07 * Math.sin(a * 5) + 0.05 * Math.sin(a * 11 + y * 9) - low * (0.2 + 0.12 * Math.sin(a * 3 + 1)); p[i] *= f; p[i + 2] *= f; if (low > 0.95) p[i + 1] -= 0.12 * Math.sin(a * 4) + 0.22 * (1 - Math.min(1, Math.hypot(p[i], p[i + 2]) / s.r)); uv[i / 3 * 2] = (p[i] + p[i + 1] * 0.7) * k; uv[i / 3 * 2 + 1] = (p[i + 2] + p[i + 1]) * k; }
+    m.setVerticesData('position', p); m.setVerticesData('uv', uv); const n = []; VertexData.ComputeNormals(p, m.getIndices(), n); m.setVerticesData('normal', n); m.position.set(s.x, s.h - 0.25, s.z); keep(l, m);
+  }
+  yield;
   for (const a of own(W.arches)) {
     // across the tunnel: from the wall on its left over the roof to the wall on its right, a rib of cut stone
     const sx = a.dz, sz = -a.dx, reach = s => { let d = 0; while (d < 4 && F.wall(a.x + sx * s * d, a.z + sz * s * d) > 0.03) d += 0.05; return d; }, L = reach(-1), Q = reach(1); if (L > 3 || Q > 3) continue;

@@ -15,6 +15,7 @@ import { makeFreeWorld } from './freeplan.js';
 import { grow, boss as bossOf } from './danger.js';
 import { bossFx } from './bossfx.js';
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
+import { CLIMB, canClimb, climbStep, surface, floorUnder, addShelves } from './climb.js';
 import { armourMats } from './armour-model.js';
 import { SLOTS, ARMOUR, wornCode, wornOf, armourCut, armourSlow, hasPower, armoured, rollArmour } from './armour.js';
 import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, loadSpeed, rollLoot, rollArm, leftIn, heap, wearing, weightOf, valueOf } from './items.js';
@@ -201,6 +202,17 @@ function fpArm(parent, at, dir, { len = 0.5, axis = Vector3.Up(), r = 0.02, righ
   const q = new Quaternion(); Quaternion.FromUnitVectorsToRef(Vector3.Up(), d, q);
   const cuff = fpMesh(gauntlet(), gloveMat, parent); cuff.rotationQuaternion = q.clone(); cuff.position.copyFrom(wrist.add(d.scale(0.045)));
   const arm = fpMesh(sleeve(len), sleeveMat, parent); arm.rotationQuaternion = q.clone(); arm.position.copyFrom(wrist.add(d.scale(0.08 + len / 2)));
+}
+// climbing: two hands that take turns reaching up the rock
+const rockHands = [-1, 1].map(s => { const n = new TransformNode('rockHand', scene); n.parent = held; fpArm(n, new Vector3(0, 0, 0), new Vector3(s * 0.12, -1, -0.35), { axis: new Vector3(-s, 0, 0), right: s > 0, r: 0.012, len: 0.55 }); n.setEnabled(false); return n; });
+function poseClimb(on) {
+  for (const n of rockHands) n.setEnabled(on); if (!on) return;
+  // (where the wall is, seen from where you look: turn away from it and the hands leave the view)
+  const c = player.climb; let d = Math.atan2(-c.nx, -c.nz) - input.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+  rockHands.forEach((n, i) => {
+    const s = i ? 1 : -1, u = c.way / 1.1 + i * 0.5, f = u - Math.floor(u), reach = f < 0.35 ? f / 0.35 : 1 - (f - 0.35) / 0.65, lift = f < 0.35 ? Math.sin(f / 0.35 * Math.PI) : 0;
+    const a = d + s * 0.36, z = 0.6 - lift * 0.1; n.position.set(Math.sin(a) * z, -0.26 + reach * 0.3 + input.pitch * 0.45, Math.cos(a) * z); n.rotation.set(-0.15, d, 0);
+  });
 }
 // torch in the left hand
 const torchHand = new TransformNode('torchHand', scene); torchHand.parent = held; torchHand.position.set(-0.36, -0.27, 0.62); torchHand.rotation.set(-0.2, 0, 0.22);
@@ -847,7 +859,7 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   if (landKey !== key) {
     landKey = key;
     setCell(free ? 1 : 3);
-    const w = free ? makeFreeWorld(seed, first) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra);
+    const w = free ? makeFreeWorld(seed, first) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra); if (free) addShelves(w, seed, fresh);
     land.close();
     for (const k of Object.keys(level)) delete level[k];
     Object.assign(level, fresh, { world: w, style: 'brick' });
@@ -859,7 +871,7 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   spawnCells = null; dmSpawnList = null;
   const s0 = cellCenter(part.start.c, part.start.r);
   land.here = part.zone; land.now(part.zone);
-  setLoot(lootList || land.world.parts.flatMap(p => p.loot).map((l, i) => { const cc = cellCenter(l.c, l.r), x = cc.x + l.dx, z = cc.z + l.dz; return [i, l.kind, x, z, heightAt(level, x, z), l.yaw, l.items, 0]; }));
+  setLoot(lootList || land.world.parts.flatMap(p => p.loot).map((l, i) => { const cc = cellCenter(l.c, l.r), x = cc.x + l.dx, z = cc.z + l.dz; return [i, l.kind, x, z, heightAt(level, x, z), l.yaw, l.items, 0]; }).concat((land.world.shelves || []).map((s, i) => [900 + i, 'chest', s.chest.x, s.chest.z, s.chest.h, s.chest.yaw, s.chest.items, 0])));
   debris = new Debris(level);
   blood.clear(); clearShots();
   tactics.reset(); skeletons = []; awake.clear(); goneIds = new Set(gone); nextSkId = 90001; lastTarget = null;
@@ -870,7 +882,7 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   automap.reset(); automap.loot = loot;
   // everyone at the foot of the stairs, facing into the floor
   const sp = spawnFor(myId);
-  Object.assign(player, { x: sp.x, z: sp.z, h: heightAt(level, sp.x, sp.z), vx: 0, vz: 0, vy: 0, mantle: null });
+  Object.assign(player, { x: sp.x, z: sp.z, h: heightAt(level, sp.x, sp.z), vx: 0, vz: 0, vy: 0, mantle: null, climb: null, stam: 1, letGo: 0, slickT: 0, push: 0 });
   const st = built.stairs.find(q => !q.down);
   input.yaw = st ? Math.atan2(st.nx, st.nz) : part.f.yaw ?? Math.PI / 2; input.pitch = 0.05; player.face = input.yaw;
   land.tick(0, player.x, player.z, 0);
@@ -1712,6 +1724,62 @@ function climbTick(dt) {
   player.vx = player.vz = player.vy = 0;
   if (m.t >= 1) { player.mantle = null; player.h = m.h1; player.grounded = true; }
 }
+// what you stand on: the floor, or a rock shelf up on a wall
+function stand(dt) {
+  const f = floorUnder(level, player.x, player.z, player.h), g = heightAt(level, player.x, player.z);
+  if (f > g + 0.01 && player.h <= f + 0.06 && !(player.vy > 0)) { const impact = -(player.vy || 0); player.h = f; player.vy = 0; player.grounded = true; return impact; }
+  const v = player.vy, h0 = player.h, impact = settle(level, player, dt);
+  if (f > g + 0.01 && h0 >= f && player.h < f) { player.h = f; player.vy = 0; player.grounded = true; return -v; }      // (came down onto the shelf)
+  return impact;
+}
+// ------------------------------------------------------------------ climbing walls (the rules: climb.js)
+const climbSpeed = () => (hasPower(player.worn, 'climb') ? 1.5 : 1) * (1 - armourSlow(player.worn) * 2) * (exped() && player.pack && !rushMode ? loadSpeed(player.pack.weight()) : 1);
+const climbCost = () => hasPower(player.worn, 'climb') ? 0.55 : 1;
+// pushing against a wall you cannot walk through: after a moment (at once in mid-air) you take hold of it
+function wallStart(cmd, dt, mx, mz, ml, moved) {
+  const go = level.free && ml > 0.5 && (view3 || cmd.forward > 0.5) && !player.blocking && !player.aiming && player.swing <= 0 && !cmd.crouch && stats.t > (player.letGo || 0);
+  if (!go || moved > ml * P.walk * dt * 0.45) { player.push = Math.max(0, (player.push || 0) - dt * 2); return; }
+  const l = Math.hypot(mx, mz), s = canClimb(level, player, mx / l, mz / l); if (!s) { player.push = 0; return; }
+  player.push = (player.push || 0) + dt * (player.grounded ? 1 : 3); if (player.push < CLIMB.push) return;
+  if (s === 'slick') { if (stats.t > (player.slickT || 0)) { player.slickT = stats.t + 6; logLine('Too smooth to climb'); } return; }
+  if (player.stam < CLIMB.need) return;
+  if (!player.climbSaid) { player.climbSaid = true; logLine(`Climbing: forward goes up, ${TOUCH ? 'JUMP' : 'Space'} leaps, back and ${TOUCH ? 'JUMP' : 'Space'} lets go`); }
+  player.climb = { nx: s.nx, nz: s.nz, hop: 0, way: 0 }; player.push = 0; player.grounded = false; player.vx = player.vz = player.vy = 0; player.crouch = false; input.touchCrouch = false; player.gotArm = null; sound.climb();
+}
+function letGo(off = 0) {
+  const c = player.climb; if (!c) return; player.climb = null; player.letGo = stats.t + 0.5; player.vy = off ? 2.5 : 0; player.vx = c.nx * off; player.vz = c.nz * off; player.grounded = false;
+}
+function wallTick(cmd, dt, mx, mz) {
+  const c = player.climb, k = climbSpeed(), cost = climbCost(), h0 = player.h, x0 = player.x, z0 = player.z;
+  player.crouch = false; player.vx = player.vz = player.vy = 0;
+  if (cmd.crouch) { input.touchCrouch = false; letGo(); return; }
+  // the stick: up and down the wall, and along it (to your right as you look, whichever way that is)
+  const rx = Math.cos(cmd.yaw), rz = -Math.sin(cmd.yaw), along = rx * -c.nz + rz * c.nx, side = Math.abs(cmd.strafe) > 0.15 ? cmd.strafe * (along < -0.3 ? -1 : 1) : 0;
+  let up = Math.abs(cmd.forward) > 0.15 ? cmd.forward : 0;
+  if (cmd.jump) {
+    if (cmd.forward < -0.3 || !up && !side) { letGo(cmd.forward < -0.3 ? 3.2 : 0.6); sound.jump(); return; }
+    if (c.hop <= 0 && player.stam > 0.04) { c.hop = CLIMB.hopT; c.hx = side; c.hy = Math.max(0, up); player.stam -= CLIMB.hop * cost; sound.jump(); }
+  }
+  let r;
+  if (c.hop > 0) { c.hop -= dt; const q = CLIMB.hopUp / CLIMB.hopT; r = climbStep(level, player, c.hy * q / CLIMB.up, c.hx * q / CLIMB.side, dt, 1); }
+  else { r = climbStep(level, player, up, side, dt, k); player.stam -= dt * cost * (up || side ? CLIMB.move : CLIMB.hang); }
+  if (r.shelf) {
+    player.climb = null; player.mantle = { t: 0, h0: player.h, h1: r.shelf.h, x0: player.x, z0: player.z, x1: r.x, z1: r.z }; player.landed = 0.6; sound.climb(); return;
+  }
+  if (r === 'over' || r === 'ground') { player.climb = null; player.grounded = true; player.letGo = stats.t + 0.4; return; }
+  if (r === 'lost') { if (up > 0) tryClimb(-c.nx, -c.nz); if (player.mantle) player.climb = null; else letGo(); return; }
+  const s = surface(level, player); if (s) { const q = Math.min(1, dt * 10); c.nx += (s.nx - c.nx) * q; c.nz += (s.nz - c.nz) * q; const l = Math.hypot(c.nx, c.nz) || 1; c.nx /= l; c.nz /= l; }
+  // hand over hand
+  const w0 = c.way; c.way += Math.hypot(player.h - h0, player.x - x0, player.z - z0); if (Math.floor(c.way / 0.55) !== Math.floor(w0 / 0.55)) sound.step(false, false);
+  if (player.stam <= 0) { player.stam = 0; letGo(); logLine('Your arms give out!'); }
+}
+// the ring by the crosshair: how long your arms will hold. It fills again on your feet
+let ringShown = null;
+function stamTick(dt) {
+  if (!player.climb && !player.mantle && player.grounded && stats.t > (player.letGo || 0)) player.stam = Math.min(1, player.stam + dt / CLIMB.rest);
+  const s = player.stam ?? (player.stam = 1), on = s < 0.995 || !!player.climb, key = on ? Math.round(s * 60) : -1; if (key === ringShown) return; ringShown = key;
+  const el = $('stam'); el.hidden = !on; el.style.setProperty('--k', (s * 360).toFixed(0) + 'deg'); el.classList.toggle('low', s < 0.28);
+}
 // can the dead see you? a lit torch or a wall torch close by gives you away
 function isLit(p) {
   if (p.torch !== false || p.dead || (p.litT || 0) > stats.t) return true;
@@ -2379,13 +2447,13 @@ function tick(dt) {
   if (state !== 'playing') { cmd.forward = cmd.strafe = 0; cmd.firePressed = cmd.fire = cmd.block = cmd.jump = false; cmd.lean = 0; }
   // shield up (with a one-handed weapon, not mid-swing)
   const guard = shieldArm(player.weapon) && hasShield();
-  const wantBlock = cmd.block && guard && !player.dead && player.swing <= 0 && player.swap <= 0;
+  const wantBlock = cmd.block && guard && !player.climb && !player.dead && player.swing <= 0 && player.swap <= 0;
   if (wantBlock && !player.blocking) player.blockT = player.noPerfect ? 9 : 0;
   if (wantBlock || !cmd.block) player.noPerfect = false;
   player.blocking = wantBlock;
   // shield held but swung out of the way for a sword stroke (3 on the wire: drawn aside, not blocking)
   player.shieldAside = cmd.block && guard && player.swing > 0 && !player.dead;
-  player.aiming = cmd.block && !!SHOTS[player.weapon] && !player.dead && player.swap <= 0;
+  player.aiming = cmd.block && !!SHOTS[player.weapon] && !player.climb && !player.dead && player.swap <= 0;
   { // free aim: the box opens as the sights come up; out of aim the gun drifts back to the middle
     const on = player.aiming && freeAim && !view3, fr = input.free;
     const k = player.freeK = (player.freeK || 0) + ((on ? 1 : 0) - (player.freeK || 0)) * Math.min(1, dt * 14);
@@ -2400,6 +2468,8 @@ function tick(dt) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
     let mx = fx * cmd.forward + rx * cmd.strafe, mz = fz * cmd.forward + rz * cmd.strafe;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    // just pulled up onto a shelf: stand still until the stick is let go, or you would walk off it again
+    if (player.landed > 0 && !player.mantle) { player.landed = ml > 0.15 ? player.landed - dt : 0; mx = mz = 0; }
     player.crouch = !!cmd.crouch;
     let speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 && !player.crouch ? P.run : P.walk;
     if (player.crouch) speed *= CROUCH.speed;
@@ -2412,15 +2482,19 @@ function tick(dt) {
     player.wade = wade;
     const k = Math.min(1, P.accel * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
+    const wasX = player.x, wasZ = player.z;
     if (player.mantle) climbTick(dt);
+    else if (player.climb) wallTick(cmd, dt, mx, mz);
     else {
       if (cmd.jump && player.grounded) { player.vy = JUMP.v; player.grounded = false; sound.jump(); }
       moveBody(level, player, player.vx * dt, player.vz * dt, [...skeletons, ...remotes.values()]);
-      const impact = settle(level, player, dt);
+      const impact = stand(dt);
       if (impact > 4) { sound.land(); player.shake = 0.2; }
       // mid-air, pushing into a ledge whose top your hands can reach: climb up onto it
       if (!player.grounded && (view3 ? ml > 0.3 : cmd.forward > 0.3)) tryClimb(view3 ? mx / Math.hypot(mx, mz) : fx, view3 ? mz / Math.hypot(mx, mz) : fz);
+      wallStart(cmd, dt, mx, mz, ml, Math.hypot(player.x - wasX, player.z - wasZ));
     }
+    stamTick(dt);
     const sp = Math.hypot(player.vx, player.vz);
     if (player.grounded && sp > 0.5) {
       player.bob += dt * sp * 2.3;
@@ -2429,7 +2503,8 @@ function tick(dt) {
     }
     // which way the body faces: first person, where you look; third person, the way you walk, and the way the
     // camera looks while aiming, blocking or fighting (it turns quickly to face there)
-    if (!view3) player.face = input.yaw;
+    if (player.climb) player.face = Math.atan2(-player.climb.nx, -player.climb.nz);
+    else if (!view3) player.face = input.yaw;
     else {
       const fight = player.aiming || player.blocking || player.swing > 0 || cmd.firePressed || cmd.fire || time - (player.firedT ?? -9) < 0.6;
       const want = fight ? input.yaw : ml > 0.15 ? Math.atan2(mx, mz) : player.face;
@@ -2438,7 +2513,7 @@ function tick(dt) {
       else player.face += Math.max(-TP.turn * dt, Math.min(TP.turn * dt, d));
     }
     player.yaw = player.face;
-    if (cmd.firePressed) attack();
+    if (cmd.firePressed && !player.climb) attack();
     // leaning: slide the eye sideways, but never into a wall
     player.lean += (cmd.lean - player.lean) * Math.min(1, dt * 10);
     let off = player.lean * LEAN.dist;
@@ -2446,7 +2521,7 @@ function tick(dt) {
     for (let i = 0; i < 6 && Math.abs(off) > 0.01 && blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h); i++) off *= 0.6;
     if (Math.abs(off) <= 0.01 || blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h)) off = 0;
     player.leanOff += (off - player.leanOff) * Math.min(1, dt * 14);
-  } else { player.lean = 0; player.leanOff = 0; player.crouch = false; player.mantle = null; }
+  } else { player.lean = 0; player.leanOff = 0; player.crouch = false; player.mantle = null; player.climb = null; }
   // sword swing: the blow lands part-way through
   if (player.swing > 0) {
     player.swing = Math.max(0, player.swing - dt);
@@ -2511,11 +2586,11 @@ const bodyYaw = () => view3 ? player.face : input.yaw + input.free.x;
 const bodyPitch = () => view3 ? (player.aiming || time - (player.firedT ?? -9) < 1.4 ? input.pitch : 0) : input.pitch + input.free.y;
 function netTick() {
   if (!net || ++netT % 3) return;
-  const w = WEAPONS.indexOf(player.weapon) + (hasShield() ? 0 : 16), blk = player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2), wc = wornCode(player.worn);
+  const w = WEAPONS.indexOf(player.weapon) + (hasShield() ? 0 : 16), blk = player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, cr = player.climb ? 2 : player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2), wc = wornCode(player.worn);
   const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +bodyYaw().toFixed(3), +bodyPitch().toFixed(3), w, blk, cr, tc, ln, wc];   // partners see where the weapon points
   if (isHost()) {
     const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc, ln, wc]
-      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), (p.w || 0) + (p.noShield ? 16 : 0), p.blk || 0, p.crouch || 0, p.torch === false ? 0 : 1, p.lean || 0, wornCode(p.worn)]);
+      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), (p.w || 0) + (p.noShield ? 16 : 0), p.blk || 0, p.climb ? 2 : p.crouch ? 1 : 0, p.torch === false ? 0 : 1, p.lean || 0, wornCode(p.worn)]);
     net.send({ t: 's', sk: skeletons.map(snapSkeleton), pl });
   } else net.send({ t: 'p', p: me });
 }
@@ -2558,10 +2633,10 @@ function render(dt, cmd) {
   poseBowReload(unzoom);
   poseLongbow(ak, unzoom);
   held.setEnabled(!player.dead && !view3);
-  const w = player.weapon, swordOut = isMelee(w), shieldOut = shieldArm(w) && hasShield();
+  const onWall = !!player.climb, w = onWall ? 'rock' : player.weapon, swordOut = isMelee(w), shieldOut = !onWall && shieldArm(w) && hasShield(); poseClimb(onWall);
   const tk = player.torchK = player.torchK + ((player.torch ? 1 : 0) - player.torchK) * Math.min(1, dt * 7);
   // (with both hands on a weapon the torch hangs on the belt: it burns, out of view)
-  const torchUp = !shieldOut && !TWO_HANDS.has(w) && tk > 0.03 && !view3;
+  const torchUp = !shieldOut && !onWall && !TWO_HANDS.has(w) && tk > 0.03 && !view3;
   const shieldTorch = shieldOut && tk > 0.5 && !view3;
   shTorch.setEnabled(shieldTorch);
   const flameHolder = shieldTorch ? shTorch : torchHand;
@@ -2613,7 +2688,7 @@ function render(dt, cmd) {
     selfAv.root.setEnabled(true);
     selfAv.root.scaling.setAll(BODY);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon), noShield: !hasShield(),
-      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz), vx: player.vx, vz: player.vz }, dt, time, true);
+      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, climb: !!player.climb, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz), vx: player.vx, vz: player.vz }, dt, time, true);
     // too close (backed against a wall): step out of the camera's way rather than fill the screen
     if (view3 && camDist < TP.near && !mirrored) selfAv.root.setEnabled(false);
   } else selfAv.root.setEnabled(false);
@@ -3292,7 +3367,7 @@ function onHostMessage(m, from) {
   const rp = remotes.get(from);
   if (m.t === 'p' && rp) {
     const wasUp = rp.blk;
-    let tc, wc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1, rp.lean = 0, wc = 0] = m.p; dressRemote(rp, wc); rp.torch = tc !== 0; rp.noShield = rp.w >= 16; rp.w %= 16;      // (16 and up: no shield)
+    let tc, wc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1, rp.lean = 0, wc = 0] = m.p; dressRemote(rp, wc); rp.climb = rp.crouch === 2; if (rp.climb) rp.crouch = 0; rp.torch = tc !== 0; rp.noShield = rp.w >= 16; rp.w %= 16;      // (16 and up: no shield)
     if (rp.blk === 1 && wasUp !== 1) rp.blkSince = stats.t;
   }
   else if (m.t === 'look' && rp) { relook(rp, lookOf(m.look)); net.send({ t: 'roster', roster: roster() }); }
@@ -3403,7 +3478,7 @@ function onGuestMessage(m) {
         continue;
       }
       const rp = remotes.get(id); if (!rp) continue;
-      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w: w % 16, noShield: w >= 16, blk, crouch, torch: tc !== 0, lean }); dressRemote(rp, wc);
+      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w: w % 16, noShield: w >= 16, blk, crouch: crouch === 1 ? 1 : 0, climb: crouch === 2, torch: tc !== 0, lean }); dressRemote(rp, wc);
     }
   }
   else if (m.t === 'ev') {
@@ -3480,9 +3555,9 @@ window.__cata = { fx,
   scene, engine, get player() { return player; }, get skeletons() { return skeletons; }, get state() { return state; }, level, input,
   begin, fire, tick: (n = 1) => { for (let i = 0; i < n; i++) tick(DT); }, setState, newGame, wake: sk => wake(sk, world()),
   hit: (sk, zone, dmg, dir = new Vector3(0, 0, 1)) => authHit(myId, sk, zone, dir, new Vector3(sk.x, sk.h + 1.2, sk.z), dmg),
-  rollArmour, makeAvatar: (id, look, worn) => createAvatar(scene, M, id, 'test', $('hud'), { look, ground: groundAt, worn }), putOn, takeOff,
+  rollArmour, get climb() { return player.climb; }, canClimb: (x, z) => canClimb(level, player, x, z), makeAvatar: (id, look, worn) => createAvatar(scene, M, id, 'test', $('hud'), { look, ground: groundAt, worn }), putOn, takeOff,
   aimDir: (x, y, z) => aimDir(x, y, z), get aimPivot() { return aimPivot; },
-  setView, get view3() { return view3; },
+  draw: (dt = 1 / 30) => { render(dt); camera.computeWorldMatrix(true); }, setView, get view3() { return view3; },
   get fireBolts() { return fireBolts.map(f => ({ state: f.state, light: +f.light.intensity.toFixed(2), t: +f.t.toFixed(2) })); },
   look(yaw, pitch) { input.yaw = yaw; input.pitch = pitch; render(0); camera.computeWorldMatrix(true); },
   // point the camera at a world position (for tests)

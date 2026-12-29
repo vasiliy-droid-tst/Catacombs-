@@ -372,7 +372,7 @@ export function updateSkeleton(sk, dt, world) {
   if (sk.ward > 0 && (sk.ward -= dt) <= 0) sk.body.vuln = 1;
   const ab = abilities(sk.body);
   const dx = player.x - sk.x, dz = player.z - sk.z, dist = Math.hypot(dx, dz);
-  const sees = !player.dead && dist < seeRange(player) && lineOfSight(level, sk.x, sk.z, player.x, player.z) && Math.abs(player.h - sk.h) < 2.2;
+  const sees = !player.dead && dist < seeRange(player) && lineOfSight(level, sk.x, sk.z, player.x, player.z) && Math.abs(player.h - sk.h) < (st.ranged || st.caster || st.mage ? 9 : 2.2);      // (whoever shoots can see you up on a wall)
 
   if (sk.state === 'dormant') {
     if (sees && dist < (st.wakeDist ?? SK.wakeDist) * (player.hush ? 0.5 : 1)) wake(sk, world);

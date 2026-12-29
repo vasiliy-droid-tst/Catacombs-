@@ -703,10 +703,11 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       if (speed > 0.3) { const kk = Math.min(1, dt * 9); a.df = lerp(a.df ?? 1, snap && target.vx == null ? 1 : (vx * syaw + vz * cyaw) / speed, kk); a.ds = lerp(a.ds || 0, snap && target.vx == null ? 0 : (vx * cyaw - vz * syaw) / speed, kk); }
       const down = target.down ?? target.dead;
       const sw = target.w !== 0 && target.w !== 7 && !!target.w;
-      setWeapon(target.w || 0, !!target.noShield);
-      setTorch(target.torch !== false);
+      const onRock = !!target.climb && !down; setWeapon(onRock ? 8 : target.w || 0, onRock || !!target.noShield);
+      setTorch(target.torch !== false && !onRock);
+      a.rock = lerp(a.rock || 0, onRock ? 1 : 0, Math.min(1, dt * 9)); if (onRock) a.way = (a.way || 0) + Math.hypot(a.cur.h - h0, mx0 * k, mz0 * k);
       a.crouchK = lerp(a.crouchK || 0, target.crouch && !down ? 1 : 0, Math.min(1, dt * 10));
-      a.air = lerp(a.air || 0, !down && Math.abs(a.vh) > 1.3 ? 1 : 0, Math.min(1, dt * 9));
+      a.air = lerp(a.air || 0, !down && !onRock && Math.abs(a.vh) > 1.3 ? 1 : 0, Math.min(1, dt * 9));
       // weapon raised while aiming or just after a shot; otherwise carried low
       // crossbow reload: from the shot until it is loaded again (seconds), and its string and bolt
       const xbReload = target.w === 0 && !down ? time - (target.firedT ?? -99) : 99;
@@ -764,7 +765,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           const dh = [-1, 1].map((sx, i) => {
             const lx = sx * GE.hx + body.position.x, lz = -Math.sin(i ? hipR : hipL) * 0.85 * LK;
             const gx = a.cur.x + (lx * cy + lz * sy) * root.scaling.x, gz = a.cur.z + (-lx * sy + lz * cy) * root.scaling.x;
-            return Math.max(-0.45, Math.min(0.45, ground(gx, gz) - a.cur.h)) / root.scaling.y;
+            const d = ground(gx, gz) - a.cur.h; return d < -0.9 ? 0 : Math.max(-0.45, Math.min(0.45, d)) / root.scaling.y;      // (far below: it stands on a rock shelf)
           });
           const drop = Math.min(0, dh[0], dh[1]);
           a.drop = lerp(a.drop || 0, drop, Math.min(1, dt * 12));
@@ -868,7 +869,18 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           }
         }
       }
-      spot.visibility = 0.62 * (1 - air) * (1 - Math.min(1, Math.abs(a.drop || 0) * 4)); spot.position.y = 0.012 + (a.drop || 0);
+      if (a.rock > 0.01 && !down) {
+        // on a wall: hand over hand, a knee drawn up under the hand that reaches; pressed against the rock
+        const q = a.rock, u = (a.way || 0) / 1.1; body.position.z = 0.1 * q;
+        for (const [i, sd] of ['L', 'R'].entries()) {
+          const sx = i ? 1 : -1, r = 0.5 + 0.5 * Math.sin((u + i * 0.5) * Math.PI * 2), A = arms[sd], g = legs[sd], rot = A.sh.rotation;
+          rot.set(lerp(rot.x, -2.25 - r * 0.6, q), lerp(rot.y, 0, q), lerp(rot.z, sx * 0.28, q)); A.el.rotation.x = lerp(A.el.rotation.x, -1.0 + r * 0.75, q);
+          const up = 1 - r, h = -0.35 - up * 0.85, kn = 0.75 + up * 0.85, turn = rotY(sx * 0.35);
+          set(g.hip, Quaternion.Slerp(g.hip.rotationQuaternion, mul(turn, rotX(h)), q)); set(g.knee, Quaternion.Slerp(g.knee.rotationQuaternion, rotX(kn), q)); set(g.ankle, Quaternion.Slerp(g.ankle.rotationQuaternion, rotX(-0.25), q));
+        }
+        drawSkirt(legs.L.hip.rotationQuaternion, legs.R.hip.rotationQuaternion, 0);
+      }
+      spot.visibility = (a.cur.h - (ground ? ground(a.cur.x, a.cur.z) : a.cur.h) > 0.6 ? 0 : 0.62) * (1 - a.rock) * (1 - air) * (1 - Math.min(1, Math.abs(a.drop || 0) * 4)); spot.position.y = 0.012 + (a.drop || 0);
       // from a distance: a few thousand triangles instead of tens of thousands, and the cloak redrawn less often
       const cam = scene.activeCamera?.globalPosition, dist2 = cam ? (cam.x - a.cur.x) ** 2 + (cam.z - a.cur.z) ** 2 : 0;
       if (isFar ? dist2 < 11 ** 2 : dist2 > 12.5 ** 2) { isFar = !isFar; far(isFar); }
