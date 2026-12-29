@@ -172,7 +172,7 @@ export function updateBoss(sk, dt, world, target) {
     if (sk.t2 <= 0) { sk.state = 'chase'; sk.cd = 0.4; }
   } else if (sk.state === 'windup') {
     sk.t2 -= dt;
-    turn(face, sk.act === 'overhead' ? 0.7 : sk.act === 'thrust' ? (sk.kind !== 'knight' && sk.t2 < 0.28 ? 0 : 1.4) : 0.9);      // (the trident's aim is set a moment before it comes: step aside)
+    turn(face, sk.act === 'overhead' ? 0.7 : sk.act === 'thrust' ? (sk.t2 < 0.28 ? 0 : 1.4) : 0.9);      // (the point's aim is set a moment before it comes: step aside)
     if (sk.act === 'quake') { sk.leapTo = { x: p.x, z: p.z }; }
     if (sk.t2 <= 0) {
       strike(sk);
@@ -321,7 +321,7 @@ export function bossDying(sk) {
 }
 
 // ------------------------------------------------------------------ the knight's poses
-// nodes as for the other two-legged dead; the sword hangs off the right forearm and points along the fist
+// (of all three great foes: a pose for each moment of each blow, laid over the body by fleshPose)
 export function animateBoss(sk, dt, moving, level) {
   const N = sk.nodes, t = sk.t;
   if (sk.body.dead) return;
@@ -364,8 +364,8 @@ export function animateBoss(sk, dt, moving, level) {
     else if (st === 'spin') { shR = [1.5, 0, 1.0]; elR = -0.1; shL = [1.4, 0, -1.1]; elL = -0.1; spineY = -0.3; hipsY = 0.88; knL = knR = 0.3; blade = -0.5; }
     else if (st === 'recover') { const r = ease(k); spineX = 0.4 * (1 - r) + 0.08; headX = 0.4 * (1 - r) + Math.sin(t * 5) * 0.1 * (1 - r); shR = [0.6, 0, 0.4]; elR = -0.3; hipsY = 0.85 + 0.1 * r; }
   }
-  // the other two (bodies of flesh: flesh.js) add what is only theirs, and move by recordings where they walk
-  if (sk.rig) {
+  // what only some of them do; and where they walk they move by recordings
+  {
     let legs = st === 'chase' ? 0 : 1, arms = legs, jaw = 0.06 + 0.04 * Math.sin(t * 1.7);
     if (act === 'spout' || act === 'call' || act === 'rain') {
       const up = st === 'windup' ? ease(Math.min(1, k * 1.5)) : st === 'strike' ? 1 - ease(k) : 0, thump = st === 'strike' ? ease(Math.min(1, k * 1.6)) : st === 'recover' ? 1 - ease(k) : 0;
@@ -382,24 +382,6 @@ export function animateBoss(sk, dt, moving, level) {
     }
     if (st === 'roar') jaw = 0.8; else if (st === 'windup' || st === 'strike') jaw = Math.max(jaw, 0.35); else if (st === 'broken') jaw = 0.45;
     fleshPose(sk, dt, moving, { hipsY, spineX, spineY, spineZ, headX, shL, elL, shR, elR, hipL, knL, hipR, knR, blade, legs, arms, jaw }, level);
-    return;
-  }
-  // breathing under the plate; the cape doesn't move (it's sculpted), the plume sways with the head
-  const breath = Math.sin(t * 1.4);
-  N.spine.scaling.set(1 + breath * 0.008, 1, 1 + breath * 0.018);
-  N.hips.position.y = hipsY;
-  N.spine.rotation.set(spineX, spineY, spineZ);
-  N.head.rotation.set(headX, -spineY * 0.5, headZ);
-  N.shoulderL.rotation.set(-shL[0], shL[1], shL[2]); N.elbowL.rotation.x = elL;
-  N.shoulderR.rotation.set(-shR[0], shR[1], shR[2]); N.elbowR.rotation.x = elR;
-  N.hipL.rotation.x = hipL; N.kneeL.rotation.x = knL;
-  N.hipR.rotation.x = hipR; N.kneeR.rotation.x = knR;
-  if (sk.blade) { if (st === 'dormant' || st === 'broken') { sk.blade.rotation.set(-Math.PI / 2 + blade, 0, 0); sk.tiltA = 2.4; } else { const a = tilt(sk); sk.tiltA = sk.tiltA == null ? a : sk.tiltA + (a - sk.tiltA) * (1 - Math.exp(-dt * (st === 'strike' ? 26 : 9))); sk.blade.rotation.set(sk.tiltA + shR[0] - elR - spineX, 0, 0); } }
-  // eyes burn brighter in the wind-up; the blade glows in the second phase (and flares as a blow comes)
-  for (const e of sk.eyes) e.scaling.set(1.6 * (st === 'windup' ? 1.4 : 1), 0.6, 0.6);
-  if (sk.bladeMesh) {
-    const glow = sk.phase2 ? 0.55 + 0.25 * Math.sin(t * 9) + (st === 'windup' || st === 'strike' || st === 'spin' ? 0.3 : 0) : (st === 'windup' ? 0.18 * k : 0);
-    sk.bladeMesh.material.emissiveColor.set(1 * glow, 0.62 * glow, 0.18 * glow);
   }
 }
 
@@ -407,6 +389,7 @@ export function animateBoss(sk, dt, moving, level) {
 // over the shoulder, until there is a use for it
 function tilt(sk) {
   const st = sk.state, act = sk.act, rest = sk.kind === 'drowned' ? 0.1 : sk.kind === 'ember' ? -0.55 : 0.6, k = sk.t2max ? Math.min(1, Math.max(0, 1 - sk.t2 / sk.t2max)) : 0;
+  if (sk.kind === 'knight' && (st === 'dormant' || (st === 'rising' && k < 0.4))) return 2.15;      // (he sleeps kneeling over his sword)
   if (st === 'broken') return 1.75; if (st === 'stagger') return 0.9; if (st === 'leap') return -1.5;
   if (st === 'spin') return act === 'breath' ? 2.1 : 1.57;
   if (st === 'roar') return 0.1; if (st === 'jump') return -0.35;
@@ -433,13 +416,28 @@ function fleshPose(sk, dt, moving, P, level) {
     hips: [Qe(0, 0, 0), F.legs], hipL: [Qe(P.hipL, 0, -0.1), F.legs], kneeL: [rotX(P.knL), F.legs], ankleL: [Qe(-P.hipL - P.knL, 0, 0.1), F.legs], toeL: [Qe(0, 0, 0), F.legs], hipR: [Qe(P.hipR, 0, 0.1), F.legs], kneeR: [rotX(P.knR), F.legs], ankleR: [Qe(-P.hipR - P.knR, 0, -0.1), F.legs], toeR: [Qe(0, 0, 0), F.legs] };
   for (const b in over) Quaternion.SlerpToRef(Q[B[b]], over[b][0], over[b][1], Q[B[b]]);
   for (const b of BONES) { const n = N[NODE[b]]; if (!n || n.metadata?.loose) continue; const q = n.rotationQuaternion; if (k === 1) q.copyFrom(Q[B[b]]); else Quaternion.SlerpToRef(q, Q[B[b]], k, q); }
-  const y = (0.905 + mix.p.y) * (1 - F.legs) + (P.hipsY - 0.03) * F.legs, hp = N.hips.position; hp.y += (y - hp.y) * k; hp.x += (mix.p.x * (1 - F.legs) - hp.x) * k; hp.z += (mix.p.z * (1 - F.legs) - hp.z) * k;
+  // (the hips are as high as the straighter leg holds them, so that no pose sinks the feet into the floor; in a leap the pose decides)
+  const legUp = (h, n) => 0.095 + 0.43 * Math.cos(h) + 0.405 * Math.cos(h + n), stand = st === 'jump' ? P.hipsY - 0.03 : Math.max(legUp(P.hipL, P.knL), legUp(P.hipR, P.knR));
+  const y = (0.905 + mix.p.y) * (1 - F.legs) + stand * F.legs, hp = N.hips.position; hp.y += (y - hp.y) * k; hp.x += (mix.p.x * (1 - F.legs) - hp.x) * k; hp.z += (mix.p.z * (1 - F.legs) - hp.z) * k;
   if (N.jaw?.rotationQuaternion && !N.jaw.metadata?.loose) Quaternion.SlerpToRef(N.jaw.rotationQuaternion, rotX(P.jaw), k, N.jaw.rotationQuaternion);
   // the weapon keeps its own tilt whatever the arm does (0 upright, π/2 level before him), and swings from one to the next
   if (sk.blade) { const a = tilt(sk); F.tilt = F.tilt == null ? a : F.tilt + (a - F.tilt) * (st === 'strike' ? 1 - Math.exp(-dt * 26) : 1 - Math.exp(-dt * 9)); sk.blade.rotation.set(F.tilt + P.shR[0] * Math.max(F.arms, 0.85) - P.elR * Math.max(F.arms, 0.85) - P.spineX * F.arms, 0, 0); }
+  if (N.capeA) cape(sk, dt, F, P);
   for (const e of sk.eyes) e.scaling.setAll((st === 'windup' ? 1.5 : 1) * (1 + Math.sin(t * 5) * 0.08));
   // the fire in him: low while he rests, blazing when enraged or drawing breath (the weapon's head glows with it)
   const heat = st === 'dormant' ? 0.25 : (sk.phase2 ? 1.5 : 0.8) + 0.2 * Math.sin(t * 3) + (st === 'windup' ? 0.6 : st === 'roar' ? 0.9 : st === 'broken' ? -0.5 : 0);
   if (sk.kind === 'ember' && sk.body3?.material.emissiveTexture) sk.body3.material.emissiveTexture.level = Math.max(0.1, heat);
-  if (sk.bladeMesh) { const h = sk.kind === 'ember' ? heat : (sk.phase2 ? 0.55 + 0.25 * Math.sin(t * 6) : 0) + (st === 'windup' ? 0.35 : 0), c = sk.kind === 'ember' ? [0.75, 0.26, 0.05] : [0.1, 0.65, 0.75]; sk.bladeMesh.material.emissiveColor.set(c[0] * h, c[1] * h, c[2] * h); }
+  if (sk.kind === 'knight') {
+    // the blade takes fire in the second phase; in either it brightens as a blow is drawn back, whitest just before it falls: the moment to hop
+    const w = sk.t2max ? Math.min(1, Math.max(0, 1 - sk.t2 / sk.t2max)) : 0, h = (sk.phase2 ? 0.4 + 0.15 * Math.sin(t * 9) : 0) + (st === 'windup' ? 0.15 + 0.75 * w ** 3 : st === 'strike' || st === 'spin' || st === 'jump' ? 0.35 : 0);
+    sk.bladeMesh.material.emissiveColor.set(h, 0.6 * h, 0.18 * h);
+  } else if (sk.bladeMesh) { const h = sk.kind === 'ember' ? heat : (sk.phase2 ? 0.55 + 0.25 * Math.sin(t * 6) : 0) + (st === 'windup' ? 0.35 : 0), c = sk.kind === 'ember' ? [0.75, 0.26, 0.05] : [0.1, 0.65, 0.75]; sk.bladeMesh.material.emissiveColor.set(c[0] * h, c[1] * h, c[2] * h); }
+}
+// the knight's cape: two joints that hang straight down when he bends, trail behind when he moves, and swing out when he turns
+function cape(sk, dt, F, P) {
+  const N = sk.nodes, st = sk.state, t = sk.t, C = F.cape ||= { a: 0.05, b: 0, z: 0, yaw: sk.yaw }, e = Math.min(1, dt * 5);
+  let turn = sk.yaw - C.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); C.yaw = sk.yaw; const spin = dt > 0 ? Math.max(-1, Math.min(1, turn / dt * 0.12)) : 0;
+  const v = Math.min(3, F.v), air = st === 'jump' ? 0.55 : 0, bend = P.spineX * F.arms, blow = Math.sin(t * 1.3) * 0.02 + Math.sin(t * 6.1) * 0.02 * v;
+  C.a += (0.03 + v * 0.055 + air + Math.abs(spin) * 0.3 + blow - C.a) * e; C.b += (v * 0.07 + air - bend * 0.85 + Math.abs(spin) * 0.35 + blow * 1.6 - C.b) * e; C.z += (-spin * 0.35 - C.z) * e;
+  N.capeA.rotation.set(C.a, 0, C.z * 0.5); N.capeB.rotation.set(C.b, 0, C.z);
 }

@@ -1,6 +1,6 @@
 // One bending skin per creature: the bodies of bodies.js (made offline from MakeHuman) on the joints of skeleton.js.
 // The mesh and the picture of a kind are shared by all of that kind; each creature has its own bones.
-import { Mesh, VertexData, Vector3, StandardMaterial, Texture, Color3 } from '../vendor/babylon.js';
+import { Mesh, VertexData, Vector3, StandardMaterial, Texture, DynamicTexture, Color3 } from '../vendor/babylon.js';
 import { BODIES } from './bodies.js';
 
 const raw = (s, T) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new T(u.buffer); };
@@ -20,6 +20,16 @@ function points(kind) {
   if (!K.P) { const p = raw(K.p, Uint16Array), m = raw(K.m, Int8Array); K.P = Float32Array.from(p, (v, i) => K.lo[i % 3] + v / 65535 * K.sz[i % 3]); K.N = Float32Array.from(m, v => v / 127); }
   return K;
 }
+// what polished metal mirrors: a dark hall with a band of torchlight in it (a small picture drawn once, seen by the way a surface faces)
+let shineTex = null;
+export function sheen(scene) {
+  if (shineTex) return shineTex;
+  const S = 128, t = shineTex = new DynamicTexture('sheen', { width: S, height: S }, scene, true), c = t.getContext(), g = c.createLinearGradient(0, 0, 0, S);
+  for (const [k, v] of [[0, '#3a3024'], [0.2, '#8a7350'], [0.3, '#fff0c8'], [0.36, '#a07c48'], [0.5, '#2a2018'], [0.72, '#0c0a0a'], [0.86, '#3a2614'], [1, '#120c08']]) g.addColorStop(k, v);
+  c.fillStyle = g; c.fillRect(0, 0, S, S);
+  for (const [x, y, r, a] of [[0.24, 0.3, 0.2, 0.8], [0.8, 0.42, 0.13, 0.45]]) { const q = c.createRadialGradient(x * S, y * S, 0, x * S, y * S, r * S); q.addColorStop(0, `rgba(255,236,190,${a})`); q.addColorStop(1, 'rgba(255,220,150,0)'); c.fillStyle = q; c.fillRect(0, 0, S, S); }
+  t.update(); t.coordinatesMode = Texture.SPHERICAL_MODE; return t;
+}
 const mats = new Map();
 // (n: which of a few shades, so that no two standing together look quite alike)
 const SHADE = [[1, 1, 1], [0.86, 0.88, 0.8], [0.96, 0.86, 0.8], [0.8, 0.84, 0.88]];
@@ -28,6 +38,7 @@ export function bodyMat(scene, kind, n = 0) {
   if (n) { const c = bodyMat(scene, kind).clone('body-' + key); c.diffuseColor = new Color3(...SHADE[n]); mats.set(key, c); return c; }
   const m = new StandardMaterial('body-' + kind, scene); m.diffuseTexture = new Texture('img/body-' + kind + '.webp', scene); m.diffuseTexture.anisotropicFilteringLevel = 4;
   m.specularColor = new Color3(0.09, 0.09, 0.08); m.specularPower = 22; m.maxSimultaneousLights = 10; mats.set(key, m);
+  if (kind === 'knight') { m.specularColor = new Color3(0.4, 0.29, 0.12); m.specularPower = 32; m.reflectionTexture = sheen(scene); m.reflectionColor = new Color3(0.1, 0.078, 0.035); }      // (plate all over)
   if (kind === 'ember') { m.emissiveTexture = new Texture('img/glow-ember.webp', scene); m.emissiveColor = new Color3(0, 0, 0); }      // (fire under its skin)
   return m;
 }

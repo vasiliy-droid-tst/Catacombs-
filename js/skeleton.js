@@ -6,7 +6,7 @@ import { heightAt, cellOf, wayOn, hotBetween, wallAt, isWall, isWalkable, lineOf
 import { moveBody, settle } from './physics.js';
 import { follow, TRIBE } from './tactics.js';
 import { buildBones, zombieMats } from './models.js';
-import { buildSpider, buildArcherGear, buildKnight, addArmor, buildBat, buildLurker } from './bestiary.js';
+import { buildSpider, buildArcherGear, addArmor, buildBat, buildLurker } from './bestiary.js';
 import { dress } from './humans.js';
 import { TRIMS, swing } from './trims.js';
 import { bodyMesh, bodyOf, measure, bodyMat, ORDER, ARM_OUT, boneParent } from './flesh.js';
@@ -175,28 +175,8 @@ function buildSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}
     place(sk);
     return sk;
   }
-  const [shW, hipW, bulk] = SHAPE[kind] || SHAPE.skeleton;
-  if (kind !== 'knight') { buildWalker(scene, M, sk, glow, kind, bulk); place(sk); return sk; }
-  const hips = new TransformNode('hips', scene); hips.parent = root; hips.position.y = 0.95;
-  const spine = new TransformNode('spine', scene); spine.parent = hips;
-  const neck = new TransformNode('neck', scene); neck.parent = spine; neck.position.y = 0.62;
-  const head = new TransformNode('head', scene); head.parent = neck; head.position.y = 0.1;
-  const N = sk.nodes;
-  Object.assign(N, { hips, spine, neck, head });
-  for (const [side, sx] of [['L', -1], ['R', 1]]) {
-    const sh = new TransformNode('shoulder' + side, scene); sh.parent = spine; sh.position.set(sx * shW, 0.56, 0);
-    const el = new TransformNode('elbow' + side, scene); el.parent = sh; el.position.y = -0.3;
-    const hp = new TransformNode('hip' + side, scene); hp.parent = hips; hp.position.set(sx * hipW, -0.02, 0);
-    const kn = new TransformNode('knee' + side, scene); kn.parent = hp; kn.position.y = -0.45;
-    N['shoulder' + side] = sh; N['elbow' + side] = el; N['hip' + side] = hp; N['knee' + side] = kn;
-  }
-
-  buildKnight(scene, M, sk, glow);
-
-  zones(scene, sk, bulk, spine);
-  bake(root, scene);       // a few meshes per joint instead of dozens of pieces
-  place(sk);
-  return sk;
+  const [, , bulk] = SHAPE[kind] || SHAPE.skeleton;
+  buildWalker(scene, M, sk, glow, kind, bulk); place(sk); return sk;
 }
 
 const bodyKind = k => k === 'bowman' ? 'bandit' : k;
@@ -227,13 +207,15 @@ function buildWalker(scene, M, sk, glow, kind, bulk) {
     TRIMS[kind](scene, M, gear, glow, P);
   }
   if (sk.armored) { P.head = P.face; addArmor(scene, M, gear); }
+  if (P.capeA) { N.capeA = P.capeA; N.capeB = P.capeB; }
   sk.bow = gear.bow; sk.orb = gear.orb; sk.plates = gear.plates; if (gear.blade) { sk.blade = gear.blade; sk.bladeMesh = gear.bladeMesh; }
   // melted together in the pose the body was made in: arms held out
   if (!bony) for (const [s, x] of [['L', -1], ['R', 1]]) Quaternion.RotationAxisToRef(new Vector3(0, 0, 1), x * ARM_OUT, N['shoulder' + s].rotationQuaternion);
-  const joints = [...ORDER.map(b => N[NODE[b]]), ...(bony ? [] : [N.gripL, N.gripR])], skip = new Set([...(sk.plates ? Object.values(sk.plates) : []), ...(sk.bow ? [sk.bow.grip] : []), ...(sk.blade ? [sk.blade] : [])]);
+  const joints = [...ORDER.map(b => N[NODE[b]]), ...(bony ? [] : [N.gripL, N.gripR]), ...(N.capeA ? [N.capeA, N.capeB] : [])], skip = new Set([...(sk.plates ? Object.values(sk.plates) : []), ...(sk.bow ? [sk.bow.grip] : []), ...(sk.blade ? [sk.blade] : [])]);
   const sideOf = j => j === N.elbowL || j === N.kneeL ? 'L' : 'R';
   const weigh = (m, own, x, y, z) => {
     const h = m.metadata?.hang; if (h) return swing(N, h, x, y);
+    if (m.metadata?.cape) { const a = smooth(1.46, 1.18, y), b = smooth(1.02, 0.66, y); return [[N.chest, 1 - a], [N.capeA, a * (1 - b)], [N.capeB, a * b]]; }      // (from the shoulders, then swinging free)
     if (own && (own === N.gripL || own === N.gripR)) return m.metadata?.fore ? [[N['elbow' + (own === N.gripL ? 'L' : 'R')], 1]] : null;      // (what it holds has a joint of its own: it can be dropped)
     if (!bony) return null;
     if (own === N.chest) { const f = smooth(1.08, 1.3, y); return [[N.chest, f], [N.spine, (1 - f) * 0.75], [N.hips, (1 - f) * 0.25 * smooth(1.05, 0.93, y)]]; }

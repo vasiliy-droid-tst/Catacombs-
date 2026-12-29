@@ -1,10 +1,9 @@
 // The deeper dead, sculpted like the rest (see models.js): cave spiders with their own eight-legged rig, gaunt ghouls,
-// skeleton archers' bows and quivers, swollen bloaters, robed necromancers, iron armour for any of the older kinds,
-// and the first great foe, the Golden Knight, with a blade as long as a man is tall.
+// skeleton archers' bows and quivers, swollen bloaters, robed necromancers, iron armour for any of the older kinds.
 // Everything hangs off the joints skeleton.js makes, and is baked into a few meshes per joint afterwards; pieces that
-// must stay apart (eyes, the bowstring, armour that can be knocked off, the knight's blade) are marked keep.
+// must stay apart (eyes, the bowstring, armour that can be knocked off) are marked keep.
 import { MeshBuilder, StandardMaterial, Color3, TransformNode, Mesh, VertexData } from '../vendor/babylon.js';
-import { V, deform, limb, tube, curve, bump, smooth, lathe, loft, bladeSection } from './shapes.js';
+import { V, deform, limb, tube, curve, bump, smooth, lathe } from './shapes.js';
 import { makeSurface } from './textures.js';
 import { gearMats } from './gear.js';
 
@@ -71,14 +70,6 @@ export function bestMats(scene) {
     orb: glowMat('nOrb', new Color3(0.35, 1, 0.5)),
     // archer: dark rag hood
     hood: surf(mk('aHood', new Color3(0.17, 0.15, 0.12), 0.03), 'cloth', { tile: 2 }),
-    // the golden knight
-    gilt: surf(mk('kGilt', new Color3(0.86, 0.64, 0.24), 0.9, 54), 'brushed', { tile: 2, strength: 1.6 }),
-    giltD: surf(mk('kGiltD', new Color3(0.55, 0.38, 0.12), 0.6, 40), 'hammered', { tile: 2, strength: 2 }),
-    mail: surf(mk('kMail', new Color3(0.4, 0.38, 0.35), 0.5, 30), 'hammered', { tile: 6, strength: 3 }),
-    crimson: surf(mk('kCloth', new Color3(0.42, 0.06, 0.06), 0.05), 'cloth', { tile: 3 }),
-    plume: mk('kPlume', new Color3(0.62, 0.08, 0.06), 0.05),
-    kEye: glowMat('kEye', new Color3(1, 0.85, 0.4)),
-    blade: mk('kBlade', new Color3(0.78, 0.76, 0.72), 1, 80),
     // bat: dark brown fur, thin leathery wings the torchlight shows through, red eyes
     fur: surf(mk('batFur', new Color3(0.2, 0.15, 0.12), 0.02), 'hair', { tile: 2 }),
     membrane: mk('batWing', new Color3(0.2, 0.13, 0.11), 0.15, 20),
@@ -93,7 +84,6 @@ export function bestMats(scene) {
   };
   BM.membrane.backFaceCulling = false; BM.membrane.emissiveColor = new Color3(0.03, 0.01, 0.01);
   BM.eelFin.backFaceCulling = false; BM.eelFin.alpha = 0.85;
-  BM.blade.specularColor = new Color3(1, 0.95, 0.85);
   return BM;
 }
 
@@ -227,98 +217,6 @@ export function addArmor(scene, M, sk) {
   }
   for (let i = 0; i < 2; i++) part(plate, torus(scene, 0.32 * wide, 0.012, 16), V(0, 0.18 - i * 0.045, 0), G.brass).scaling.z = 0.8;
   sk.plates = { head: helm, torso: plate };
-}
-
-// ------------------------------------------------------------------ the Golden Knight
-// sk.blade: the greatsword's joint (in the right hand); sk.bladeMesh: its steel, which catches fire in the second phase
-export function buildKnight(scene, M, sk, glow) {
-  const S = bestMats(scene), N = sk.nodes, { hips, spine, neck, head } = N;
-  // faulds: three overlapping bands round the hips, a mail skirt below, a crimson tabard front and back
-  for (let i = 0; i < 3; i++) part(hips, lathe(scene, 'kFauld', 0.08, t => 0.2 + 0.025 * i + 0.015 * t, { tess: 18, round: 0.2 }), V(0, 0.02 - i * 0.065, 0), i % 2 ? S.giltD : S.gilt).scaling.z = 0.78;
-  part(hips, lathe(scene, 'kMailSkirt', 0.22, t => 0.24 + 0.03 * t, { tess: 18 }), V(0, -0.24, 0), S.mail).scaling.z = 0.8;
-  for (const [z, s] of [[0.2, 1], [-0.2, -1]]) {
-    const tab = part(hips, box(scene, 0.22, 0.6, 0.012), V(0, -0.26, z), S.crimson);
-    deform(tab, (x, y, zz) => [x * (1 - 0.2 * smooth(0.2, -0.3, y)), y, zz + s * 0.012 * Math.cos(x * 20) + s * 0.03 * smooth(0, -0.3, y)]);
-    part(hips, box(scene, 0.23, 0.02, 0.016), V(0, -0.56, z + s * 0.012), S.gilt);
-  }
-  // cuirass: a broad chest with a central ridge and a plackart; a gorget at the neck
-  const cuir = part(spine, lathe(scene, 'kCuir', 0.62, t => 0.19 + 0.08 * smooth(0.0, 0.75, t) - 0.03 * smooth(0.9, 1, t), { tess: 22, round: 0.3 }), V(0, 0.31, 0), S.gilt);
-  cuir.scaling.z = 0.74;
-  deform(cuir, (x, y, z) => [x, y, z + (z > 0 ? 0.03 * Math.exp(-((x / 0.04) ** 2)) + 0.02 * bump(Math.abs(x), y, z, 0.1, 0.12, 0.2, 0.12) : 0)]);
-  part(spine, lathe(scene, 'kPlack', 0.2, t => 0.205 + 0.01 * t, { tess: 20, round: 0.2 }), V(0, 0.08, 0.008), S.giltD).scaling.z = 0.76;
-  for (let i = 0; i < 3; i++) part(spine, torus(scene, 0.27 - i * 0.025, 0.018, 18), V(0, 0.61 + i * 0.03, 0), S.gilt).scaling.z = 0.85;
-  // a lion's face embossed on the chest
-  const lion = part(spine, ball(scene, 0.11, 10), V(0, 0.4, 0.21), S.giltD); lion.scaling.set(1, 1.05, 0.35);
-  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; part(spine, cone(scene, 0.04, 0.025, 4), V(Math.cos(a) * 0.065, 0.4 + Math.sin(a) * 0.065, 0.205), S.gilt).rotation.set(Math.PI / 2, 0, a - Math.PI / 2); }
-  // a crimson cape from the shoulders to the calves, hanging in folds
-  const cape = part(spine, box(scene, 0.62, 1.35, 0.02), V(0, -0.1, -0.23), S.crimson);
-  deform(cape, (x, y, z) => [x * (1 + 0.25 * smooth(0.6, -0.6, y)), y, z - 0.03 * Math.cos(x * 14) * smooth(0.5, -0.4, y) - 0.06 * smooth(0.3, -0.6, y)]);
-  for (const sx of [-1, 1]) part(spine, ball(scene, 0.07, 8), V(sx * 0.22, 0.57, -0.17), S.gilt);
-  part(neck, limb(scene, 'kNeck', 0.14, 0.07, 0.08, { tess: 12 }), V(0, 0.02, 0), S.mail);
-  // the great helm: flat-topped, a visor slit with eyes burning inside, breaths, a crown of points and a crimson plume
-  const helm = part(head, lathe(scene, 'kHelm', 0.3, t => 0.125 + 0.012 * Math.sin(t * Math.PI) - 0.015 * smooth(0.85, 1, 1 - t), { tess: 22, round: 0.15 }), V(0, 0.1, 0), S.gilt);
-  helm.scaling.z = 1.08;
-  deform(helm, (x, y, z) => [x, y, z + (z > 0 ? 0.03 * Math.exp(-((x / 0.03) ** 2)) * smooth(-0.15, 0.05, y) : 0)]);
-  part(head, box(scene, 0.21, 0.022, 0.03), V(0, 0.13, 0.135), M.dark);
-  part(head, box(scene, 0.02, 0.1, 0.02), V(0, 0.07, 0.15), S.giltD);
-  for (const sx of [-1, 1]) {
-    const eye = keep(part(head, ball(scene, 0.022, 6), V(sx * 0.045, 0.13, 0.126), S.kEye));
-    eye.scaling.set(1.6, 0.6, 0.6); sk.eyes.push(eye); if (glow) glow.addIncludedOnlyMesh(eye);
-    for (let i = 0; i < 3; i++) part(head, box(scene, 0.01, 0.006, 0.02), V(sx * (0.04 + i * 0.022), 0.03, 0.128 - i * 0.008), M.dark);
-  }
-  part(head, torus(scene, 0.25, 0.022, 22), V(0, 0.255, 0), S.giltD).scaling.z = 1.08;
-  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; part(head, cone(scene, 0.07, 0.04, 4), V(Math.sin(a) * 0.12, 0.29, Math.cos(a) * 0.13), S.gilt); }
-  const plume = []; for (let i = 0; i <= 10; i++) { const t = i / 10; plume.push(V(0, 0.27 + Math.sin(t * 2.4) * 0.14, 0.02 - t * 0.38)); }
-  part(head, tube(scene, 'kPlume', plume, t => 0.03 * (1 - t * 0.7) + 0.02 * Math.sin(t * Math.PI), 8), null, S.plume).scaling.x = 0.55;
-  N.jaw = node(scene, 'kJaw', head);
-  // arms: layered pauldrons, rerebrace, couter, vambrace and gauntlets
-  for (const side of ['L', 'R']) {
-    const sh = N['shoulder' + side], el = N['elbow' + side], sx = side === 'L' ? -1 : 1;
-    for (let i = 0; i < 3; i++) {
-      const p = part(sh, half(scene, 0.3 - i * 0.05, 14), V(sx * 0.03, 0.04 - i * 0.065, 0), i % 2 ? S.giltD : S.gilt);
-      p.scaling.set(1, 0.62, 1.05); p.rotation.z = -sx * (0.25 + i * 0.12);
-    }
-    part(sh, cone(scene, 0.09, 0.05, 5), V(sx * 0.07, 0.12, 0), S.gilt).rotation.z = -sx * 0.4;
-    part(sh, limb(scene, 'kRere', 0.28, 0.07, 0.06, { tess: 12 }), V(0, -0.16, 0), S.mail);
-    part(sh, lathe(scene, 'kRereP', 0.2, t => 0.068 - 0.006 * t, { tess: 12, round: 0.2 }), V(0, -0.17, 0), S.gilt);
-    const couter = part(el, ball(scene, 0.11, 10), V(0, 0, -0.01), S.gilt); couter.scaling.z = 0.8;
-    part(el, cone(scene, 0.05, 0.06, 5), V(0, 0, -0.07), S.giltD).rotation.x = -Math.PI / 2;
-    part(el, lathe(scene, 'kVam', 0.24, t => 0.058 - 0.014 * t, { tess: 12, round: 0.2 }), V(0, -0.14, 0), S.gilt);
-    part(el, lathe(scene, 'kCuff', 0.07, t => 0.064 + 0.01 * t, { tess: 12, round: 0.1 }), V(0, -0.255, 0), S.giltD);
-    const palm = part(el, box(scene, 0.085, 0.08, 0.05), V(0, -0.31, 0.006), S.gilt); palm.rotation.x = 0.1;
-    fingers(scene, el, S.giltD, { y: -0.34, width: 0.065, len: 0.085, r: 0.013, curl: side === 'R' ? 1.25 : 0.6, z: 0.016 });
-  }
-  // legs: cuisses, knee cops with a fan, greaves, pointed sabatons
-  for (const side of ['L', 'R']) {
-    const hp = N['hip' + side], kn = N['knee' + side], sx = side === 'L' ? -1 : 1;
-    part(hp, limb(scene, 'kCuisse', 0.44, 0.085, 0.068, { bulge: 0.06, tess: 12 }), V(0, -0.22, 0), S.gilt);
-    const poleyn = part(kn, ball(scene, 0.12, 10), V(0, 0, 0.02), S.gilt); poleyn.scaling.set(0.95, 0.9, 0.85);
-    part(kn, half(scene, 0.11, 8), V(sx * 0.055, 0, 0.0), S.giltD).rotation.z = -sx * Math.PI / 2;
-    part(kn, lathe(scene, 'kGreave', 0.4, t => 0.06 + 0.012 * Math.exp(-(((t - 0.25) / 0.2) ** 2)) - 0.01 * t, { tess: 12, round: 0.2 }), V(0, -0.22, 0), S.gilt);
-    const sab = part(kn, ball(scene, 0.16, 10), V(0, -0.455, 0.055), S.gilt); sab.scaling.set(0.62, 0.42, 1.6);
-    deform(sab, (x, y, z) => [x * (1 - 0.5 * smooth(0.0, 0.08, z)), y, z]);
-    for (let i = 0; i < 3; i++) part(kn, torus(scene, 0.09, 0.008, 10), V(0, -0.445, 0.02 + i * 0.03), S.giltD).scaling.set(0.7, 1, 0.5);
-  }
-  // the greatsword: 1.45 m of steel (2.2 m at the knight's size), a wide guard curling towards the blade, a long grip,
-  // a gilt pommel. Built along +y in its own joint, which points it forward out of the right fist.
-  const bl = node(scene, 'kBladeN', N.elbowR, V(0, -0.34, 0.02), V(-Math.PI / 2, 0, 0));
-  const G = gearMats(scene);
-  part(bl, lathe(scene, 'kGrip', 0.34, t => 0.022 + 0.003 * Math.sin(t * Math.PI * 4), { tess: 10, round: 0.1 }), V(0, 0.0, 0), G.dleather);
-  const pom = part(bl, ball(scene, 0.07, 10), V(0, -0.2, 0), S.gilt); pom.scaling.set(1, 1.2, 0.7);
-  const gq = []; for (let i = 0; i <= 14; i++) { const x = -0.26 + i / 14 * 0.52; gq.push(V(x, 0.18 + 0.05 * (x / 0.26) ** 4, 0)); }
-  part(bl, tube(scene, 'kGuard', gq, t => 0.016 + 0.01 * Math.cos((t - 0.5) * Math.PI), 8), null, S.gilt);
-  for (const sx of [-1, 1]) part(bl, ball(scene, 0.045, 8), V(sx * 0.265, 0.235, 0), S.gilt);
-  part(bl, ball(scene, 0.07, 10), V(0, 0.18, 0), S.giltD).scaling.set(1, 0.7, 0.55);
-  const B = [[0.2, 0.12, 0.03, 0], [0.32, 0.12, 0.028, 0], [0.36, 0.13, 0.026, 0.5], [0.8, 0.125, 0.023, 0.6], [1.2, 0.11, 0.02, 0.5],
-    [1.45, 0.09, 0.017, 0.2], [1.58, 0.06, 0.013, 0], [1.66, 0.02, 0.006, 0], [1.69, 0.002, 0.001, 0]];
-  const steel = keep(part(bl, loft(scene, 'kBlade', B.map(([t, w, th, f]) => ({ t, pts: bladeSection(w, th, { sharp: 0.55, fuller: f, n: 20 }) })), { axis: 'y' }), null, S.blade));
-  // gold filigree down the ricasso
-  for (const sx of [-1, 1]) part(bl, tube(scene, 'kFil', curve(V(sx * 0.04, 0.21, 0.016), V(sx * 0.055, 0.27, 0.016), V(0, 0.33, 0.016), 5), 0.004, 4), null, S.gilt);
-  sk.blade = bl; sk.bladeMesh = steel;
-  // the knight's blade glows in the second phase; it is lit by its own material so it can be switched per knight
-  steel.material = S.blade.clone('kBlade' + sk.id);
-  if (glow) glow.addIncludedOnlyMesh(steel);
-  steel.material.emissiveColor = new Color3(0, 0, 0);
 }
 
 // ------------------------------------------------------------------ the cave bat (its own rig)

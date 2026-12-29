@@ -9,6 +9,7 @@ import { zombieMats, goblinMats } from './models.js';
 import { bestMats, buildArcherGear } from './bestiary.js';
 import { humanMats } from './humans.js';
 import { gearMats } from './gear.js';
+import { sheen } from './flesh.js';
 
 function part(parent, mesh, pos, mat, rot) {
   mesh.parent = parent; if (pos) mesh.position.copyFrom(pos); if (rot) mesh.rotation.copyFrom(rot);
@@ -23,6 +24,7 @@ const box = (scene, w, h, d) => MeshBuilder.CreateBox('x', { width: w, height: h
 const cone = (scene, h, d, tess = 6) => MeshBuilder.CreateCylinder('c', { height: h, diameterTop: 0, diameterBottom: d, tessellation: tess }, scene);
 const cyl = (scene, h, top, bot, tess = 10) => MeshBuilder.CreateCylinder('y', { height: h, diameterTop: top, diameterBottom: bot, tessellation: tess }, scene);
 const torus = (scene, d, t, tess = 16) => MeshBuilder.CreateTorus('t', { diameter: d, thickness: t, tessellation: tess }, scene);
+const ring = (scene, d, t, n = 20) => tube(scene, 'g', Array.from({ length: n + 1 }, (_, i) => V(Math.sin(i / n * Math.PI * 2) * d / 2, 0, Math.cos(i / n * Math.PI * 2) * d / 2)), t / 2, 6);      // (a slender torus)
 // cloth hanging from the hips to this height above the floor: it follows the legs (see swing)
 const hang = (m, top, bot, k = 1) => { m.metadata = { ...(m.metadata || {}), hang: [top, bot, k] }; return m; };
 const X90 = V(Math.PI / 2, 0, 0);
@@ -148,6 +150,65 @@ export const TRIMS = {
     part(bl, box(scene, 0.17, 0.25, 0.17), V(0, 1.13, 0), hot); for (const s of [-1, 1]) { const f = part(bl, cyl(scene, 0.15, s > 0 ? 0.36 : 0.26, s > 0 ? 0.26 : 0.36, 8), V(0, 1.13, s * 0.165), D.iron); f.rotation.x = Math.PI / 2; const e = part(bl, cyl(scene, 0.035, 0.32, 0.32, 8), V(0, 1.13, s * 0.25), hot); e.rotation.x = Math.PI / 2; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.785, k = part(bl, cone(scene, 0.07, 0.055, 4), V(Math.cos(a) * 0.09, 1.13 + Math.sin(a) * 0.09, s * 0.295), D.iron); k.rotation.x = s * Math.PI / 2; } }
     for (const y of [1.02, 1.24]) part(bl, box(scene, 0.2, 0.035, 0.24), V(0, y, 0), D.iron); part(bl, cone(scene, 0.2, 0.09, 6), V(0, 1.35, 0), D.iron);
   },
+  // the Golden Knight: a great helm crowned with the rays of a sun, layered shoulders, a torn crimson cape (two joints of its
+  // own, moved in boss.js) and a greatsword with a waving, flame-like edge. The plate itself is his body (tools/body-kinds.py)
+  knight(scene, M, sk, glow, N) {
+    const D = bossMats(scene), F = N.face, fore = m => { m.metadata = { fore: 1 }; return m; };
+    const helm = part(F, lathe(scene, 'kHelm', 0.31, t => 0.118 + 0.022 * Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.62) - 0.03 * smooth(0.8, 1, t), { tess: 26, steps: 12, round: 0.25 }), V(0, 0.085, 0.012), D.gold);
+    deform(helm, (x, y, z) => { const f = Math.max(0, z) / 0.13; return [x * (1 - 0.1 * f * smooth(0, -0.15, y)), y - 0.03 * f * smooth(-0.05, -0.15, y), z * 1.12 + 0.034 * Math.exp(-((x / 0.028) ** 2)) * (z > 0 ? smooth(0.13, 0.0, y) : 0)]; });
+    // the sight: a dark slit under a heavy brow, a bar down the nose, breaths, bands of black steel
+    for (const sx of [-1, 1]) {
+      const slit = part(F, box(scene, 0.092, 0.021, 0.03), V(sx * 0.052, 0.104, 0.146), M.dark); slit.rotation.set(0, sx * 0.42, -sx * 0.1);
+      const brow = part(F, box(scene, 0.108, 0.018, 0.034), V(sx * 0.054, 0.126, 0.15), D.gold2); brow.rotation.set(0.2, sx * 0.42, -sx * 0.16);
+      const e = keep(part(sk.nodes.head, ball(scene, 0.017, 8), V(sx * 0.046 * F.scaling.x, F.position.y + 0.104 * F.scaling.y, F.position.z + 0.163 * F.scaling.z), D.sun)); sk.eyes.push(e); if (glow) glow.addIncludedOnlyMesh(e);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) part(F, box(scene, 0.007, 0.022, 0.02), V(sx * (0.032 + i * 0.019), 0.034 - j * 0.034, 0.152 - i * 0.0095 - j * 0.004), M.dark).rotation.y = sx * 0.4;
+      part(F, cyl(scene, 0.016, 0.05, 0.056, 14), V(sx * 0.137, 0.1, 0.012), D.gold2).rotation.z = Math.PI / 2;
+    }
+    part(F, box(scene, 0.02, 0.2, 0.018), V(0, 0.055, 0.186), D.gold2).rotation.x = 0.06;
+    part(F, ring(scene, 0.262, 0.02), V(0, 0.182, 0.012), D.black).scaling.set(1, 1.5, 1.1); part(F, ring(scene, 0.238, 0.02), V(0, -0.066, 0.01), D.black).scaling.set(1, 1.2, 1.1);
+    // the crown: a half sun standing over the brow, its rays longest in the middle
+    for (let i = 0; i < 11; i++) {
+      const a = (i - 5) / 5 * 1.45, long = i % 2 === 1, l = (long ? 0.2 : 0.29) * (1 - 0.32 * Math.abs(a) / 1.45), r = 0.1;
+      const c = part(F, cone(scene, l, long ? 0.042 : 0.064, 4), V(Math.sin(a) * (r + l / 2), 0.17 + Math.cos(a) * (r + l / 2) * 0.95, -0.02 - 0.03 * Math.cos(a)), long ? D.gold2 : D.gold); c.rotation.set(-0.12, 0, -a); c.scaling.z = 0.45;
+    }
+    for (let i = 0; i < 14; i++) { const x = (i / 13 - 0.5) * 0.1, k = hash(i * 3); part(F, tube(scene, 'kHair', curve(V(x * 0.6, 0.235, -0.05), V(x * 1.4, 0.24 - 0.03 * k, -0.24), V(x * 2.6 + 0.02 * Math.sin(i * 2), -0.1 - 0.1 * k, -0.22 - 0.04 * k), 6), t => 0.013 * (1 - t * 0.75) + 0.002, 4), null, i % 3 ? D.red : D.redD); }
+    // a gorget, and shoulders in layers: the great plate stays with the body, the lower ones go with the arm
+    for (let i = 0; i < 3; i++) part(N.up, ring(scene, 0.29 - i * 0.03, 0.03), V(0, 0.585 + i * 0.026, 0.005), i === 1 ? D.black : D.gold).scaling.z = 0.88;
+    for (const [s, sx] of [['L', -1], ['R', 1]]) {
+      const big = part(N.up, half(scene, 0.33, 12), V(sx * 0.272, 0.548, 0), D.gold); big.rotation.z = -sx * 0.52; big.scaling.set(1, 0.68, 1.02); part(big, ring(scene, 0.328, 0.02), V(0, 0.004, 0), D.gold2);
+      for (let i = 0; i < 2; i++) { const r = part(big, ring(scene, 0.25 - i * 0.09, 0.013), V(0, 0.098 + i * 0.046, 0), D.gold2); r.scaling.y = 1.2; } part(big, ball(scene, 0.05, 5), V(0, 0.166, 0), D.red);
+      for (let i = 0; i < 2; i++) { const p = part(N['shoulder' + s], half(scene, 0.262 - i * 0.03, 9), V(sx * 0.022, -0.02 - i * 0.055, 0), i ? D.gold : D.black); p.rotation.z = -sx * 0.22; p.scaling.set(0.95, 0.6, 1.02); }
+      const g = N['grip' + s], cop = fore(part(g, ball(scene, 0.15, 7), V(0, 0.005, -0.012), D.gold)); cop.scaling.set(0.98, 0.9, 1.02); fore(part(g, cone(scene, 0.1, 0.07, 5), V(0, 0.005, -0.105), D.gold2)).rotation.x = -Math.PI / 2;
+      const fan = fore(part(g, half(scene, 0.15, 7), V(sx * 0.055, 0.005, 0), D.gold2)); fan.rotation.z = -sx * Math.PI / 2; fan.scaling.y = 0.4;
+      fore(part(g, lathe(scene, 'kCuff', 0.09, t => 0.066 + 0.024 * (1 - t) ** 1.5, { tess: 18, round: 0.05 }), V(0, -0.195, 0), D.gold2));
+      const k = N['knee' + s], knee = part(k, ball(scene, 0.19, 8), V(0, 0.005, 0.022), D.gold); knee.scaling.set(0.95, 0.8, 0.95); const kf = part(k, half(scene, 0.17, 7), V(sx * 0.07, 0.005, 0.005), D.gold2); kf.rotation.z = -sx * Math.PI / 2; kf.scaling.y = 0.4; const kp = part(k, cone(scene, 0.09, 0.07, 4), V(0, 0.02, 0.128), D.gold2); kp.rotation.x = Math.PI / 2; kp.scaling.x = 0.6;
+      // iron shoes: a plate over the instep and a pointed cap on the toes
+      const shoe = part(N['ankle' + s], half(scene, 0.2, 9), V(sx * 0.012, -0.066, 0.045), D.gold); shoe.scaling.set(0.74, 0.98, 1.3); shoe.rotation.y = sx * 0.22; const heel = part(N['ankle' + s], half(scene, 0.15, 7), V(-sx * 0.004, -0.066, -0.035), D.gold2); heel.scaling.set(0.8, 1.1, 0.95);
+      const cap = part(N['toe' + s], half(scene, 0.2, 9), V(sx * 0.022, -0.022, 0.035), D.gold2); cap.rotation.y = sx * 0.22; deform(cap, (x, y, z) => [x * 0.74 * (1 - 0.55 * smooth(0.03, 0.1, z)), y * 0.62, z * 1.25]);
+    }
+    // belt, tabard before and behind, and two plates over the thighs
+    part(N.waist, ring(scene, 0.38, 0.04), V(0, 0.07, 0), D.leather).scaling.set(1, 1.2, 0.78); part(N.waist, cyl(scene, 0.03, 0.09, 0.1, 16), V(0, 0.07, 0.165), D.gold2).rotation.x = Math.PI / 2; part(N.waist, ball(scene, 0.045, 5), V(0, 0.07, 0.18), D.red);
+    for (const s of [1, -1]) { const m = part(N.waist, MeshBuilder.CreateGround('kTab', { width: 0.15, height: 0.6, subdivisionsX: 10, subdivisionsY: 14 }, scene), V(0, -0.24, s > 0 ? 0.192 : -0.182), D.cape); deform(m, (x, y, z) => [x * s * (1 + 0.15 * smooth(0.2, -0.3, z)), z < -0.2 ? z - ragged(x * 40 + s, 0.06) - 0.06 * Math.exp(-((x / 0.03) ** 2)) : z, s * (0.012 * Math.cos(x * 60) * smooth(0.3, 0, z) - x * x * 1.6 + 0.02 * smooth(0.2, -0.1, z))]); hang(m, 0.98, 0.3, 0.8);
+      for (const sx of [-1, 1]) hang(part(N.waist, tube(scene, 'kBraid', [0, 1, 2, 3, 4, 5].map(i => V(sx * (0.071 + 0.0022 * i), 0.05 - i * 0.094, s * (0.187 + 0.004 * i))), 0.0065, 5), null, D.gold2), 0.98, 0.3, 0.8); }
+    for (const sx of [-1, 1]) { const m = part(N.waist, lathe(scene, 'kTasset', 0.24, t => 0.2 + 0.03 * t, { tess: 20, steps: 5, round: 0 }), V(0, -0.2, 0), D.gold); deform(m, (x, y, z) => { const a = Math.atan2(x, z), want = sx * 0.95 + (Math.abs(a) > 3.1 ? 0 : a / Math.PI) * 0.62, r = Math.hypot(x, z); return [Math.sin(want) * r, y - 0.05 * Math.cos((want - sx * 0.95) * 2.4) * smooth(0, -0.12, y), Math.cos(want) * r * 0.84]; }); hang(m, 0.9, 0.45, 0.75); }
+    // the cape: folds that deepen as it falls, a hem burnt and torn
+    const A = sk.nodes.capeA = new TransformNode('capeA', scene), C2 = sk.nodes.capeB = new TransformNode('capeB', scene); A.parent = N.chest; A.position.set(0, 0.2, -0.17); C2.parent = A; C2.position.set(0, -0.5, -0.03);
+    const cape = part(N.up, MeshBuilder.CreateGround('kCape', { width: 1, height: 1, subdivisionsX: 34, subdivisionsY: 26 }, scene), null, D.cape);
+    deform(cape, (x, y, z) => {
+      const v = 0.5 - z, u = x * 2, w = 0.25 + 0.2 * v ** 0.8, tear = v > 0.8 ? (v - 0.8) / 0.2 : 0, slit = Math.exp(-(((u - 0.32) / 0.05) ** 2)) + 0.7 * Math.exp(-(((u + 0.5) / 0.045) ** 2)), fold = Math.cos(u * 11 + 0.8 * Math.sin(v * 3)) * 0.03 * smooth(0.02, 0.6, v);
+      return [u * w, 0.61 - v * 1.22 + tear * (ragged(u * 5 + 2, 0.12) + slit * 0.24), -0.195 - 0.05 * Math.sin(Math.min(1, v * 2.2) * Math.PI / 2) - 0.035 * v + 0.12 * u * u * (1 - 0.55 * v) + fold];
+    });
+    cape.metadata = { cape: true };
+    for (const sx of [-1, 1]) { const b = part(N.up, cyl(scene, 0.03, 0.085, 0.095, 14), V(sx * 0.185, 0.6, 0.115), D.gold2); b.rotation.set(Math.PI / 2 - 0.4, 0, 0); part(N.up, ball(scene, 0.04, 5), V(sx * 0.185, 0.612, 0.13), D.red); }
+    // the greatsword, along +y in its own joint
+    const bl = weapon(sk, N), hot = twin(D.edge, 'kBlade' + sk.id);
+    part(bl, cyl(scene, 0.42, 0.042, 0.05, 10), V(0, -0.02, 0), D.leather); for (let i = 0; i < 9; i++) part(bl, ring(scene, 0.05, 0.01), V(0, -0.17 + i * 0.038, 0), D.gold2);
+    const pom = part(bl, cyl(scene, 0.035, 0.1, 0.1, 16), V(0, -0.27, 0), D.gold); pom.rotation.x = Math.PI / 2; part(bl, ball(scene, 0.05, 5), V(0, -0.27, 0), D.red);
+    part(bl, tube(scene, 'kGuard', curve(V(-0.3, 0.33, 0), V(0, 0.08, 0), V(0.3, 0.33, 0), 14), t => 0.017 + 0.014 * Math.sin(t * Math.PI), 8), null, D.gold); for (const sx of [-1, 1]) part(bl, ball(scene, 0.052, 5), V(sx * 0.3, 0.335, 0), D.gold2);
+    const sun = part(bl, cyl(scene, 0.06, 0.12, 0.12, 18), V(0, 0.215, 0), D.gold2); sun.rotation.x = Math.PI / 2; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, c = part(bl, cone(scene, 0.06, 0.028, 4), V(Math.sin(a) * 0.08, 0.215 + Math.cos(a) * 0.08, 0), D.gold); c.rotation.z = -a; }
+    const S = []; for (let i = 0; i <= 34; i++) { const t = i / 34, y = 0.24 + t * 1.5, end = smooth(1, 0.8, t), w = (0.15 - 0.035 * t + 0.02 * Math.sin(t * 34) * smooth(0.08, 0.2, t) * end) * (0.02 + 0.98 * end ** 0.8); S.push({ t: y, pts: bladeSection(w, 0.034 * (1 - 0.55 * t) * (0.05 + 0.95 * end ** 0.5), { sharp: 0.55, fuller: 0.6 * end, n: 20 }) }); }
+    const steel = keep(part(bl, loft(scene, 'kBlade', S, { axis: 'y' }), null, hot)); sk.bladeMesh = steel; if (glow) glow.addIncludedOnlyMesh(steel);
+  },
   necro(scene, M, sk, glow, N) {
     const S = bestMats(scene); eyes(scene, sk, glow, S.nEye, 0.019); robe(scene, N, S.robe, S.robe, null, true); part(N.waist, torus(scene, 0.362, 0.034, 24), V(0, 0.06, 0), S.robeTrim).scaling.z = 0.78; hang(part(N.hips, box(scene, 0.06, 0.42, 0.012), V(0.06, -0.16, 0.175), S.robeTrim), 0.98, 0.5);
     const mantle = part(N.up, lathe(scene, 'nMantle', 0.24, t => 0.09 + 0.19 * Math.sqrt(t), { tess: 24 }), V(0, 0.5, -0.005), S.robe); deform(mantle, (x, y, z) => [x * 1.05, y < -0.08 ? -0.08 - (0.03 + ragged(Math.atan2(x, z) * 4, 0.025)) : y, z * 0.78]);
@@ -170,13 +231,17 @@ function bossMats(scene) {
   const G = gearMats(scene), as = (m, n, c, sp, pw) => { const q = twin(m, n); q.diffuseColor = Color3.FromArray(c); q.specularColor = Color3.FromArray(sp); if (pw) q.specularPower = pw; return q; };
   const plain = (n, c, sp = 0.1, pw = 20) => { const m = new StandardMaterial(n, scene); m.diffuseColor = Color3.FromArray(c); m.specularColor = new Color3(sp, sp, sp); m.specularPower = pw; m.maxSimultaneousLights = 10; return m; };
   const shine = (n, c) => { const m = new StandardMaterial(n, scene); m.emissiveColor = Color3.FromArray(c); m.diffuseColor = Color3.Black(); m.disableLighting = true; return m; };
+  const metal = (n, c, sp, pw, r) => { const m = plain(n, c, 0, pw); m.specularColor = Color3.FromArray(sp); m.reflectionTexture = sheen(scene); m.reflectionColor = Color3.FromArray(r); return m; };
   BO = {
     bronze: as(G.brass, 'boBronze', [0.16, 0.32, 0.26], [0.35, 0.45, 0.38], 30), oldGold: as(G.brass, 'boGold', [0.66, 0.5, 0.2], [0.8, 0.65, 0.35], 40), steel: as(G.steel, 'boSteel', [0.42, 0.6, 0.58], [0.7, 0.85, 0.85], 50),
     robe: as(bestMats(scene).robe, 'boRobe', [0.07, 0.17, 0.18], [0.1, 0.14, 0.14], 24), coral: plain('boCoral', [0.6, 0.2, 0.16], 0.12), weed: plain('boWeed', [0.05, 0.095, 0.035], 0.35, 40), weedL: plain('boWeedL', [0.11, 0.16, 0.05], 0.3, 40),
     shell: plain('boShell', [0.46, 0.4, 0.36], 0.3, 40), shell2: plain('boShell2', [0.3, 0.28, 0.28], 0.3, 40), pearl: shine('boPearl', [0.3, 0.8, 0.85]), cyan: shine('boCyan', [0.4, 1, 1]),
     iron: as(G.iron, 'boIron', [0.085, 0.08, 0.085], [0.22, 0.2, 0.19], 24), horn: plain('boHorn', [0.16, 0.12, 0.1], 0.35, 30), tusk: plain('boTusk', [0.72, 0.64, 0.48], 0.25, 24), slag: plain('boSlag', [0.12, 0.1, 0.1], 0.2, 14), hide: as(G.dleather, 'boHide', [0.13, 0.05, 0.035], [0.08, 0.06, 0.05], 14), haft: as(G.wood, 'boHaft', [0.12, 0.08, 0.06], [0.08, 0.07, 0.06], 14), fire: shine('boFire', [1, 0.62, 0.15]),
+    gold: metal('boKGold', [0.62, 0.44, 0.14], [0.62, 0.44, 0.17], 40, [0.2, 0.145, 0.055]), gold2: metal('boKGold2', [0.3, 0.19, 0.065], [0.42, 0.29, 0.11], 32, [0.14, 0.095, 0.036]), black: metal('boKBlack', [0.075, 0.075, 0.085], [0.45, 0.45, 0.5], 44, [0.11, 0.11, 0.12]), edge: metal('boKEdge', [0.56, 0.55, 0.53], [1, 0.95, 0.85], 70, [0.22, 0.21, 0.2]),
+    red: plain('boKRed', [0.36, 0.035, 0.035], 0.05), redD: plain('boKRedD', [0.2, 0.02, 0.025], 0.05), cape: as(bestMats(scene).robe, 'boKCape', [0.4, 0.045, 0.045], [0.05, 0.03, 0.03], 12), leather: as(G.dleather, 'boKLeather', [0.2, 0.12, 0.08], [0.12, 0.1, 0.08], 18), sun: shine('boKSun', [1, 0.78, 0.3]),
   };
-  for (const m of [BO.robe, BO.hide]) m.backFaceCulling = false;
+  for (const m of [BO.robe, BO.hide, BO.red, BO.cape]) m.backFaceCulling = false;
+  BO.cape.twoSidedLighting = BO.red.twoSidedLighting = true;
   return BO;
 }
 // a belt with a flap of fur before and behind

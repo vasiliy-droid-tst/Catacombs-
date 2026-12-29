@@ -113,8 +113,9 @@ water (10, 20, 30…) and **the Ember Lord** in the halls ringed with lava (15, 
 
 ### The Golden Knight
 
-A towering knight in gilt plate with a
-greatsword longer than you are tall. A boss bar at the top of the screen shows its health (the mark at 55% is where it
+A towering knight in gilt plate, a crown of sun rays on his helm and a torn crimson cape on his shoulders, with a
+greatsword longer than you are tall. **Watch the blade:** it brightens while a blow is drawn back and is brightest just before it
+falls. That is the moment to hop aside (locked on) and answer with a flurry. The aim of his thrust is set a moment before it comes. A boss bar at the top of the screen shows its health (the mark at 55% is where it
 changes) and, under it, its **poise**.
 
 It is meant to be hard. Its blows (each telegraphed by its windup):
@@ -576,7 +577,7 @@ jogging, sprinting, crouching, jumping, landing, falling) that blends with speed
 while the chest looks ahead. The recordings are from the [Universal Animation Library](https://quaternius.com) by Quaternius (CC0);
 `tools/make-anims.py` turns them into `js/anims.js`, and `js/rig.js` mixes them and builds the skin.
 
-The bodies (the players' from the neck down, and every walking monster but the bare bones and the Golden Knight) are real human
+The bodies (the players' from the neck down, and every walking monster but the bare bones) are real human
 shapes from [MakeHuman](http://www.makehumancommunity.org) (CC0), mixed, dressed and painted by `tools/make-bodies.py` with the
 recipes in `tools/body-kinds.py`; it writes `js/bodies.js`, `js/hero-body.js` and the pictures in `img/`. `js/flesh.js` puts a body on
 its joints, `js/trims.js` adds what it wears and carries, and `js/moves.js` moves it: recorded walking, blows, wounds and
@@ -670,7 +671,7 @@ js/props.js      models of the things in the rooms: barrels, bookcases, altars, 
 js/texgen.js     the rooms' stone, fresco, bone, marble and wood pictures; js/texwork.js works them out in the background
 js/loot.js       chest, urn, remains and dropped-sack models
 js/perf.js       the performance overlay (F3)
-js/bestiary.js   models for the spider, ghoul, archer, bloater, necromancer, bat, drowned eel, armour and the Golden Knight
+js/bestiary.js   models for the spider, ghoul, archer, bloater, necromancer, bat, drowned eel and armour
 js/boss.js       the great foes' fighting: the attacks of all three, poise, guard break and second phase
 js/bossfx.js     what they throw at you: marks that burst (water, fire, rock), waves, breath of fire
 js/blood.js      sprays, splats, wounds and pools

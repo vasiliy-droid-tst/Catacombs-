@@ -196,10 +196,46 @@ def e_paint(p, A, N):
     A = mix(A, C(.42, .12, .04), .35 * halo); A = mix(A, C(1., .45, .08), c); A = eyeholes(A, p, EYE['ember'], .9); iron = C(.20, .20, .22) * (.7 + .6 * fbm(p.P, 50, 5))[..., None]
     A = wear(A, p, e_loin(p), (.24, .10, .07), dirt=.6); A = wear(A, p, e_belt(p), (.2, .2, .22), kind='leather'); A = mix(A, iron, .8 * (e_belt(p) > .006)); b = wrist(p, .30, .48); A = wear(A, p, b, (.2, .2, .22), kind='leather'); return mix(A, C(.45, .30, .12), .8 * (b > 0) * (b < .012))
 def e_glow(p): c = cracks(p) * bare(p); hot = sm(.35, .62, fbm(p.P, 4, 12)); k = c * (.35 + .65 * hot); return np.clip(np.stack([k, k * (.22 + .38 * hot * c), k * .05], -1), 0, 1)
+# the Golden Knight: plate from neck to toe over black mail; tarnished gold, engraved, its bands of blackened steel. (Helm, shoulders, knees, cape: trims.js)
+def n_cuir(p): return np.where((p.arm > .30) | (p.head + p.neck > .5) | (p.leg > .75), -1, np.minimum(p.y - 1.01 + .05 * np.maximum(0, 1 - np.abs(p.x) / .16) * (p.z > 0), 1.52 - p.y + np.abs(p.x) * .06))
+def n_fauld(p): return np.where(p.arm > .3, -1, np.minimum(1.03 - p.y, p.y - .80))
+n_upper = lambda p: wrist(p, .06, .235); n_fore = lambda p: wrist(p, .33, .515); n_hand = lambda p: np.where(p.arm > .5, p.at - .53, -1.)
+def n_thigh(p): return np.where(p.leg > .5, np.minimum(p.y - .535, .82 - p.y), -1)
+def n_greave(p): return np.where(p.leg > .5, np.minimum(p.y - .10, .425 - p.y), -1)
+def n_foot(p): return np.where(p.leg > .5, .105 - p.y, -1)
+def n_plate(p): return np.max([n_cuir(p), n_fauld(p), n_upper(p), n_fore(p), n_thigh(p), n_greave(p)], 0)
+def n_step(p): return ((1.03 - p.y) % .058) / .058                # 0 at the top of a band, 1 at its lower edge, where it stands out over the next
+def n_cloth(p):
+    ridge = .016 * np.exp(-(p.x / .022) ** 2) * (p.z > 0) * p.trunk * sm(1.02, 1.12, p.y) * sm(1.5, 1.40, p.y)
+    shin = .012 * np.exp(-((np.abs(p.x) - .1) / .016) ** 2) * (p.z > 0) * sm(.10, .16, p.y) * sm(.42, .36, p.y)
+    return np.max([.008 + 0 * p.x, off(p, n_cuir(p), .040, 0) + ridge * (n_cuir(p) > 0), off(p, n_fauld(p), .030, 0) + .016 * n_step(p) * (n_fauld(p) > 0), off(p, n_upper(p), .022, 0), off(p, n_fore(p), .024, 0), off(p, n_hand(p), .007, 0), off(p, n_thigh(p), .024, 0), off(p, n_greave(p), .022, 0) + shin * (n_greave(p) > 0), off(p, n_foot(p), .014, 0)], 0) * np.where(p.head > .5, 0, 1) - .008 * (p.head > .5)
+def gilt(p, col=(.66, .49, .17), dark=.6):     # beaten gold gone dull in its hollows, scratched bright here and there
+    n = fbm(p.P, 42, 3); d = fbm(p.P, 7, 21); fine = fbm(p.P * C(1, .25, 1), 190, 8); c = C(*col) * (.70 + .42 * n + .22 * (fine - .5))[..., None]
+    c = mix(c, C(.15, .10, .045), dark * sm(.50, .74, d)); c = mix(c, C(.95, .80, .46), .6 * np.exp(-(np.abs(fbm(p.P * C(1, .35, .8), 26, 31) - .5) / .006) ** 2) * sm(.5, .62, fbm(p.P, 9, 33))); return c
+def n_paint(p, A, N):
+    u = np.arctan2(p.x, p.z + .001) * .16; ring = np.sin(p.y * 520) * np.sin((u + p.at * .7) * 520 + 1.57 * (np.floor(p.y * 165) % 2)); A = C(.17, .165, .17) * (.55 + .55 * sm(-.3, .8, ring) + .4 * (fbm(p.P, 30, 2) - .5))[..., None]
+    steel = C(.20, .20, .225) * (.7 + .6 * fbm(p.P, 38, 6))[..., None]; engr = C(.13, .08, .035)
+    def plate(A, ins, c, edge=True):
+        sh = sm(-.022, 0, ins) * (ins <= 0); A = A * (1 - .6 * sh)[..., None]; k = sm(-.001, .001, ins); A = mix(A, c, k)
+        if edge:                        # a raised rim, a cut line inside it, and a row of rivets
+            A = mix(A, C(.88, .70, .34) * (.8 + .4 * fbm(p.P, 50, 9))[..., None], .75 * (ins > 0) * (ins < .008)); A = mix(A, engr, .85 * (np.abs(ins - .0105) < .0022))
+        return A
+    g = gilt(p); A = plate(A, n_fauld(p), g, False); st = n_step(p); f = n_fauld(p) > 0; band = np.floor((1.03 - p.y) / .058) % 2
+    A = mix(A, steel, .95 * f * (band > .5)); A = mix(A, C(.86, .68, .32), .8 * f * (st > .84)); A = mix(A, C(.03, .025, .02), .75 * f * (st < .10))
+    A = plate(A, n_cuir(p), g); front = (p.z > 0) * (n_cuir(p) > .014); r = np.hypot(p.x, p.y - 1.315); a = np.arctan2(p.x, p.y - 1.315)
+    # a sun cut into the breastplate, its rays running out to the rim; vines beside it
+    ray = (np.abs(((a / (2 * np.pi) * 16) % 1) - .5) < .30 * sm(.17, .045, r)) * (r > .052) * (r < .165); A = mix(A, engr, .78 * front * ray); A = mix(A, engr, .9 * front * (np.abs(r - .048) < .0035)); A = mix(A, C(.93, .74, .36), .7 * front * (r < .044)); A = mix(A, engr, .7 * front * (np.abs(r - .026) < .0022))
+    vine = np.abs(np.sin(p.y * 62 + 2.2 * np.sin(np.abs(p.x) * 48)) * .5 + np.sin(np.abs(p.x) * 74 + 1.5 * np.sin(p.y * 40)) * .5) < .075; A = mix(A, engr, .6 * (n_cuir(p) > .016) * vine * ((r > .185) | (p.z < 0)))
+    A = mix(A, steel, .95 * (n_cuir(p) > 0) * (np.abs(p.y - 1.115) < .016)); A = mix(A, engr, .9 * (n_cuir(p) > 0) * (np.abs(np.abs(p.y - 1.115) - .018) < .002))
+    for q in (n_upper, n_fore, n_thigh, n_greave): A = plate(A, q(p), g)
+    A = mix(A, engr, .55 * vine * (np.maximum(n_thigh(p), np.maximum(n_fore(p), n_greave(p))) > .018) * (fbm(p.P, 8, 77) > .42))
+    lam = (p.at % .024) / .024; h = n_hand(p); A = plate(A, h, steel * 1.15, False); A = mix(A, C(.03, .03, .03), .7 * (h > 0) * (lam < .16)); A = mix(A, g, .9 * (h > 0) * (lam > .16) * (np.floor(p.at / .024) % 3 < 1))
+    fo = n_foot(p); lf = (p.z % .034) / .034; A = plate(A, fo, g, False); A = mix(A, C(.05, .035, .02), .75 * (fo > 0) * (lf < .13)); A = mix(A, C(.07, .05, .04), .85 * (p.foot > .5) * (p.y < .004))
+    A = A * (1 - .45 * sm(.35, .0, p.y) * fbm(p.P, 12, 15))[..., None]; return mix(A, C(.012, .010, .010), (p.head > .45) * 1.)        # (nothing but dark inside the helm)
 covered = lambda *f: lambda p: -np.max([g(p) for g in f], 0)
 
 L3 = 'old_caucasian_male/old_lightskinned_male_diffuse.png'; L2 = 'middleage_caucasian_male/middleage_lightskinned_male_diffuse.png'; L1 = 'young_caucasian_male/young_lightskinned_male_diffuse.png'
-EYE = dict.fromkeys(['zombie', 'goblin', 'orc', 'brute', 'ghoul', 'bloater', 'bandit', 'sorcerer', 'necro', 'drowned', 'ember'], 1.665)
+EYE = dict.fromkeys(['zombie', 'goblin', 'orc', 'brute', 'ghoul', 'bloater', 'bandit', 'sorcerer', 'necro', 'drowned', 'ember', 'knight'], 1.665)
 face = lambda **k: {n.replace('__', '/').replace('_', '-'): v for n, v in k.items()}
 KINDS = {
     'man': dict(macro=(0, .5, .5), skin=L1),
@@ -220,6 +256,7 @@ KINDS = {
                     mix={'cheek/*-cheek-volume-decr': .8, 'cheek/*-cheek-bones-incr': 1, 'head/head-fat-incr': .4, 'nose/nose-scale-depth-decr': .6, 'nose/nose-hump-incr': .8, 'mouth/mouth-scale-horiz-incr': 1, 'mouth/mouth-angles-down': 1, 'chin/chin-width-incr': .8, 'neck/neck-scale-horiz-incr': 1.2, 'forehead/forehead-scale-vert-incr': .4}),
     'ember': dict(macro=(.25, 1, .72), skin=L2, sh=.302, wide=1.17, deep=1.1, head=.98, headz=.03, hand=1.38, foot=1.35, arm=1.28, leg=1.2, curl={'L': .7, 'R': .98}, cloth=e_cloth, paint=e_paint, glow=e_glow,
                   mix={'ears/*-ear-shape-pointed': 1.6, 'nose/nose-scale-horiz-incr': 1.2, 'nose/nose-base-up': 1.3, 'nose/nose-flaring-incr': 1.4, 'chin/chin-width-incr': 1.2, 'chin/chin-prominent-incr': 1, 'chin/chin-prognathism-incr': .8, 'cheek/*-cheek-bones-incr': 1.3, 'cheek/*-cheek-volume-decr': 1, 'mouth/mouth-scale-horiz-incr': 1.4, 'mouth/mouth-angles-down': .6, 'eyebrows/eyebrows-angle-down': 1.2, 'eyebrows/eyebrows-trans-forward': 1.2, 'forehead/forehead-trans-backward': .8, 'neck/neck-scale-horiz-incr': 1.4}),
+    'knight': dict(boots=1, macro=(.2, .8, .5), skin=L1, sh=.262, wide=1.12, deep=1.06, head=.94, headz=.02, hand=1.24, foot=1.28, arm=1.16, leg=1.16, curl={'L': .6, 'R': .98}, loose=(n_plate, 34), cloth=n_cloth, paint=n_paint),
     'hero-m': dict(hero=1, macro=(.1, .72, .5), g=.108, deep=.98, sole=.06, foot=1.0, turn=.0, joints=hero_joints(.225), tris=8000, loose=(lambda p: np.maximum(hm_jerkin(p), .02 * (p.trunk > .5)), 14), cloth=hm_cloth, paint=hm_paint, tint=lambda p: np.minimum(hm_tunic(p), covered(hm_jerkin, h_cap, h_trous, lambda q: wrist(q, .30, .47))(p) + .004),
                    keep=lambda p: (p.hand < .45) & (p.y < 1.625) & (p.head < .5)),
     'hero-d': dict(hero=1, macro=(.35, .95, .82), g=.108, wide=1.13, deep=1.12, arm=1.2, leg=1.16, sole=.06, foot=1.12, turn=.0, joints=hero_joints(.262), tris=8000, loose=(lambda p: np.maximum(hd_coat(p), .02 * (p.trunk > .5)), 18), cloth=hd_cloth, paint=hd_paint, squash=squash,
