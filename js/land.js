@@ -7,6 +7,7 @@ import { awakeFor } from './world.js';
 
 const KEEP = 4;         // seconds a piece stands after nobody needs it
 const SOON = 45;        // metres from the stairs: the floor at their other end starts going up already
+const FLAMES = 48;      // metres: flames further off are not drawn
 const LIT = 36;         // metres: wall torches further off than this give no light (the murk hides them anyway)
 
 export class Land {
@@ -53,6 +54,17 @@ export class Land {
     // the lights left standing forget the walls that went
     if (!quick) for (const t of built.torches) this.jobs.push(() => { for (const m of ms) t.light.shuns?.delete(m); });
   }
+  // flames out of sight rest: the engine works out and draws every one in its list, seen or not. Those close by go on
+  // (a mirror may show them); a resting flame keeps its sparks, so it is simply there again when you turn round
+  flames(x, z) {
+    const list = this.scene.particleSystems, v = this.scene.activeCamera?.getViewMatrix().m; if (!v) return;
+    for (const t of this.built.torches) if (t.flame) {
+      const dx = t.pos.x - x, dz = t.pos.z - z, d = Math.hypot(dx, dz);
+      const on = Math.abs((t.zone || this.here) - this.here) < 2 && (d < 12 || d < FLAMES && dx * v[2] + dz * v[10] > -1);
+      if (t.rests === !on) continue; t.rests = !on;
+      for (const p of [t.flame.ps, t.flame.sp]) { const i = list.indexOf(p); if (on && i < 0) list.push(p); else if (!on && i >= 0) list.splice(i, 1); }
+    }
+  }
   // every frame: where you are, and how many milliseconds may go into it
   tick(dt, x, z, ms = 5) {
     if (!this.world) return;
@@ -74,6 +86,7 @@ export class Land {
     while (this.jobs.length && performance.now() - t0 < ms) this.jobs.shift()();
     // a floor beyond the stairs stands ready, but rock hides it: it is not drawn and its torches stay dark until you are on the stairs
     if (level.free) for (const s of this.slots.values()) if (s.done) { const hide = Math.abs(s.z - this.here) > 1; if (hide && !s.hid) { s.hid = [...s.bits.meshes].filter(m => !m.isDisposed() && !m.parent && m.isEnabled(false)); for (const m of s.hid) m.setEnabled(false); s.dark = [...s.bits.nodes].filter(n => !n.isDisposed() && !n.parent && n.isEnabled(false)); for (const n of s.dark) n.setEnabled(false); this.litT = 0; } else if (!hide && s.hid) { for (const m of [...s.hid, ...s.dark]) if (!m.isDisposed()) m.setEnabled(true); s.hid = null; this.litT = 0; } }
+    this.flames(x, z);
     // which torches cast light: the near ones (at most two change in a frame)
     if ((this.litT -= dt) <= 0) {
       let n = 0;

@@ -565,6 +565,7 @@ js/anims.js      the recorded movements (made by tools/make-anims.py)
 js/skeleton.js   the dead: hitboxes, AI, animation, flinching, deaths, falling bones
 js/models.js     sculpted skeleton, zombie, goblin, orc and brute models (and the shared rig)
 js/humans.js     the raiders, their archers and the sorcerers
+js/smooth.js     automatic sharpness: fewer pixels while the game runs slowly (no Babylon)
 js/shapes.js     modelling helpers: lathes, tapered limbs, tubes, sculpting, merging meshes per joint
 js/avatar.js     the players' adventurer models and their animation
 js/gear.js       the weapons, torch and gloved hands, shared by first person and the adventurer models

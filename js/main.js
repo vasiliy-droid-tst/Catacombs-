@@ -8,6 +8,7 @@ import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, S
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
 import { levelMats, prepareLooks, makeFlame, setFlameQuality } from './level.js';
+import { Smooth } from './smooth.js';
 import { Land } from './land.js';
 import { makeWorld, partAt, stretchOf } from './world.js';
 import { makeFreeWorld } from './freeplan.js';
@@ -96,7 +97,9 @@ const QUALITY = {
 let quality = QUALITY[localStorage.getItem('cata.quality')] ? localStorage.getItem('cata.quality') : 'medium';
 const AA_AT_LOAD = QUALITY[quality].aa;
 const engine = new Engine(canvas, QUALITY[quality].aa, { stencil: false, antialias: QUALITY[quality].aa, powerPreference: 'high-performance' }, false);
-const applyResolution = () => engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, QUALITY[quality].px));   // low: under one pixel per point
+// low: under one pixel per point. sharp: takes some sharpness away while the game runs slowly (pause menu)
+const sharp = new Smooth(); let autoSharp = localStorage.getItem('cata.autosharp') !== 'off';
+const applyResolution = () => { const px = Math.min(window.devicePixelRatio || 1, QUALITY[quality].px); engine.setHardwareScalingLevel(1 / Math.max(Math.min(px, 0.6), px * (autoSharp ? sharp.k : 1))); };
 applyResolution();
 // where two torches overlap the engine cuts the red off first and the stone turns greenish: scale the whole colour down
 // instead, so firelight stays the colour of fire
@@ -930,7 +933,7 @@ dust.minSize = 0.008; dust.maxSize = 0.02; dust.minLifeTime = 4; dust.maxLifeTim
 function setQuality(q) {
   if (!QUALITY[q]) return;
   quality = q; localStorage.setItem('cata.quality', q);
-  applyResolution(); engine.resize();
+  sharp.reset(); applyResolution(); engine.resize();
   setFlameQuality(QUALITY[q].fx); dust.emitRate = 22 * QUALITY[q].fx;
   $('qualityNote').hidden = QUALITY[q].aa === AA_AT_LOAD;
 }
@@ -2673,6 +2676,8 @@ $('freeAim').onchange = e => { freeAim = e.target.checked; localStorage.setItem(
 $('view3Box').onchange = e => setView(e.target.checked);
 $('qualitySel').value = quality;
 $('qualitySel').onchange = e => setQuality(e.target.value);
+$('autoSharp').checked = autoSharp;
+$('autoSharp').onchange = e => { autoSharp = e.target.checked; localStorage.setItem('cata.autosharp', autoSharp ? 'on' : 'off'); sharp.reset(); applyResolution(); };
 setView(view3);
 $('pcFull').checked = pcFull;
 $('pcFull').onchange = e => { pcFull = e.target.checked; localStorage.setItem('cata.pcFull', pcFull ? '1' : '0'); if (!pcFull && document.fullscreenElement) document.exitFullscreen?.(); };
@@ -3037,6 +3042,7 @@ engine.runRenderLoop(() => {
     acc += dt;
     while (acc >= DT) { if (running) tick(DT); acc -= DT; }
   }
+  if (autoSharp && state === 'playing' && sharp.frame(now - (frameAt || now))) applyResolution();
   perf.start();
   render(dt);
   perf.lap('prepare');
@@ -3822,7 +3828,7 @@ window.__cata = {
   zones(on) { showZones = on; showHitboxes(skeletons, on); },
   automap, toggleMap: v => toggleMap(v), get net() { return net; }, remotes, get myId() { return myId; },
   setWeapon, attack, camera, get stats() { return stats; },
-  setQuality, get quality() { return quality; },
+  setQuality, get quality() { return quality; }, sharp,
   bots, setBotWant, say, get brain() { return brain; }, tactics, packCtx: () => packCtx(world()), get dm() { return dm; }, get chatOpen() { return chatOpen; },
   // a blow on you from this one, as if it struck (tests)
   hurt: (dmg, sk = skeletons[0], target = player) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target }); flushEvents(); },
