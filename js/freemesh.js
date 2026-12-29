@@ -2,11 +2,12 @@
 // walls follow its outline, floor and roof are sheets over it, steep ground is drawn as rock. In small steps like level.js, whose
 // materials, torches and bones it uses.
 import { Mesh, MeshBuilder, VertexData, Vector3, Quaternion, StandardMaterial, Color3 } from '../vendor/babylon.js';
-import { matsOf, LOOKS, makeTorch, makeGlow, boneMeshes, skullMeshes, patches, rockBump } from './level.js';
+import { matsOf, lavaMat, iceMats, LOOKS, makeTorch, makeGlow, boneMeshes, skullMeshes, patches, rockBump } from './level.js';
 import { SKYTOP, ABYSS, random, noise } from './free.js';
 import { buildProps } from './props.js';
 
 const NET = 0.5, TILE = 17, ROWS = 6;       // metres between points of the sheets; a mesh for every 17 m
+const HANGS = new Set(['cave', 'ice', 'tufa']);         // the rock that grows stone from its roof, or ice
 class Sheet {
   constructor() { this.p = []; this.n = []; this.uv = []; this.i = []; this.at = new Map(); }
   v(key, x, y, z, n, u, v) { let k = key === null ? undefined : this.at.get(key); if (k !== undefined) return k; k = this.p.length / 3; this.p.push(x, y, z); this.n.push(n[0], n[1], n[2]); this.uv.push(u, v); if (key !== null) this.at.set(key, k); return k; }
@@ -63,10 +64,15 @@ export function* carveFree(scene, level, M, zone) {
   // ---- water
   for (const p of F.pools) if (p.y > -90 && p.zone === zone) {
     const S = new Sheet(); for (let z = Math.floor(p.box[1] - 3); z < p.box[3] + 3; z++) for (let x = Math.floor(p.box[0] - 3); x < p.box[2] + 3; x++) {
-      const c = [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]]; if (!c.some(([a, b]) => F.wall(a, b) > -0.8) || !c.some(([a, b]) => G(a, b) < p.y + 0.05)) continue;
+      const c = [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]]; if (!c.some(([a, b]) => F.wall(a, b) > -0.8) || !c.some(([a, b]) => G(a, b) < p.y + 0.05) || !F.over(p, x + 0.5, z + 0.5)) continue;
       const q = c.map(([a, b]) => S.v(a + ',' + b, a, p.y, b, [0, 1, 0], a * 0.25, b * 0.25)); S.i.push(q[0], q[1], q[2], q[0], q[2], q[3]);
     }
-    const m = S.mesh('water', scene, M.water); if (m) { m.isPickable = false; m.metadata = null; waters.push(m); meshes.push(m); }
+    const m = S.mesh(p.lava ? 'lava' : 'water', scene, p.lava ? lavaMat(scene, M) : M.water); if (m) { m.isPickable = false; m.metadata = null; waters.push(m); meshes.push(m); }
+  }
+  // (a frozen lake: a clear hard sheet just over its level floor)
+  for (const p of own(W.sheets || [])) {
+    const S = new Sheet(), q = {}; yield* F.trace((x, z) => Math.min(p.d(x, z, q) + 0.5 * noise(x * 0.5, z * 0.5) - 0.3, F.wall(x, z)), NET, poly => { const i = poly.map(([x, z, k]) => S.v(k, x, q.h + 0.03, z, [0, 1, 0], x * 0.16, z * 0.16)); for (let j = 1; j + 1 < i.length; j++) S.i.push(i[0], i[j], i[j + 1]); }, box);
+    const m = S.mesh('lakeice', scene, twoSided(iceMats(scene, M).lakeice)); if (m) { m.isPickable = false; meshes.push(m); }
   }
   for (const [k, S] of sheets) { yield; const [part, l] = k.split('|'), SM = l === 'rock' || l === 'yard' ? null : matsOf(scene, M, l); const m = S.mesh('free-' + k, scene, SM ? SM[part === 'floor' ? 'floor' : part === 'ceil' ? 'ceil' : 'wall'] : l === 'yard' ? M.grass : M.rock); if (m) meshes.push(m); }
   // ---- built things: the crypt's columns, the arches of the galleries
@@ -121,14 +127,14 @@ export function* carveFree(scene, level, M, zone) {
     const uv = m.getVerticesData('uv'); for (let i = 0; i < uv.length; i++) uv[i] *= 1.4; m.setVerticesData('uv', uv);
     m.scaling.set(s.r * 1.15, s.r * 0.95, s.r * 1.05); m.position.set(s.x, G(s.x, s.z) + s.r * 0.3, s.z); m.rotation.set(0.2, s.turn, 0.1); lumps.push(m); if (lumps.length % 6 === 0) yield;
   }
-  for (let i = 0; i < (W.drips[0] === zone ? 4500 : 2600) && W.drips.includes(zone); i++) {
-    const [x, z] = inBox(), w = F.wall(x, z); if (w < 0.5 || F.sky(x, z) > -1.5 || F.part(x, z).look !== 'cave' || noise(x * 0.35, z * 0.35 + 90) < 0) continue;
+  for (let i = 0; i < ((W.wet || W.drips[0]) === zone ? 4500 : 2600) && W.drips.includes(zone); i++) {
+    const [x, z] = inBox(), w = F.wall(x, z); if (w < 0.5 || F.sky(x, z) > -1.5 || !HANGS.has(F.part(x, z).look) || noise(x * 0.35, z * 0.35 + 90) < 0) continue;
     const top = R(x, z), g = G(x, z), H = top - g, L = Math.min(H - 2.3, (0.35 + rand() * rand() * 2.4) * Math.min(1.4, H / 5)); if (L < 0.2) continue; const d = 0.1 + L * 0.16 + rand() * 0.08;
     const s = MeshBuilder.CreateCylinder('drip', { height: L, diameterTop: d, diameterBottom: 0.01, tessellation: 7 }, scene); s.position.set(x, top - L / 2 + 0.12, z); s.rotation.set((rand() - 0.5) * 0.08, rand() * 6, (rand() - 0.5) * 0.08); drips.push(s);
     if (w < 1.1 && rand() < 0.5 && G(x, z) > F.water(x, z)) { const h = L * 0.6, m = MeshBuilder.CreateCylinder('grow', { height: h, diameterTop: 0.02, diameterBottom: d * 1.5, tessellation: 7 }, scene); m.position.set(x, g + h / 2 - 0.05, z); drips.push(m); }
     if (drips.length % 40 === 0) yield;
   }
-  for (const [list, mat, pick] of [[lumps, matsOf(scene, M, W.first === 6 && zone < 4 ? 'earth' : 'cave').wall, true], [drips, M.stone, false]]) if (list.length) for (const m of patches(list)) { m.material = mat; m.isPickable = pick; if (pick) m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m); yield; }
+  for (const [list, mat, pick] of [[lumps, matsOf(scene, M, W.rockOf?.[zone] || 'cave').wall, true], [drips, W.rockOf?.[zone] === 'ice' ? iceMats(scene, M).icicle : M.stone, false]]) if (list.length) for (const m of patches(list)) { m.material = mat; m.isPickable = pick; if (pick) m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m); yield; }
   for (const [l, list] of Object.entries(stone)) for (const m of patches(list)) { m.material = matsOf(scene, M, l).wall; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m); yield; }
   // ---- the shaft of moonlight in the great cavern
   if (W.beam?.zone === zone) {

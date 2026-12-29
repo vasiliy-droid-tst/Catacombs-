@@ -75,12 +75,14 @@ export class Automap {
     // only what lies near enough to show
     const far = Math.ceil(Math.hypot(W, H) / 2 / s) + 1, pc = Math.floor(player.x / CELL), pr = Math.floor(player.z / CELL), near = (c, r) => Math.abs(c - pc) <= far && Math.abs(r - pr) <= far;
 
+    // (lava: worked out once for each world)
+    const F = L.free, hot = F?.hot ? L.hotCells ||= Uint8Array.from({ length: L.W * L.H }, (_, i) => F.lava(i % L.W + 0.5, Math.floor(i / L.W) + 0.5) && F.wall(i % L.W + 0.5, Math.floor(i / L.W) + 0.5) > 0 ? 1 : 0) : null;
     // faint floor so explored space reads as a shape
     for (let r = Math.max(0, pr - far); r <= Math.min(L.H - 1, pr + far); r++) for (let c = Math.max(0, pc - far); c <= Math.min(L.W - 1, pc + far); c++) {
       if (!this.seen[r][c]) continue;
       const ch = charAt(L, c, r);
       if (ch === '~') continue;      // the drop off the ledge: nothing to stand on
-      g.fillStyle = ch === 'v' ? 'rgba(232,137,58,0.10)' : 'wW56'.includes(ch) ? (ch === 'w' ? 'rgba(80,140,200,0.16)' : 'rgba(60,120,200,0.28)')
+      g.fillStyle = hot?.[r * L.W + c] ? 'rgba(255,110,30,0.42)' : ch === 'v' ? 'rgba(232,137,58,0.10)' : 'wW56'.includes(ch) ? (ch === 'w' ? 'rgba(80,140,200,0.16)' : 'rgba(60,120,200,0.28)')
         : 'e8'.includes(ch) ? 'rgba(200,215,240,0.13)' : 'lcsb'.includes(ch) || 'OXo'.includes(ch) ? 'rgba(120,150,200,0.07)' : 'rgba(230,220,198,0.05)';
       g.fillRect(c * s, r * s, s, s);
       if (ch === 'v') {        // stairs down: little steps

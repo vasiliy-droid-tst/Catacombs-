@@ -15,7 +15,8 @@ export function threat(kind, armored, floor) {
   return Math.sqrt(hp * dmg / CYCLE[kind] * (LANDS[kind] || 0.7)) / Math.sqrt(100 * 15 / 1.5 * 0.7);
 }
 // all the danger of a floor together. After a great foe it goes on a little below the line, for a breath
-export const budget = floor => 9 + 3.9 * (floor - 1) - 2.6 * Math.floor((floor - 1) / 5);
+// (and below floor 11 the line climbs less steeply: by then every one of them is a good deal tougher)
+export const budget = floor => 9 + 3.9 * (Math.min(floor, 11) - 1) + 2.4 * Math.max(0, floor - 11) - 2.6 * Math.min(2, Math.floor((floor - 1) / 5)) - 1.2 * Math.max(0, Math.floor((floor - 11) / 5));
 export const armour = floor => floor < 4 ? 0 : floor === 4 ? 0.05 : Math.min(0.55, 0.12 + 0.05 * (floor - 6));
 // the dead and the beasts, each on its own: how often each kind turns up. New ones come one or two a floor, seldom at first
 export function kinds(floor, cave) {
@@ -26,7 +27,7 @@ export function kinds(floor, cave) {
 export function band(rand, floor, men, mage) {
   const ri = (a, b) => a + Math.floor(rand() * (b - a + 1)), out = [];
   if (men) { for (let i = ri(1, floor < 4 ? 1 : floor < 8 ? 2 : 3); i > 0; i--) out.push('bandit'); out.push('bowman'); if (mage) out.push('sorcerer'); else if (floor > 5) out.push('bandit'); }
-  else { for (let i = ri(floor < 4 ? 1 : 2, floor < 4 ? 2 : 3); i > 0; i--) out.push('goblin'); out.push('orc'); if (floor >= 7 && rand() < 0.2 + 0.04 * floor) out.push('orc'); if (floor >= 6 && rand() < 0.1 + 0.05 * (floor - 6)) out.push('brute'); }
+  else { for (let i = ri(floor < 4 ? 1 : 2, floor < 4 ? 2 : 3); i > 0; i--) out.push('goblin'); out.push('orc'); if (floor >= 7 && rand() < Math.min(0.6, 0.2 + 0.04 * floor)) out.push('orc'); if (floor >= 6 && rand() < Math.min(0.35, 0.1 + 0.05 * (floor - 6))) out.push('brute'); }
   return out;
 }
 export const mage = (rand, floor) => floor >= 6 ? rand() < 0.35 + 0.05 * (floor - 6) : floor === 4 && rand() < 0.2;

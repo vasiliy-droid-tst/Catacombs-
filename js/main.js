@@ -1060,7 +1060,7 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
   for (const it of fireBolts) putOut(it);
-  const alone = !exped() || depth === 0, first = alone ? depth : stretchOf(depth), key = `${seed}:${first}:${alone}`, free = !alone && (first === 1 || first === 6);      // floors 1 to 10: no squares (freeplan.js, freedeep.js)
+  const alone = !exped() || depth === 0, first = alone ? depth : stretchOf(depth), key = `${seed}:${first}:${alone}`, free = !alone;      // no squares (freeplan.js, freedeep.js); only the boss rush and the deathmatch have them
   setLoot([]);
   if (landKey !== key) {
     landKey = key;
@@ -2366,6 +2366,16 @@ function addRing(x, z, dmg, sk) {
   mesh.position.set(x, h + 0.08, z); mesh.scaling.set(0.3, 1, 0.3);
   rings.push({ x, z, h, r: 0.3, dmg, sk, mesh, hit: new Set() });
 }
+// lava: whoever stands in it burns, twice a second (the host counts; a jump over the edge of it is free)
+const LAVA = { id: -7, kind: 'lava', label: 'River of fire', st: {}, power: 1 };
+function lavaTick() {
+  const F = level.free; if (!F?.hot || isGuest()) return;
+  for (const p of allPlayers()) {
+    if (p.dead || !F.lava(p.x, p.z) || p.h > F.water(p.x, p.z) + 0.1) continue;
+    if (stats.t < (p.burnT || 0)) continue; p.burnT = stats.t + 0.5;
+    events.push({ type: 'hurtPlayer', dmg: 7, from: { ...LAVA, x: p.x, z: p.z }, target: p, unblockable: true }); flushEvents();
+  }
+}
 function ringsTick(dt) {
   for (let i = rings.length - 1; i >= 0; i--) {
     const R = rings[i];
@@ -2420,7 +2430,7 @@ function woundZone(from, blocked) {
   const parts = from?.body?.parts;
   const crawler = parts && (parts.legL?.gone || parts.legR?.gone);
   const kind = from?.kind;
-  const w = crawler ? { head: 0, torso: 0.15, armL: 0.05, armR: 0.05, legL: 0.375, legR: 0.375 }      // from the floor: the legs
+  const w = crawler || kind === 'lava' ? { head: 0, torso: 0.15, armL: 0.05, armR: 0.05, legL: 0.375, legR: 0.375 }      // from the floor: the legs
     : kind === 'brute' ? { head: 0.25, torso: 0.45, armL: 0.1, armR: 0.1, legL: 0.05, legR: 0.05 }   // big: high blows
     : kind === 'orc' ? { head: 0.2, torso: 0.5, armL: 0.12, armR: 0.1, legL: 0.04, legR: 0.04 }
     : kind === 'goblin' ? { head: 0.05, torso: 0.35, armL: 0.1, armR: 0.1, legL: 0.2, legR: 0.2 }    // small: low ones
@@ -2805,7 +2815,7 @@ function tick(dt) {
   kickTick(dt);
   perf.lap('monsters');
   supplyTick(dt, !!cmd.sprint && Math.hypot(player.vx, player.vz) > P.walk + 0.3);
-  shotsTick(dt); ringsTick(dt);
+  shotsTick(dt); ringsTick(dt); lavaTick();
   if (isHost()) { reviveTick(dt); dmTick(dt); rushTick(dt); if (exped()) dropsTick(); flushEvents(); }
   perf.lap('rules');
   debris.update(dt);
@@ -2987,6 +2997,7 @@ function render(dt, cmd) {
   land.tick(dt, player.x, player.z);
   sound.setPlace(outK, under || waterDepth(level, player.x, player.z) > 0 || player.h - (floor.part?.lift || 0) < -3.5 ? 1 : 0);
   if (built.M.water.bumpTexture) { built.M.water.bumpTexture.uOffset += dt * 0.012; built.M.water.bumpTexture.vOffset += dt * 0.007; }
+  if (built.M.lava) { const t = built.M.lava.emissiveTexture, k = 0.82 + 0.1 * Math.sin(time * 0.9); t.uOffset += dt * 0.006; t.vOffset += dt * 0.004; t.level = k; }
   sound.update(dt);
   // HUD timers
   const rl = RELOAD[player.weapon], gr = player.weapon === 'gun' && player.gunReload > 0;

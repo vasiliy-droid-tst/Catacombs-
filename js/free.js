@@ -48,7 +48,7 @@ export function tube(pts, o) {
 // where the mountain ends ({ box, z(x), ledge, part }) }. Everything about a point:
 export class Shape {
   constructor(plan) {
-    Object.assign(this, plan);
+    Object.assign(this, plan); this.hot = plan.pools.some(p => p.lava);
     const nx = this.nx = Math.round(this.W / GRAIN) + 1, nz = this.nz = Math.round(this.H / GRAIN) + 1, n = nx * nz, per = BIN / GRAIN;
     this.wallA = new Float32Array(n).fill(FAR); this.rimA = new Float32Array(n).fill(FAR); this.floorA = new Float32Array(n); this.roofA = new Float32Array(n).fill(3); this.skyA = new Float32Array(n).fill(-4); this.kind = new Uint16Array(n);
     const q = {};
@@ -109,6 +109,8 @@ export class Shape {
   sky(x, z) { return this.at(this.skyA, x, z); }              // how far out under the open sky (negative: under a roof)
   zone(x, z) { return this.wall(x, z) > -2.9 ? this.part(x, z).zone : 0; }
   water(x, z) { for (const p of this.pools) if (x > p.box[0] - 3 && z > p.box[1] - 3 && x < p.box[2] + 3 && z < p.box[3] + 3) return p.y; return -99; }
+  lava(x, z) { for (const p of this.pools) if (p.lava && x > p.box[0] - 3 && z > p.box[1] - 3 && x < p.box[2] + 3 && z < p.box[3] + 3 && this.over(p, x, z)) return p.y > this.ground(x, z) + 0.05; return false; }      // standing here burns
+  over(p, x, z) { return p.d(x, z, this.q) + (p.wob ?? 1) > -0.8; }        // (its box reaches further than the pool: over a stair going down beside it, say)
   // the way out of the wall at (x, z), length 1
   away(x, z, A = this.wallA) { const e = 0.3, a = this.at(A, x + e, z) - this.at(A, x - e, z), b = this.at(A, x, z + e) - this.at(A, x, z - e), l = Math.hypot(a, b) || 1; return [a / l, b / l]; }
   // the nearest place `off` metres from a wall, and the way it faces

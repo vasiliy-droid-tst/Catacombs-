@@ -103,12 +103,9 @@ const MAKE = {
   carpet: k => { k.box(0, 0.012, 0, 1.3, 0.012, 3.0, RED, { vary: 0.03 }); for (const e of [-1, 1]) k.box(e * 0.57, 0.016, 0, 0.06, 0.012, 3.0, GOLD, { vary: 0.03 }); },
   rubble: k => { for (let i = 0; i < 8; i++) { const a = i * 2.4, r = 0.18 * Math.sqrt(i), s = 0.1 + k.rand() * 0.2; k.box(Math.sin(a) * r, s * 0.3, Math.cos(a) * r, s * 1.3, s, s, STONE, { ry: k.rand() * 3, rx: k.rand(), vary: 0.25 }); } },
   column: k => { k.box(0, 0.1, 0, 0.9, 0.2, 0.9, STONE); k.cyl(0, 0.65, 0, 0.34, 0.32, 0.95, STONE, { n: 12 }); k.cyl(0.04, 1.14, 0, 0.32, 0.22, 0.14, STONE, { n: 7, rz: 0.2 }); },
-  crystal: (k, p) => {
-    const v = p.s > 0, c = v ? [0.42, 0.2, 0.85] : [0.14, 0.42, 0.85], hi = v ? [0.75, 0.55, 1] : [0.5, 0.82, 1];
-    for (let i = 0; i < 7; i++) { const a = i * 2.4, t = i ? 0.25 + k.rand() * 0.35 : 0.05, h = i ? 0.45 + k.rand() * 0.5 : 1.3, r = i ? 0.09 + k.rand() * 0.05 : 0.17, m0 = k.m;
-      k.m = Matrix.RotationX(t).multiply(Matrix.RotationY(a)).multiply(Matrix.Translation(Math.sin(a) * 0.12 * !!i, -0.05, Math.cos(a) * 0.12 * !!i)).multiply(m0);
-      const lo = c.map(e => e * 0.28), md = c.map((e, j) => e * 0.75 + hi[j] * 0.12); k.gem(h * 0.4, r * 0.8, r, h * 0.8, lo, md); k.gem(h * 0.9, r, 0.001, h * 0.2, md, hi); k.m = m0; }
-  },
+  crystal: (k, p) => p.s > 0 ? shards(k, [0.42, 0.2, 0.85], [0.75, 0.55, 1]) : shards(k, [0.14, 0.42, 0.85], [0.5, 0.82, 1]),
+  // spears of ice; and glass of the lava, with fire in it
+  ice: k => shards(k, [0.3, 0.5, 0.62], [0.72, 0.9, 1]), cinder: k => shards(k, [0.6, 0.1, 0.02], [1, 0.55, 0.14]),
   shroom: k => { k.cyl(0, 0.5, 0, 0.12, 0.07, 1.0, [0.5, 0.47, 0.4], { n: 8 }); k.ball(0, 0.94, 0, 0.42, [0.1, 0.4, 0.38], { sy: 0.55, slice: 0.5, seg: 6 }); k.cyl(0, 0.93, 0, 0.1, 0.42, 0.05, [0.3, 0.95, 0.8], { n: 12, where: 'glow' }); for (let i = 0; i < 6; i++) { const a = i * 1.1; k.ball(Math.sin(a) * 0.26, 1.1, Math.cos(a) * 0.26, 0.035, [0.4, 1, 0.85], { where: 'glow', seg: 2 }); } },
   // a tree of a mushroom: a bent stem with a skirt, a wide cap, light in its gills and spots
   bigshroom: k => {
@@ -121,6 +118,12 @@ const MAKE = {
   cart: k => { k.box(0, 0.5, 0, 0.84, 0.08, 1.4, DARKWOOD); for (const e of [-1, 1]) { k.box(e * 0.42, 0.74, 0, 0.05, 0.44, 1.44, IRON); k.box(0, 0.74, e * 0.7, 0.84, 0.44, 0.05, IRON); for (const z of [-0.45, 0.45]) k.cyl(e * 0.36, 0.2, z, 0.2, 0.2, 0.06, IRON, { n: 12, rz: Math.PI / 2 }); k.box(e * 0.36, 0.02, 0.2, 0.05, 0.05, 3.0, IRON); } for (let i = 0; i < 4; i++) k.box(0, 0.01, -1.1 + i * 0.8, 1.1, 0.04, 0.16, DARKWOOD); for (let i = 0; i < 8; i++) k.box((k.rand() - 0.5) * 0.55, 0.88, (k.rand() - 0.5) * 1.1, 0.26, 0.2, 0.24, i % 4 ? STONE : GOLD, { ry: i, rx: i * 0.4, vary: 0.25 }); },
   bars: k => bars(k, 0.48), barside: k => bars(k, 1.35),
 };
+// a cluster of cut stones: one tall, six leaning round it
+function shards(k, c, hi) {
+    for (let i = 0; i < 7; i++) { const a = i * 2.4, t = i ? 0.25 + k.rand() * 0.35 : 0.05, h = i ? 0.45 + k.rand() * 0.5 : 1.3, r = i ? 0.09 + k.rand() * 0.05 : 0.17, m0 = k.m;
+      k.m = Matrix.RotationX(t).multiply(Matrix.RotationY(a)).multiply(Matrix.Translation(Math.sin(a) * 0.12 * !!i, -0.05, Math.cos(a) * 0.12 * !!i)).multiply(m0);
+      const lo = c.map(e => e * 0.28), md = c.map((e, j) => e * 0.75 + hi[j] * 0.12); k.gem(h * 0.4, r * 0.8, r, h * 0.8, lo, md); k.gem(h * 0.9, r, 0.001, h * 0.2, md, hi); k.m = m0; }
+  }
 function bars(k, hx) { const n = Math.round(hx * 2 / 0.19); for (let i = 0; i <= n; i++) k.cyl(-hx + 2 * hx * i / n, 1.3, 0, 0.018, 0.018, 2.6, IRON, { n: 5, cap: Mesh.NO_CAP }); for (const y of [0.12, 1.25, 2.5]) k.box(0, y, 0, hx * 2 + 0.04, 0.05, 0.05, IRON); }
 
 export function* buildProps(scene, level, zone, M, matsOf) {

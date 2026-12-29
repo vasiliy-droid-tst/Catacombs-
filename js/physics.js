@@ -12,6 +12,8 @@ function circleBox(x, z, r, minX, minZ, maxX, maxZ) {
 // does a circle of radius r at (x, z), standing at height h, overlap anything solid?
 export function blocked(level, x, z, r, h, others = null, self = null) {
   if (level.free && level.free.rim(x, z) < r) return true;
+  // (monsters and bots never set foot in lava; the great foes do)
+  if (level.free?.hot && self && (self.st && !self.boss || self.bot) && level.free.lava(x, z) && !level.free.lava(self.x, self.z)) return true;
   const c0 = Math.floor((x - r) / CELL), c1 = Math.floor((x + r) / CELL);
   const r0 = Math.floor((z - r) / CELL), r1 = Math.floor((z + r) / CELL);
   for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) {

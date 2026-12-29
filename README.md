@@ -213,9 +213,8 @@ headstones, crosses, stone sarcophagi, dead trees and broken walls. Lamps burn a
 wander among the graves and bats circle overhead. The way down is inside the domed mausoleum at the top of the path.
 
 **One connected world.** The floors down to the next Gilded Hall lie side by side in one map, each deeper than the last, joined by
-stairs you really walk, down and back up whenever you like. The first ten have no squares at all: bending tunnels, round rooms,
-a deep shaft with a spiral stair; below the first Gilded Hall an old mine with a great pit, a forest of giant mushrooms, crystal caves
-split by a rift, drowned caves round a lake, and a sunken hall. From floor 11 on the rooms are square and the stairs run round square wells. Nothing loads on the way: the next floor is
+stairs you really walk, down and back up whenever you like. Nothing in it is laid out in squares: bending tunnels, round rooms, a deep
+shaft with a spiral stair, and on every floor below the crypts one great place in the middle. Nothing loads on the way: the next floor is
 built while you walk towards it. What you killed stays dead and what you emptied stays empty when you come back. Only past a great
 foe do you leave for the next five floors.
 
@@ -223,14 +222,26 @@ foe do you leave for the next five floors.
 skulls, cellars, libraries, prison cells, burial niches, cisterns, columned tombs, black marble treasuries, and in the rock below them
 mines, mushroom caves, crystal caves, mossy ruins and buried temples. Corridors have vaulted roofs.
 
-Floor 2 is the old catacombs. Every floor below it is new for each expedition, and the deeper you go the less of it
-is built by hand:
+Floor 2 is the old catacombs. Every floor below it is dug anew for each expedition:
 
-- **Floors 3 and 4: bricks.** Burial tunnels, then crypts with tombs and pillars.
-- **Floors 5 to 8: rock and soil.** Dug tunnels with walls of layered earth and stone, lumpy, uneven walls and
-  ceilings, timber props holding up the roof, rubble on the floor, and the odd puddle of seeping water.
-- **Floor 9 and below: the drowned caves.** Wet, glistening rock, stalactites and stalagmites, and most of the floor
-  under underground water: shallow streams along the tunnels and deep black pools in the caves.
+| Floor | | Its great place |
+| --- | --- | --- |
+| 3, 4 | burial tunnels, the crypts | |
+| 5 | the Gilded Hall | the Golden Knight |
+| 6 | the old mine: timbers, rails, carts | a deep pit |
+| 7 | the mushroom caves | a forest of giant mushrooms |
+| 8 | the crystal rift | a cleft with water at the bottom and a rock bridge |
+| 9 | the drowned caves | a lake with an island |
+| 10 | the Drowned Hall | the Golden Knight, stronger |
+| 11 | the bone caves: pale rock, walls and pillars of skulls | a pit of bones |
+| 12 | the burning deep: black rock, ember crystals, pools of lava | a lake of fire with a treasure on its island |
+| 13 | the frozen caves: ice, icicles, cold light | a frozen lake |
+| 14 | the buried city: libraries, chapels, temples, tombs | a great square with an altar on a platform |
+| 15 | the Ember Hall, a ring of lava round it | the Golden Knight, stronger again |
+| 16 and deeper | all of these places again (6 to 9 and 11 to 14), in an order of the expedition's own, a hall every fifth floor | |
+
+**Lava burns**: about 14 health a second on Normal while you stand in it, and you wade slowly, so go round or use the bridges.
+A jump over its edge is free. The dead and your bots walk round it; the Golden Knight does not mind it.
 
 Every fifth floor is a great foe's hall. Each new floor is larger, with more and tougher dead and fewer wall torches. The
 stairs to the next floor start in the east of each floor: just walk down. Behind each great foe is a gate marked with glowing cyan
@@ -564,7 +575,7 @@ js/main.js       scene, player, crossbow, HUD, game loop
 js/map.js        the level grid (one character per 3 m cell), heights, pathfinding, line of sight
 js/free.js       floors without squares: one smooth shape (distance to the walls, floor and roof height everywhere)
 js/freeplan.js   floors 1 to 5: graveyard, old catacombs, burial tunnels, crypts, Gilded Hall; monsters, loot, furniture (no Babylon)
-js/freedeep.js   floors 6 to 10: mine, mushroom caves, crystal rift, drowned caves, sunken hall (no Babylon)
+js/freedeep.js   floors 6 and deeper: the eight styles, their great places, the halls (no Babylon)
 js/freekit.js    what both plans share: digging a floor from the seed, putting things down, the net monsters walk by, who waits there (no Babylon)
 js/freemesh.js   builds the rock, walls, stairs, water, pillars, timbers, rails and graves of those floors
 js/physics.js    grid collision for the player and skeletons (no Babylon: can run on a co-op host)
@@ -585,7 +596,7 @@ js/items.js      everything you can carry: weights, values, the Pack, hunger and
 js/floors.js     builds the graveyard and each floor below the old catacombs from the expedition's seed: rooms, tunnels, stairs, the dead, loot
 js/rooms.js      the kinds of rooms: their walls, height, light and what stands in them (no Babylon)
 js/danger.js     how dangerous each floor is: how many of the dead, which kinds, how tough, how hard they hit (no Babylon)
-js/world.js      lays floors 6 and deeper out, five at a time, as one map with stairwells between (no Babylon)
+js/world.js      the boss rush's and the deathmatch's map in squares, and which floor somebody is on (no Babylon)
 js/land.js       builds the floor ahead a few milliseconds a frame, and takes down the ones you left
 js/props.js      models of the things in the rooms: barrels, bookcases, altars, bars, crystals, mushrooms
 js/texgen.js     the rooms' stone, fresco, bone, marble and wood pictures; js/texwork.js works them out in the background

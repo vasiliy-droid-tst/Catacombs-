@@ -271,10 +271,11 @@ export function lineOfSight(level, x0, z0, x1, z1) {
 
 // where to walk next, going down the flow field from (x, z): the middle of the next cell. Without squares: the furthest point
 // of the way that can be walked to in a straight line. null: nowhere to go
+export const hotBetween = (level, x0, z0, x1, z1) => { const F = level.free; if (!F?.hot) return false; const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.4); for (let i = 1; i < n; i++) if (F.lava(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n)) return true; return false; };       // lava on the straight way there?
 const clearWalk = (level, x0, z0, x1, z1) => {
   const F = level.free, n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.35), l = Math.hypot(x1 - x0, z1 - z0) || 1, sx = (z1 - z0) / l * 0.4, sz = (x0 - x1) / l * 0.4; let h = F.ground(x0, z0);
   for (let i = 1; i <= n; i++) {
-    const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n, g = F.ground(x, z); if (F.rim(x, z) < 0.4 || Math.abs(g - h) > 0.42) return false; h = g;
+    const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n, g = F.ground(x, z); if (F.rim(x, z) < 0.4 || Math.abs(g - h) > 0.42 || F.hot && F.lava(x, z)) return false; h = g;
     if (i < n && (Math.abs(F.ground(x + sx, z + sz) - g) > 0.46 || Math.abs(F.ground(x - sx, z - sz) - g) > 0.46)) return false;      // (not along the very edge of a drop)
     for (const s of level.solids[Math.floor(x) + ',' + Math.floor(z)] || []) if (Math.hypot(x - s.x, z - s.z) < s.r + 0.36) return false;
   }

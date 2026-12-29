@@ -157,6 +157,39 @@ const G = {
       return [[s * 1.35, s * 0.92, s * 0.6], gap * 0.7 - inner * 0.35 + fine(u, v) * 0.06];
     };
   },
+  // ---- the deep places (freedeep.js), raw rock of three kinds and what runs through one of them
+  // black rock, cooled in lumps and split by cracks, rust in the seams
+  basalt() {
+    const rand = rng(271), S = stones(5, rand), L = lumps(rand, 2), W = noise(7, 7, rand), W2 = noise(7, 7, rand), rust = noise(9, 9, rand), F = noise(60, 60, rand);
+    return (u, v) => {
+      const s = S((u + (W(u, v) - 0.5) * 0.12 + 1) % 1, (v + (W2(u, v) - 0.5) * 0.12 + 1) % 1), n = L(u, v), k = smooth(0.02, 0.14, s.d), g = (0.21 + s.t * 0.09 + (n - 0.5) * 0.24 + (F(u, v) - 0.5) * 0.05) * (0.55 + 0.45 * k), r = (1 - k) * smooth(0.45, 0.7, rust(u, v));
+      return [mix([g * 1.06, g * 0.98, g * 0.95], [0.3, 0.1, 0.04], r * 0.8), k * 0.6 + n * 0.5];
+    };
+  },
+  // old ice: blue in the depth, white cracks and frost
+  ice() {
+    const rand = rng(277), n1 = noise(4, 4, rand), n2 = noise(11, 11, rand), n3 = noise(36, 36, rand), C = noise(5, 5, rand), C2 = noise(13, 13, rand), frost = noise(7, 7, rand);
+    return (u, v) => {
+      const lump = n1(u, v) * 0.5 + n2(u, v) * 0.34 + n3(u, v) * 0.16, w = C(u, v) * 1.3 + C2(u, v) * 0.5, crack = Math.pow(1 - Math.abs(Math.sin(w * 11)), 18), fine = Math.pow(1 - Math.abs(Math.sin(w * 27 + 1)), 26), fr = smooth(0.52, 0.8, frost(u, v) * 0.6 + n3(u, v) * 0.4);
+      const c = mix([0.13, 0.27, 0.38], [0.36, 0.55, 0.66], lump); return [mix(mix(c, [0.68, 0.8, 0.86], crack * 0.7 + fine * 0.3), [0.7, 0.78, 0.82], fr * 0.6), lump * 0.9 - crack * 0.12 + fr * 0.1];
+    };
+  },
+  // pale soft rock, old bones showing in it
+  tufa() {
+    const rand = rng(281), n1 = noise(5, 5, rand), n2 = noise(14, 14, rand), n3 = noise(42, 42, rand), band = noise(2, 9, rand), S = stones(9, rand, 0.45), T = noise(9, 9, rand);
+    return (u, v) => {
+      const lump = n1(u, v) * 0.45 + n2(u, v) * 0.35 + n3(u, v) * 0.2, b = band(u, v), s = S(u, v), bone = s.t > 0.8 ? smooth(0.42, 0.6, s.d) : 0, g = 0.25 + lump * 0.24 + (b - 0.5) * 0.12 + (T(u, v) - 0.5) * 0.05, h = 0.5 + n3(u, v) * 0.12;
+      return [mix([g * 1.1, g * 0.97, g * 0.76], [h * 1.05, h * 0.95, h * 0.74], bone), lump * 0.9 + bone * 0.35];
+    };
+  },
+  // lava: plates of dark crust adrift, fire between them (it gives its own light)
+  lava() {
+    const rand = rng(283), S = stones(4, rand), W = noise(6, 6, rand), W2 = noise(6, 6, rand), n = noise(16, 16, rand), n2 = noise(40, 40, rand), H = noise(3, 3, rand);
+    return (u, v) => {
+      const s = S((u + (W(u, v) - 0.5) * 0.2 + 1) % 1, (v + (W2(u, v) - 0.5) * 0.2 + 1) % 1), t = n(u, v) * 0.6 + n2(u, v) * 0.4, hot = clamp(1 - smooth(0.05, 0.4, s.d - (H(u, v) - 0.5) * 0.35 + (t - 0.5) * 0.22)), core = smooth(0.6, 1, hot);
+      return [mix(mix([0.09 + t * 0.07, 0.022, 0.012], [0.95, 0.27, 0.03], hot), [1, 0.72, 0.22], core * (0.55 + t * 0.45)), 0.5 - hot * 0.3 + t * 0.2];
+    };
+  },
   // ---- floors
   // worn flagstones, odd sizes
   flags() {

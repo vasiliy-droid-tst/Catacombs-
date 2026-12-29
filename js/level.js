@@ -198,6 +198,9 @@ export const LOOKS = {
   fresco: { wall: ['fresco'], floor: ['tiles'], ceil: ['ashlar', G3(0.78, 0.68, 0.52)], us: 1 / 3, vault: true, ribs: true },
   mossy: { wall: ['mossy'], floor: ['flags', G3(0.6, 0.72, 0.55)], ceil: ['mossy', G3(0.55, 0.58, 0.55)], us: 0.5, vault: true, ribs: true, wet: true, webs: true },
   marble: { wall: ['marble'], floor: ['marblefloor'], ceil: ['ashlar', G3(0.36, 0.34, 0.36)], us: 1 / 3, vault: true, ribs: true, wet: true },
+  basalt: { wall: ['basalt', G3(1.15, 1.1, 1.08), 1.2], floor: ['basalt', G3(0.95, 0.9, 0.88)], ceil: ['basalt', G3(0.75, 0.72, 0.72)], us: 0.4, wet: true },
+  ice: { wall: ['ice'], floor: ['ice', G3(0.8, 0.88, 0.94), 0.7], ceil: ['ice', G3(0.62, 0.72, 0.8)], us: 0.4, wet: true },
+  tufa: { wall: ['tufa'], floor: ['tufa', G3(0.8, 0.76, 0.7)], ceil: ['tufa', G3(0.62, 0.58, 0.54)], us: 0.45 },
   panel: { wall: ['panel'], floor: ['planks'], ceil: ['planks', G3(0.6, 0.56, 0.52)], us: 1 / 3 },
 };
 const lookMats = {};
@@ -207,6 +210,14 @@ export function matsOf(scene, M, name) {
   if (!L.wall) return (lookMats[name] = (STYLE_MATS[name] || STYLE_MATS.brick)(M));
   const mk = (part, [tex, tint, bump]) => { const m = mat(scene, `${name}-${part}`, lateTex(scene, tex), { tint, bump: bump ?? 1 }); if (L.wet) { m.specularColor = new Color3(0.3, 0.3, 0.3); m.specularPower = name === 'marble' ? 90 : 40; } return m; };
   return (lookMats[name] = { wall: mk('wall', L.wall), floor: mk('floor', L.floor), ceil: mk('ceil', L.ceil) });
+}
+// lava gives its own light; ice hangs and lies clear and hard (freemesh.js)
+export function lavaMat(scene, M) {
+  if (M.lava) return M.lava; const m = M.lava = new StandardMaterial('lavaMat', scene); m.disableLighting = true; m.diffuseColor = m.specularColor = Color3.Black(); m.emissiveTexture = lateTex(scene, 'lava').diffuse; m.emissiveColor = new Color3(0, 0, 0); m.backFaceCulling = false; return m;
+}
+export function iceMats(scene, M) {
+  if (M.icicle) return M; const a = M.icicle = new StandardMaterial('icicleMat', scene); a.diffuseColor = new Color3(0.42, 0.58, 0.68); a.emissiveColor = new Color3(0.03, 0.055, 0.075); a.specularColor = new Color3(0.8, 0.9, 1); a.specularPower = 70; a.maxSimultaneousLights = 6;
+  const b = M.lakeice = mat(scene, 'lakeIceMat', lateTex(scene, 'ice'), { tint: new Color3(0.62, 0.8, 0.95), bump: 0.25 }); b.specularColor = new Color3(0.8, 0.88, 1); b.specularPower = 110; return M;
 }
 // ask for every picture now (the menu is up: there is time)
 export function prepareLooks(scene) { for (const k of TEXTURES) lateTex(scene, k); }

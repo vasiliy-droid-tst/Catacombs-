@@ -1,4 +1,4 @@
-// What the floors without squares have in common (floors 1 to 5: freeplan.js, 6 to 10: freedeep.js): digging a floor from the seed,
+// What the floors without squares have in common (floors 1 to 5: freeplan.js, 6 and deeper: freedeep.js): digging a floor from the seed,
 // putting things down in it, the net monsters find their way with, and who and what waits there. No Babylon here.
 import { Shape, round, oval, tube, noise, random, clamp } from './free.js';
 import { rollLoot } from './items.js';
@@ -13,9 +13,11 @@ export const TEAL = [0.25, 0.9, 0.75], VIOLET = [0.62, 0.36, 1], BLUE = [0.3, 0.
 export const recess = (t, k, side, look) => { const i = Math.round(t * (k.P.length - 1)), a = k.P[Math.max(0, i - 1)], b = k.P[Math.min(k.P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]), [x, z, w, h] = k.P[i]; return { ...round(x - (b[1] - a[1]) / l * side * (w + 0.55), z + (b[0] - a[0]) / l * side * (w + 0.55), 1.25, { h, look, spring: 2.1, rise: 0.5 }), zone: k.zone, at: [x - (b[1] - a[1]) / l * side * (w + 0.55), z + (b[0] - a[0]) / l * side * (w + 0.55)] }; };
 // ------------------------------------------------------------------ a floor dug from the seed
 // rooms of all shapes, each in reach of the next by a bent tunnel; E, X: the rooms where the stairs come in and go on
-const LOOKS = { catacomb: ['brick', 'cobble', 'brick', 'mossy'], crypt: ['ashlar', 'mossy', 'ashlar', 'brick'], burrow: ['earth'], grotto: ['cave'] };
+const LOOKS = { catacomb: ['brick', 'cobble', 'brick', 'mossy'], crypt: ['ashlar', 'mossy', 'ashlar', 'brick'], burrow: ['earth'], grotto: ['cave'], bones: ['tufa', 'ossuary', 'tufa'], fire: ['basalt'], ice: ['ice'], city: ['ashlar', 'mossy', 'marble'] };
 // the great places of the cave floors (freedeep.js), and a cave with a pool in it
-const CAVES = { pit: { wall: 'earth', roof: 8.5 }, forest: { wall: 'earth', roof: 10 }, rift: { wall: 'cave', roof: 9.5 }, lake: { wall: 'cave', roof: 9.5 }, pond: { wall: 'cave', roof: 4.6, min: 4 }, natural: { wall: null, roof: 4.2, min: 3 } }, ROUGH = new Set(['earth', 'cave']);
+const CAVES = { pit: { wall: 'earth', roof: 8.5 }, forest: { wall: 'earth', roof: 10 }, rift: { wall: 'cave', roof: 9.5 }, lake: { wall: 'cave', roof: 9.5 }, pond: { wall: 'cave', roof: 4.6, min: 4 }, natural: { wall: null, roof: 4.2, min: 3 },
+  bonepit: { wall: 'tufa', roof: 9 }, fire: { wall: 'basalt', roof: 10 }, icelake: { wall: 'ice', roof: 10 }, square: { wall: 'ashlar', roof: 9.5 }, cinders: { wall: 'basalt', roof: 4.8, min: 4 }, firepool: { wall: 'basalt', roof: 5.4, min: 4 }, icicles: { wall: 'ice', roof: 5.4, min: 4 } };
+export const ROUGH = new Set(['earth', 'cave', 'tufa', 'basalt', 'ice']); const NEW = new Set(['tufa', 'basalt', 'ice']);
 export function warren(rand, { zone, E, X, box, want, theme, heart = null, bag: kinds = null }) {
   const cave = !!heart;
   const ri = (a, b) => a + Math.floor(rand() * (b - a + 1)), rooms = [{ ...E, shape: 'round', fixed: true }, { ...X, shape: 'round', fixed: true }];
@@ -37,6 +39,7 @@ export function warren(rand, { zone, E, X, box, want, theme, heart = null, bag: 
   for (const o of rooms) {
     const K = cave && CAVES[o.kind] || KINDS[o.kind], up = K.roof * (0.95 + o.R * 0.03), P = { zone, look: K.wall || (cave ? LOOKS[theme][0] : 'brick'), spring: up * 0.56, rise: up * 0.5, h: o.h, half: o.R * 0.9 };
     if (cave && ROUGH.has(P.look)) Object.assign(P, { wob: o.heart ? 1.1 : o.fixed ? 0.4 : 0.75, spring: up * 0.42, rise: up * 0.72 });
+    if (NEW.has(P.look) || o.kind === 'square') P.cliff = P.look;
     if (cave) o.shape ||= P.wob ? ['clover', 'clover', 'oval', 'round'][ri(0, 3)] : ['round', 'oval'][ri(0, 1)];
     o.shape ||= o.kind === 'library' || o.kind === 'chapel' ? ['oval', 'hall', 'round'][ri(0, 2)] : o.kind === 'cistern' || o.kind === 'tombs' ? ['round', 'oval'][ri(0, 1)] : ['clover', 'round', 'oval', 'clover'][ri(0, 3)];
     o.turn = rand() * 6.283;
@@ -46,13 +49,14 @@ export function warren(rand, { zone, E, X, box, want, theme, heart = null, bag: 
     if (o.kind === 'cistern') { const r = o.R * (o.shape === 'oval' ? 0.42 : 0.52); pools.push({ ...round(o.x, o.z, r, { h: 0 }), bottom: o.h - 1, bank: cave ? 2.1 : 1.3, y: o.h - 0.22, wob: 0.3, zone }); o.pool = r; }
     // (a cave's pool shelves gently: whoever falls in walks out)
     if (cave && (o.kind === 'pond' || o.kind === 'temple' || o.kind === 'grove' && rand() < 0.6 || o.kind === 'ruin' && rand() < 0.4 || theme === 'grotto' && o.kind === 'natural' && !o.fixed && rand() < 0.6)) { const deep = o.kind === 'pond' && o.R > 5.6, r = o.R * (deep ? 0.62 : o.kind === 'temple' ? 0.42 : 0.48); pools.push({ ...round(o.x, o.z, r, { h: 0 }), bottom: o.h - (deep ? 1.05 : 0.6), bank: Math.min(r, deep ? 2.7 : 1.8), y: o.h - 0.16, wob: o.kind === 'temple' ? 0 : 0.5, zone, deep: deep ? 1 : 0 }); o.pool = r; }
+    if (o.kind === 'firepool') { const r = o.R * 0.5; pools.push({ ...round(o.x, o.z, r, { h: 0 }), bottom: o.h - 0.75, bank: 1.7, y: o.h - 0.3, wob: 0.5, zone, lava: true }); o.pool = r; }
     o.doors = [];
   }
   const tl = LOOKS[theme]; let n = 0;
   for (const { a, b, d } of ways) {
     const ux = (b.x - a.x) / d, uz = (b.z - a.z) / d, gap = d - a.R - b.R; let bow = (rand() - 0.5) * 2 * Math.min(5, gap * 0.35), mx = (a.x + b.x) / 2 - uz * bow, mz = (a.z + b.z) / 2 + ux * bow;
     if (rooms.some(o => o !== a && o !== b && Math.hypot(o.x - mx, o.z - mz) < o.R + 4.5) || mx < box[0] + 3 || mz < box[1] + 3 || mx > box[2] - 3 || mz > box[3] - 3) { mx = (a.x + b.x) / 2; mz = (a.z + b.z) / 2; }
-    const w = 1.6 + rand() * 0.45, t = tube([[a.x, a.z, w, a.h], [mx, mz, w + 0.1, a.h], [b.x, b.z, w, b.h]], { ...(cave ? { ...CAVE, wob: 0.35 } : VAULT), zone, look: tl[n++ % tl.length] });
+    const w = 1.6 + rand() * 0.45, lk = tl[n++ % tl.length], t = tube([[a.x, a.z, w, a.h], [mx, mz, w + 0.1, a.h], [b.x, b.z, w, b.h]], { ...(cave && ROUGH.has(lk) ? { ...CAVE, wob: 0.35, cliff: NEW.has(lk) ? lk : undefined } : VAULT), zone, look: lk });
     // (level inside both rooms, and an even slope from the one door to the other)
     let run = 0, s0 = 0, s1 = 0; const at = t.P.map((p, i) => { if (i) run += Math.hypot(p[0] - t.P[i - 1][0], p[1] - t.P[i - 1][1]); if (Math.hypot(p[0] - a.x, p[1] - a.z) < a.R + 0.5) s0 = run; if (Math.hypot(p[0] - b.x, p[1] - b.z) > b.R + 0.5) s1 = run; return run; }); t.P.forEach((p, i) => { p[3] = mix(a.h, b.h, clamp((at[i] - s0) / Math.max(0.5, s1 - s0))); });
     t.ends = [a.R, b.R]; parts.push(t); tunnels.push(t); a.doors.push([ux, uz]); b.doors.push([-ux, -uz]);
@@ -79,7 +83,7 @@ export function dressing(w, S) {
     L.wallside = (t, x, z, off, s = 1) => { const p = L.against(x, z, off); L.add(t, p.x, p.z, p.yaw, s); return p; };
     L.glow = (x, z, y, color, k, flicker = 0, range = 0) => w.glows.push({ x: x + ox, z: z + oz, y, color, k, zone, flicker, range });
     L.fire = (x, z, cold = 0) => { L.add('brazier', x, z, 0, cold ? -1 : 1); L.glow(x, z, 1.6, cold ? [0.32, 0.6, 1] : [1, 0.55, 0.22], 1.4, cold ? 0 : 1); };
-    L.pillar = (x, z, r = 0.42) => { const of = { x: x + ox, z: z + oz, r, zone }; w.pillars.push(of); block({ x: x + ox, z: z + oz, r: r + 0.08, y0: -60, y1: 60, of: w.first === 6 ? of : undefined }); };
+    L.pillar = (x, z, r = 0.42) => { const of = { x: x + ox, z: z + oz, r, zone }; w.pillars.push(of); block({ x: x + ox, z: z + oz, r: r + 0.08, y0: -60, y1: 60, of: w.first > 1 ? of : undefined }); };
     L.torch = (x, z) => { const p = S.against(x + ox, z + oz, 0.02); if (S.wall(p.x, p.z) > 0.3) return; w.torches.push({ x: p.x, z: p.z, h: S.ground(p.x + p.nx * 0.3, p.z + p.nz * 0.3), nx: p.nx, nz: p.nz, zone }); };
     L.arch = (k, i) => { const a = k.P[i - 1], b = k.P[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]); w.arches.push({ x: k.P[i][0], z: k.P[i][1], dx: (b[0] - a[0]) / l, dz: (b[1] - a[1]) / l, zone }); };
     return L;
@@ -144,7 +148,7 @@ export function settle(w, S, solids, rand, start) {
   const { W, H } = S;
   const tilt = (x, z) => Math.hypot(S.ground(x + 0.3, z) - S.ground(x - 0.3, z), S.ground(x, z + 0.3) - S.ground(x, z - 0.3)) / 0.6;
   const g = Array.from({ length: H }, () => new Array(W).fill('#')), shut = new Uint8Array(W * H).fill(15), dist = new Float32Array(W * H), DIR = [[0, -1, 1], [0, 1, 2], [1, 0, 4], [-1, 0, 8]], can = (c, r) => '.wey'.includes(g[r]?.[c] ?? '#');
-  const bare = (x, z, m) => S.rim(x, z) >= m && tilt(x, z) < STEEP * 0.75, open = (x, z, m) => bare(x, z, m) && !(solids[Math.floor(x) + ',' + Math.floor(z)] || []).some(s => Math.hypot(x - s.x, z - s.z) < s.r + 0.38);
+  const bare = (x, z, m) => S.rim(x, z) >= m && !(S.hot && S.lava(x, z)) && tilt(x, z) < STEEP * 0.75, open = (x, z, m) => bare(x, z, m) && !(solids[Math.floor(x) + ',' + Math.floor(z)] || []).some(s => Math.hypot(x - s.x, z - s.z) < s.r + 0.38);
   const net = (c0, r0, c1, r1) => {
     c0 = Math.max(0, c0); r0 = Math.max(0, r0); c1 = Math.min(W - 1, c1); r1 = Math.min(H - 1, r1);
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const x = c + 0.5, z = r + 0.5; g[r][c] = S.wall(x, z) <= 0 ? '#' : S.rim(x, z) <= 0 ? '~' : !open(x, z, ROOM) ? ',' : S.sky(x, z) > 0 ? (S.zone(x, z) === 1 ? 'y' : 'e') : S.water(x, z) > S.ground(x, z) + 0.08 ? 'w' : '.'; }

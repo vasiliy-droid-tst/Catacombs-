@@ -2,7 +2,7 @@
 // Each zone's hitbox hangs off the same joint as its bones, so it follows the animation.
 import { Mesh, VertexData, MeshBuilder, TransformNode, StandardMaterial, Color3, Vector3, Quaternion, Matrix } from '../vendor/babylon.js';
 import { newBody, applyHit, abilities, KINDS } from './zones.js';
-import { heightAt, cellOf, wayOn, wallAt, isWall, isWalkable, lineOfSight, DIRS, cellCenter, waterDepth, ceilAt, WATER } from './map.js';
+import { heightAt, cellOf, wayOn, hotBetween, wallAt, isWall, isWalkable, lineOfSight, DIRS, cellCenter, waterDepth, ceilAt, WATER } from './map.js';
 import { moveBody, settle } from './physics.js';
 import { follow, TRIBE } from './tactics.js';
 import { buildBones, zombieMats } from './models.js';
@@ -307,7 +307,7 @@ function corks(sk, level, world, player, dist) {
 }
 function stepToward(sk, world, flow, player, sees, dist) {
   let tx = player.x, tz = player.z;
-  if (!(sees && dist < 7)) {
+  if (!(sees && dist < 7) || hotBetween(world.level, sk.x, sk.z, tx, tz)) {
     const q = wayOn(world.level, flow, sk.x, sk.z); if (q) { tx = q.x; tz = q.z; }
   }
   return Math.atan2(tx - sk.x, tz - sk.z);

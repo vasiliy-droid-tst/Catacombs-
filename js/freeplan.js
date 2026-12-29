@@ -93,7 +93,7 @@ function between() {
 // ------------------------------------------------------------------ all of it together
 // (a layout with a place nobody can get to is dug again: the same way on every screen)
 // first: the floor the stretch begins with (1, or 6: freedeep.js)
-export function makeFreeWorld(seed, first = 1) { if (first === 6) return makeDeepWorld(seed); let w; for (let k = 0; k < 5; k++) { w = dig(seed, k); if (w.whole) break; } return w; }
+export function makeFreeWorld(seed, first = 1) { if (first > 1) return makeDeepWorld(seed, first); let w; for (let k = 0; k < 5; k++) { w = dig(seed, k); if (w.whole) break; } return w; }
 function dig(seed, go) {
   const rand = random((seed ^ 0x3c1d) + go * 7919 >>> 0), yard = yardParts(), old = oldCatacombs(), low = [D3, D4].map(d => warren(rand, d)), mid = between();
   const S = new Shape({ W, H, n0: [OX, OZ], hill, holes: yard.holes, parts: [...yard.parts, ...old.parts, ...low.flatMap(l => l.parts), ...mid.parts], columns: old.columns, pools: [...old.pools, ...low.flatMap(l => l.pools)], decks: [...old.decks, ...mid.decks],

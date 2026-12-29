@@ -8,7 +8,7 @@ const CELL = 3;
 // what you bump into: round (r) or square (hx along its width, hz deep), up to h metres
 export const PROP = {
   barrel: { r: 0.36, h: 0.95 }, crate: { hx: 0.38, hz: 0.38, h: 0.76 }, stack: { hx: 0.42, hz: 0.42, h: 1.5 }, shelf: { hx: 1.2, hz: 0.2, h: 2.3 }, table: { hx: 0.95, hz: 0.45, h: 0.8 },
-  tomb: { hx: 0.6, hz: 1.2, h: 1.1 }, altar: { hx: 0.9, hz: 0.42, h: 1.0 }, pew: { hx: 1.0, hz: 0.25, h: 0.5 }, statue: { r: 0.42, h: 2.3 }, brazier: { r: 0.3, h: 1.0 }, bonepillar: { r: 0.5, h: 9 }, crystal: { r: 0.42, h: 1.4 },
+  tomb: { hx: 0.6, hz: 1.2, h: 1.1 }, altar: { hx: 0.9, hz: 0.42, h: 1.0 }, pew: { hx: 1.0, hz: 0.25, h: 0.5 }, statue: { r: 0.42, h: 2.3 }, brazier: { r: 0.3, h: 1.0 }, bonepillar: { r: 0.5, h: 9 }, crystal: { r: 0.42, h: 1.4 }, ice: { r: 0.42, h: 1.4 }, cinder: { r: 0.42, h: 1.4 },
   shroom: { r: 0.18, h: 1.2 }, shrooms: null, bigshroom: { r: 0.3, h: 3.2 }, cart: { hx: 0.45, hz: 0.75, h: 0.95 }, bars: { hx: 0.48, hz: 0.05, h: 2.6 }, barside: { hx: 1.35, hz: 0.05, h: 2.6 }, heap: { r: 0.45, h: 0.5 }, candles: null, chains: null, carpet: null, rubble: null, column: { r: 0.4, h: 1.2 }, rack: { hx: 0.95, hz: 0.25, h: 1.6 },
 };
 export const KINDS = {
