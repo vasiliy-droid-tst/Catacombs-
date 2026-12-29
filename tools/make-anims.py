@@ -13,6 +13,7 @@ CLIPS = {'idle': ('Idle_Loop', 0, 'loop'), 'torch': ('Idle_Torch_Loop', 0, 'loop
   # the monsters' own
   'zidle': ('Zombie_Idle_Loop', 1, 'loop'), 'zwalk': ('Zombie_Walk_Fwd_Loop', 1, 'loop'), 'zclaw': ('Zombie_Scratch', 1, 'once'), 'ready': ('Sword_Idle', 0, 'loop'), 'chop': ('Sword_Attack', 0, 'once'),
   'cutB': ('Sword_Regular_B', 1, 'once'), 'cutBRec': ('Sword_Regular_B_Rec', 1, 'once'), 'cutC': ('Sword_Regular_C', 1, 'once'), 'hook': ('Melee_Hook', 1, 'once'), 'headhit': ('Hit_Head', 0, 'once'), 'knock': ('Hit_Knockback', 1, 'once'),
+  'mount': ('ClimbUp_1m_RM', 1, 'once'),
   'spellIdle': ('Spell_Simple_Idle_Loop', 0, 'loop'), 'spell': ('Spell_Simple_Shoot', 0, 'once')}
 BONES = ['hips', 'torso', 'chest', 'neck', 'head', 'clavL', 'armL', 'foreL', 'clavR', 'armR', 'foreR', 'hipL', 'kneeL', 'ankleL', 'toeL', 'hipR', 'kneeR', 'ankleR', 'toeR']
 PARENT = [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 13, 0, 15, 16, 17]
@@ -90,7 +91,7 @@ for key, (clip, L, kind) in CLIPS.items():
     low = np.min([p[:, 1] for f in feet for p in f], 0) + pos[:, 1]
     base = 0.93
     if key in ('jump', 'air', 'land', 'death'): off = None if key != 'death' else 0
-    pos[:, 1] -= (np.min(low) + base) if key not in ('air', 'jump', 'death') else 0
+    pos[:, 1] -= (np.min(low) + base) if key not in ('air', 'jump', 'death', 'mount') else 0
     speed = 0
     if key in ('walk', 'jog', 'sprint', 'sneak', 'zwalk'):
         dt = ts[1]; v = []

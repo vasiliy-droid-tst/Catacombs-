@@ -665,7 +665,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   };
   setWeapon(0);
 
-  const lerp = (a, b, k) => a + (b - a) * k, mix = new Sampler();
+  const lerp = (a, b, k) => a + (b - a) * k, mix = new Sampler(), over = new Sampler();
   const a = {
     id, name, look, root, tag, light, flame, flameAt, meshes, cur: null, phase: 0,
     setName(n) { a.name = n; tag.textContent = n; },
@@ -892,6 +892,36 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         }
         drawSkirt(legs.L.hip.rotationQuaternion, legs.R.hip.rotationQuaternion, 0);
       }
+      // recorded strokes, the whole body behind them: one after another they alternate (one hand only; both hands on the haft are posed above)
+      if (!down) {
+        if (target.swingT != null && target.swingT !== a.lastSwing) { a.stroke = a.lastSwing != null && target.swingT - a.lastSwing < 1.15 ? ((a.stroke || 0) + 1) % 3 : 0; a.lastSwing = target.swingT; }
+        const W = WEAPONS[target.w], can = sw && target.w < 8 && !second[target.w] && strokeOf(W, target.swingKind) !== 'stab' && a.rock < 0.1, A = can ? attackOf(W, target.swingKind) : null;
+        const T = A ? A.time / (target.fast || 1) : 1, tt = A && target.swingT != null ? time - target.swingT : 9;
+        const cut = tt >= 0 ? smooth(0, 0.07, tt) * (1 - smooth(T, T + 0.3, tt)) : 0;
+        if (target.mantle) a.mt = (a.mt ?? 0) + dt; else if (a.mt != null && (a.mt += dt) > 0.75) a.mt = null;
+        const up = a.mt != null ? smooth(0, 0.08, a.mt) * (1 - smooth(0.5, 0.75, a.mt)) : 0;
+        if (up > 0.01 || cut > 0.01) {
+          over.begin();
+          if (up > 0.01) over.add('mount', Math.min(1, a.mt / 0.55), 1);
+          else { const [name, at] = STROKES[a.stroke || 0], len = CLIPS[name].t; over.add(name, Math.max(0, Math.min(1, (at + (tt - A.hitAt * T) * Math.min(1.6, 0.5 / T)) / len)), 1); }
+          const { q: O, p: OP } = over.end(), k = up > 0.01 ? up : cut, kl = up > 0.01 ? k : k * (1 - Math.min(1, w * 1.4)) * (1 - air) * (1 - ck);        // on the move the legs keep walking
+          const turn = (n, q, x) => { if (x > 0.001) n.rotationQuaternion.copyFrom(Quaternion.Slerp(n.rotationQuaternion, q, x)); };
+          turn(hips, O[B.hips], kl); turn(torso, O[B.torso], k); turn(chestN, O[B.chest], k); turn(neck, O[B.neck], k);
+          if (up <= 0.01) hips.position.y = lerp(hips.position.y, HY + OP.y * LK, kl);
+          for (const sd of ['L', 'R']) {
+            const l = legs[sd]; turn(l.hip, O[B['hip' + sd]], kl); turn(l.knee, O[B['knee' + sd]], kl); turn(l.ankle, O[B['ankle' + sd]], kl); turn(l.toe, O[B['toe' + sd]], kl);
+            if (sd === 'L' && up <= 0.01 && (!target.noShield || torchShown)) continue;       // the shield arm and the torch stay where they are
+            const A = arms[sd]; turn(A.clav, O[B['clav' + sd]], k); turn(A.mount, Quaternion.Identity(), k);
+            const e = Quaternion.Slerp(A.sh.rotation.toQuaternion(), O[B['arm' + sd]], k).toEulerAngles(); A.sh.rotation.copyFrom(e); A.el.rotation.x = lerp(A.el.rotation.x, bendOf(O[B['fore' + sd]]), k);
+          }
+          const Gn = mul(mul(mul(hips.rotationQuaternion, torso.rotationQuaternion), chestN.rotationQuaternion), neck.rotationQuaternion);
+          if (up <= 0.01) turn(head, mul(inv(Gn), rotX(Math.max(-0.6, Math.min(0.6, a.cur.pitch)) * 0.8)), k);       // eyes on the foe
+          drawSkirt(legs.L.hip.rotationQuaternion, legs.R.hip.rotationQuaternion, a.skSway || 0);
+          // the cloak lies along the bent back and falls from there
+          const l2 = pitchOf(mul(mul(hips.rotationQuaternion, torso.rotationQuaternion), chestN.rotationQuaternion)), d2 = Math.min(1.3, Math.max(0, l2 - a.cape - 0.1));
+          cape.rotation.x = lerp(cape.rotation.x, Math.max(0.02, a.cape - l2 * 0.8), k); capeSegs[1].rotation.x = lerp(capeSegs[1].rotation.x, a.cape * 0.25 - d2 * 0.75, k); capeSegs[2].rotation.x = lerp(capeSegs[2].rotation.x, a.cape * 0.2 - d2 * 0.7, k);
+        }
+      }
       spot.visibility = (a.cur.h - (ground ? ground(a.cur.x, a.cur.z) : a.cur.h) > 0.6 ? 0 : 0.62) * (1 - a.rock) * (1 - air) * (1 - Math.min(1, Math.abs(a.drop || 0) * 4)); spot.position.y = 0.012 + (a.drop || 0);
       // from a distance: a few thousand triangles instead of tens of thousands, and the cloak redrawn less often
       const cam = scene.activeCamera?.globalPosition, dist2 = cam ? (cam.x - a.cur.x) ** 2 + (cam.z - a.cur.z) ** 2 : 0;
@@ -925,4 +955,6 @@ function xbKey(t) {
   }
   return K[K.length - 1].slice(1);
 }
+// the sword's strokes: the recording, and the moment in it (seconds) when the blade comes across
+const STROKES = [['slash', 0.215], ['cutB', 0.245], ['cutC', 0.62]];
 const angle = d => { while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };

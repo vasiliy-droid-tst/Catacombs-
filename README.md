@@ -248,6 +248,9 @@ From behind (third person) you can fight one foe at a time, up close:
 - **Whirl**: hold the attack until you are ready, then let go: a blow all round you, at up to eight foes. It takes about a quarter of
   your stamina.
 
+One-handed blows (sword, axe, mace, dagger) come as three recorded strokes in turn when you strike quickly one after another, with the whole
+body behind them.
+
 ### Climbing
 Walk against a rock wall, a cliff or the wall of a stair shaft and keep pushing: after a moment you take hold of it.
 
