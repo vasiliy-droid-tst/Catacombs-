@@ -213,8 +213,9 @@ headstones, crosses, stone sarcophagi, dead trees and broken walls. Lamps burn a
 wander among the graves and bats circle overhead. The way down is inside the domed mausoleum at the top of the path.
 
 **One connected world.** The floors down to the next Gilded Hall lie side by side in one map, each deeper than the last, joined by
-stairs you really walk, down and back up whenever you like. The first five have no squares at all: bending tunnels, round rooms,
-a deep shaft with a spiral stair. From floor 6 on the rooms are square and the stairs run round square wells. Nothing loads on the way: the next floor is
+stairs you really walk, down and back up whenever you like. The first ten have no squares at all: bending tunnels, round rooms,
+a deep shaft with a spiral stair; below the first Gilded Hall an old mine with a great pit, a forest of giant mushrooms, crystal caves
+split by a rift, drowned caves round a lake, and a sunken hall. From floor 11 on the rooms are square and the stairs run round square wells. Nothing loads on the way: the next floor is
 built while you walk towards it. What you killed stays dead and what you emptied stays empty when you come back. Only past a great
 foe do you leave for the next five floors.
 
@@ -557,7 +558,9 @@ js/main.js       scene, player, crossbow, HUD, game loop
 js/map.js        the level grid (one character per 3 m cell), heights, pathfinding, line of sight
 js/free.js       floors without squares: one smooth shape (distance to the walls, floor and roof height everywhere)
 js/freeplan.js   floors 1 to 5: graveyard, old catacombs, burial tunnels, crypts, Gilded Hall; monsters, loot, furniture (no Babylon)
-js/freemesh.js   builds the rock, walls, stairs, water, pillars and graves of those floors
+js/freedeep.js   floors 6 to 10: mine, mushroom caves, crystal rift, drowned caves, sunken hall (no Babylon)
+js/freekit.js    what both plans share: digging a floor from the seed, putting things down, the net monsters walk by, who waits there (no Babylon)
+js/freemesh.js   builds the rock, walls, stairs, water, pillars, timbers, rails and graves of those floors
 js/physics.js    grid collision for the player and skeletons (no Babylon: can run on a co-op host)
 js/zones.js      hit-zone damage rules (no Babylon)
 js/rig.js        the players' skeleton: mixes the recorded movements, builds the bending skin

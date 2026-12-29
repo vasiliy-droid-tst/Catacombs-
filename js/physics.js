@@ -33,7 +33,11 @@ export function blocked(level, x, z, r, h, others = null, self = null) {
     const things = level.solids?.[cc + ',' + rr];
     if (things) for (const s of things) {
       if (h > s.y1 - 0.05 || h + 1.5 < s.y0) continue;
-      if (s.r ? (x - s.x) ** 2 + (z - s.z) ** 2 < (r + s.r) ** 2 : circleBox(x, z, r, s.x0, s.z0, s.x1, s.z1)) return true;
+      if (!(s.r ? (x - s.x) ** 2 + (z - s.z) ** 2 < (r + s.r) ** 2 : circleBox(x, z, r, s.x0, s.z0, s.x1, s.z1))) continue;
+      // (whoever jumped onto it and came down inside it can step out again: any step away from its middle)
+      const mx = s.r ? s.x : (s.x0 + s.x1) / 2, mz = s.r ? s.z : (s.z0 + s.z1) / 2;
+      if (self && (s.r ? (self.x - mx) ** 2 + (self.z - mz) ** 2 < (r + s.r - 0.002) ** 2 : circleBox(self.x, self.z, r - 0.002, s.x0, s.z0, s.x1, s.z1)) && (x - mx) ** 2 + (z - mz) ** 2 > (self.x - mx) ** 2 + (self.z - mz) ** 2 + 1e-7) continue;
+      return true;
     }
     // sarcophagi are solid through their height in heightAt: too tall to step onto, but you can climb up
   }

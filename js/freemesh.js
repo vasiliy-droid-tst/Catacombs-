@@ -1,7 +1,7 @@
 // Builds the meshes of a world without squares (free.js, freeplan.js), one zone (a floor, or the stairs between two) at a time: the
 // walls follow its outline, floor and roof are sheets over it, steep ground is drawn as rock. In small steps like level.js, whose
 // materials, torches and bones it uses.
-import { Mesh, MeshBuilder, VertexData, Vector3, StandardMaterial, Color3 } from '../vendor/babylon.js';
+import { Mesh, MeshBuilder, VertexData, Vector3, Quaternion, StandardMaterial, Color3 } from '../vendor/babylon.js';
 import { matsOf, LOOKS, makeTorch, makeGlow, boneMeshes, skullMeshes, patches, rockBump } from './level.js';
 import { SKYTOP, ABYSS, random, noise } from './free.js';
 import { buildProps } from './props.js';
@@ -17,7 +17,7 @@ export function* carveFree(scene, level, M, zone) {
   const inBox = () => [box[0] + rand() * (box[2] - box[0]), box[1] + rand() * (box[3] - box[1])];
   const sheet = (x, z, look, part) => { const k = `${part}|${look}|${Math.floor(x / TILE)},${Math.floor(z / TILE)}`; if (!sheets.has(k)) sheets.set(k, new Sheet()); return sheets.get(k); };
   const up = (f, x, z, s) => { const e = 0.25, a = (f(x + e, z) - f(x - e, z)) / (2 * e), b = (f(x, z + e) - f(x, z - e)) / (2 * e), l = Math.hypot(a, b, 1); return [-a / l * s, s / l, -b / l * s]; };
-  const G = (x, z) => F.ground(x, z), R = (x, z) => F.roof(x, z), atHouse = (x, z) => Math.hypot(x - W.house.x, z - W.house.z) < W.house.r + 0.8;
+  const G = (x, z) => F.ground(x, z), R = (x, z) => F.roof(x, z), yard = zone === W.yard, atHouse = (x, z) => !!W.house && Math.hypot(x - W.house.x, z - W.house.z) < W.house.r + 0.8;
   const look = (x, z) => { const l = F.part(x, z).look; return l === 'yard' ? (atHouse(x, z) ? 'ashlar' : 'cobble') : l; };
   // under real steps the ground lies a little lower
   const well = own(W.stairDecks || []), stepped = (x, z) => F.part(x, z).steps || well.some(d => d.d(x, z, {}) > -0.02), under = (x, z) => G(x, z) - (stepped(x, z) && up(G, x, z, 1)[1] < 0.993 ? 0.19 : 0);
@@ -51,15 +51,15 @@ export function* carveFree(scene, level, M, zone) {
       for (let j = 0; j < ROWS; j++) { const a = q[j], b = q[j + 1], c = q[j + ROWS + 1], d = q[j + ROWS + 2]; S.i.push(a, c, d, a, d, b); }
     }
   };
-  const wallN = (x, z) => F.away(x, z), here = (x, z, d) => mine(x + d[0] * 0.2, z + d[1] * 0.2) || zone === 1 && F.part(x, z).open, rough = (x, z) => { const p = F.part(x, z); return p.look === 'rock' ? 1.3 : p.wob ? 0.85 : 0; }, open = (x, z) => F.part(x, z).open || atHouse(x, z);
+  const wallN = (x, z) => F.away(x, z), here = (x, z, d) => mine(x + d[0] * 0.2, z + d[1] * 0.2) || yard && F.part(x, z).open, rough = (x, z) => { const p = F.part(x, z); return p.look === 'rock' ? 1.3 : p.wob ? 0.85 : 0; }, open = (x, z) => F.part(x, z).open || atHouse(x, z);
   const outer = yield* F.trace((x, z) => F.wall(x, z), NET, null, box);
-  for (const c of outer) { strip(c, (x, z) => F.sky(x, z) > 0.02 ? (F.rim(x, z) < -0.3 ? ABYSS : G(x, z) - 0.05) : G(x, z) - 0.05, (x, z) => F.sky(x, z) > -0.05 ? (zone === 1 ? W.top(x, z) : SKYTOP) : R(x, z) + 0.02, wallN, look, rough, here); yield; }
+  for (const c of outer) { strip(c, (x, z) => F.sky(x, z) > 0.02 ? (F.rim(x, z) < -0.3 ? ABYSS : G(x, z) - 0.05) : G(x, z) - 0.05, (x, z) => F.sky(x, z) > -0.05 ? (yard ? W.top(x, z) : SKYTOP) : R(x, z) + 0.02, wallN, look, rough, here); yield; }
   yield;
   // where the cave opens under the sky: the rock face over its mouth; and where the ground ends: the cliff below the edge
-  for (const c of lids) strip(c, (x, z) => R(x, z), zone === 1 ? W.top : () => SKYTOP, (x, z) => F.away(x, z, F.skyA), () => zone === 1 ? 'ashlar' : 'rock', () => 0, (x, z) => F.wall(x, z) > 0.05 && F.sky(x, z) > -0.3 && mine(x, z));
+  for (const c of lids) strip(c, (x, z) => R(x, z), yard ? W.top : () => SKYTOP, (x, z) => F.away(x, z, F.skyA), () => yard ? 'ashlar' : 'rock', () => 0, (x, z) => F.wall(x, z) > 0.05 && F.sky(x, z) > -0.3 && mine(x, z));
   for (const c of rims) strip(c, () => ABYSS, G, (x, z) => { const a = F.away(x, z, F.rimA); return [-a[0], -a[1]]; }, () => 'rock', () => 0, (x, z) => F.wall(x, z) > 0.08 && F.sky(x, z) > 0.08 && mine(x, z));
   yield;
-  if (zone === 1) yield* yardWalls(F, W, sheet, strip, us, box);
+  if (yard) yield* yardWalls(F, W, sheet, strip, us, box);
   // ---- water
   for (const p of F.pools) if (p.y > -90 && p.zone === zone) {
     const S = new Sheet(); for (let z = Math.floor(p.box[1] - 3); z < p.box[3] + 3; z++) for (let x = Math.floor(p.box[0] - 3); x < p.box[2] + 3; x++) {
@@ -70,7 +70,7 @@ export function* carveFree(scene, level, M, zone) {
   }
   for (const [k, S] of sheets) { yield; const [part, l] = k.split('|'), SM = l === 'rock' || l === 'yard' ? null : matsOf(scene, M, l); const m = S.mesh('free-' + k, scene, SM ? SM[part === 'floor' ? 'floor' : part === 'ceil' ? 'ceil' : 'wall'] : l === 'yard' ? M.grass : M.rock); if (m) meshes.push(m); }
   // ---- built things: the crypt's columns, the arches of the galleries
-  const stone = {}, keep = (l, m) => (stone[l] ||= []).push(m), bars = {};
+  const TURN = 1, timbers = [], stone = {}, keep = (l, m) => (stone[l] ||= []).push(m), bars = {};
   for (const p of own(W.pillars)) {
     const h = G(p.x, p.z) - 0.2, top = R(p.x, p.z) + 0.1, l = look(p.x, p.z);
     const c = MeshBuilder.CreateCylinder('pillar', { diameter: p.r * 2, height: top - h, tessellation: 18 }, scene); c.position.set(p.x, (h + top) / 2, p.z); const uv = c.getVerticesData('uv'); for (let i = 0; i < uv.length; i += 2) { uv[i] *= 3 * us(l); uv[i + 1] *= (top - h) * us(l); } c.setVerticesData('uv', uv); keep(l, c);
@@ -80,6 +80,12 @@ export function* carveFree(scene, level, M, zone) {
   for (const a of own(W.arches)) {
     // across the tunnel: from the wall on its left over the roof to the wall on its right, a rib of cut stone
     const sx = a.dz, sz = -a.dx, reach = s => { let d = 0; while (d < 4 && F.wall(a.x + sx * s * d, a.z + sz * s * d) > 0.03) d += 0.05; return d; }, L = reach(-1), Q = reach(1); if (L > 3 || Q > 3) continue;
+    if (a.timber) {        // two props and a beam, set by hand and none too straight
+      const box = (d0, y0, d1, y1, w) => { const dx = d1 - d0, dy = y1 - y0, len = Math.hypot(dx, dy), m = MeshBuilder.CreateBox('timber', { width: w, height: len, depth: w }, scene); m.rotationQuaternion = Quaternion.RotationAxis(new Vector3(a.dx, 0, a.dz), Math.atan2(dx, dy) * TURN).normalize(); m.position.set(a.x + sx * (d0 + d1) / 2, (y0 + y1) / 2, a.z + sz * (d0 + d1) / 2); timbers.push(m); };
+      const gl = G(a.x - sx * (L - 0.35), a.z - sz * (L - 0.35)), gr = G(a.x + sx * (Q - 0.35), a.z + sz * (Q - 0.35)), y = Math.min(R(a.x - sx * (L - 0.4), a.z - sz * (L - 0.4)), R(a.x + sx * (Q - 0.4), a.z + sz * (Q - 0.4)), G(a.x, a.z) + 2.75) - 0.1;
+      box(-L + 0.2, gl - 0.15, -L + 0.36, y, 0.2); box(Q - 0.2, gr - 0.15, Q - 0.36, y, 0.2); box(-L + 0.02, y + 0.06, Q - 0.02, y + 0.06 + (rand() - 0.5) * 0.1, 0.23);
+      for (const s of [-1, 1]) { const e = s < 0 ? -L + 0.33 : Q - 0.33; box(e, y - 0.6, e - s * 0.5, y, 0.11); } continue;
+    }
     const l = look(a.x, a.z), pts = [], add = (d, y) => pts.push([d, y]), g = d => G(a.x + sx * d, a.z + sz * d), r = d => R(a.x + sx * d, a.z + sz * d);
     add(-L, g(-L) - 0.1); for (let i = 0; i <= 14; i++) { const d = -L + (L + Q) * (0.5 - 0.5 * Math.cos(i / 14 * Math.PI)); add(d, r(d)); } add(Q, g(Q) - 0.1);
     const cx = (Q - L) / 2, cy = g(0) + 1.4, inner = pts.map(([d, y]) => { const u = cx - d, v = cy - y, q = Math.hypot(u, v) || 1; return Math.abs(y - pts[0][1]) < 1e-6 || y === pts[pts.length - 1][1] ? [d + Math.sign(u) * 0.2, y] : [d + u / q * 0.2, y + v / q * 0.2]; });
@@ -94,6 +100,19 @@ export function* carveFree(scene, level, M, zone) {
   }
   for (const [k, S] of Object.entries(bars)) { const m = S.mesh('arch-' + k, scene, matsOf(scene, M, k.split('|')[0]).wall); if (m) meshes.push(m); }
   yield;
+  for (const m of patches(timbers)) { m.name = 'timbers'; m.material = M.timber; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m); yield; }
+  // ---- the miners' rails: two bars of iron on sleepers, along the middle of a tunnel
+  const rails = {}, ties = []; for (const t of own(W.tracks)) {
+    const P = t.P, at = (i, o, y) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, x = P[i][0] + (b[1] - a[1]) / l * o, z = P[i][1] - (b[0] - a[0]) / l * o; return [x, G(x, z) + y, z]; };
+    for (let i = 0; i + 1 < P.length; i++) {
+      const S = rails[Math.floor(P[i][0] / TILE) + ',' + Math.floor(P[i][1] / TILE)] ||= new Sheet();
+      for (const e of [-1, 1]) for (const [o0, y0, o1, y1, n] of [[-0.03, 0.1, 0.03, 0.1, 0], [-0.03, -0.02, -0.03, 0.1, -1], [0.03, -0.02, 0.03, 0.1, 1]]) { const q = [at(i, e * 0.36 + o0, y0), at(i, e * 0.36 + o1, y1), at(i + 1, e * 0.36 + o1, y1), at(i + 1, e * 0.36 + o0, y0)], u = at(i, 1, 0), v = at(i, 0, 0), k = q.map(p => S.v(null, ...p, n ? [(u[0] - v[0]) * n, 0, (u[2] - v[2]) * n] : [0, 1, 0], p[0], p[2])); S.i.push(k[0], k[1], k[2], k[0], k[2], k[3]); }
+      const d = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]), n = Math.max(1, Math.round(d / 0.75)); for (let j = 0; j < n; j++) { const f = j / n, x = P[i][0] + (P[i + 1][0] - P[i][0]) * f, z = P[i][1] + (P[i + 1][1] - P[i][1]) * f, m = MeshBuilder.CreateBox('tie', { width: 1.05, height: 0.07, depth: 0.17 }, scene); m.position.set(x, G(x, z) + 0.01, z); m.rotation.y = Math.atan2(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]) + (rand() - 0.5) * 0.12; ties.push(m); }
+    }
+    yield;
+  }
+  for (const S of Object.values(rails)) { const m = S.mesh('rails', scene, twoSided(M.iron)); if (m) { m.isPickable = false; meshes.push(m); } }
+  for (const m of patches(ties)) { m.name = 'ties'; m.material = M.timber; m.isPickable = false; m.freezeWorldMatrix(); meshes.push(m); yield; }
   // ---- raw rock: what fell from the roof, and what grows from it
   const lumps = [], drips = []; M.stone.maxSimultaneousLights = 8;
   for (const s of own(W.rocks)) {
@@ -102,14 +121,14 @@ export function* carveFree(scene, level, M, zone) {
     const uv = m.getVerticesData('uv'); for (let i = 0; i < uv.length; i++) uv[i] *= 1.4; m.setVerticesData('uv', uv);
     m.scaling.set(s.r * 1.15, s.r * 0.95, s.r * 1.05); m.position.set(s.x, G(s.x, s.z) + s.r * 0.3, s.z); m.rotation.set(0.2, s.turn, 0.1); lumps.push(m); if (lumps.length % 6 === 0) yield;
   }
-  for (let i = 0; i < 4500 && zone === 3; i++) {
+  for (let i = 0; i < (W.drips[0] === zone ? 4500 : 2600) && W.drips.includes(zone); i++) {
     const [x, z] = inBox(), w = F.wall(x, z); if (w < 0.5 || F.sky(x, z) > -1.5 || F.part(x, z).look !== 'cave' || noise(x * 0.35, z * 0.35 + 90) < 0) continue;
     const top = R(x, z), g = G(x, z), H = top - g, L = Math.min(H - 2.3, (0.35 + rand() * rand() * 2.4) * Math.min(1.4, H / 5)); if (L < 0.2) continue; const d = 0.1 + L * 0.16 + rand() * 0.08;
     const s = MeshBuilder.CreateCylinder('drip', { height: L, diameterTop: d, diameterBottom: 0.01, tessellation: 7 }, scene); s.position.set(x, top - L / 2 + 0.12, z); s.rotation.set((rand() - 0.5) * 0.08, rand() * 6, (rand() - 0.5) * 0.08); drips.push(s);
     if (w < 1.1 && rand() < 0.5 && G(x, z) > F.water(x, z)) { const h = L * 0.6, m = MeshBuilder.CreateCylinder('grow', { height: h, diameterTop: 0.02, diameterBottom: d * 1.5, tessellation: 7 }, scene); m.position.set(x, g + h / 2 - 0.05, z); drips.push(m); }
     if (drips.length % 40 === 0) yield;
   }
-  for (const [list, mat, pick] of [[lumps, matsOf(scene, M, 'cave').wall, true], [drips, M.stone, false]]) if (list.length) for (const m of patches(list)) { m.material = mat; m.isPickable = pick; if (pick) m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m); yield; }
+  for (const [list, mat, pick] of [[lumps, matsOf(scene, M, W.first === 6 && zone < 4 ? 'earth' : 'cave').wall, true], [drips, M.stone, false]]) if (list.length) for (const m of patches(list)) { m.material = mat; m.isPickable = pick; if (pick) m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m); yield; }
   for (const [l, list] of Object.entries(stone)) for (const m of patches(list)) { m.material = matsOf(scene, M, l).wall; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); meshes.push(m); yield; }
   // ---- the shaft of moonlight in the great cavern
   if (W.beam?.zone === zone) {
@@ -124,7 +143,7 @@ export function* carveFree(scene, level, M, zone) {
   }
   for (const m of patches(bones)) { m.material = M.bone; m.isPickable = false; m.freezeWorldMatrix(); meshes.push(m); yield; }
   yield* stairSteps(scene, M, W, F, zone, meshes, us);
-  if (zone === 1) yield* graves(scene, level, M, meshes, rand);
+  if (yard) yield* graves(scene, level, M, meshes, rand);
   // ---- what stands about, and the lights
   meshes.push(...yield* buildProps(scene, level, zone, M, matsOf));
   const torches = [], old = new Set(scene.transformNodes), fresh = new Set();

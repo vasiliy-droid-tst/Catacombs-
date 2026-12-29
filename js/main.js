@@ -1059,12 +1059,12 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
   for (const it of fireBolts) putOut(it);
-  const alone = !exped() || depth === 0, first = alone ? depth : stretchOf(depth), key = `${seed}:${first}:${alone}`, free = !alone && first === 1;      // floors 1 to 5: no squares (freeplan.js)
+  const alone = !exped() || depth === 0, first = alone ? depth : stretchOf(depth), key = `${seed}:${first}:${alone}`, free = !alone && (first === 1 || first === 6);      // floors 1 to 10: no squares (freeplan.js, freedeep.js)
   setLoot([]);
   if (landKey !== key) {
     landKey = key;
     setCell(free ? 1 : 3);
-    const w = free ? makeFreeWorld(seed) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra);
+    const w = free ? makeFreeWorld(seed, first) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra);
     land.close();
     for (const k of Object.keys(level)) delete level[k];
     Object.assign(level, fresh, { world: w, style: 'brick' });

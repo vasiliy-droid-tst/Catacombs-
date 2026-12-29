@@ -23,6 +23,12 @@ class Kit {
     if (where === 'paint' || where === 'glow') { const c = new Float32Array(n * 4), k = 1 + (this.rand() - 0.5) * 2 * vary; for (let i = 0; i < n; i++) { c[i * 4] = col[0] * k; c[i * 4 + 1] = col[1] * k; c[i * 4 + 2] = col[2] * k; c[i * 4 + 3] = 1; } mesh.setVerticesData(VertexBuffer.ColorKind, c); }
     (this.out[where] ||= []).push(mesh); return mesh;
   }
+  // a cut stone: every face its own shade, deep at the foot and clear at the tip (it gives light, so no lamp shades it)
+  gem(y, r0, r1, h, a, b) {
+    const m = MeshBuilder.CreateCylinder('p', { diameterBottom: r0 * 2, diameterTop: r1 * 2, height: h, tessellation: 6, cap: Mesh.NO_CAP }, this.scene); m.position.set(0, y, 0); m.convertToFlatShadedMesh();
+    const p = m.getVerticesData('position'), q = m.getVerticesData('normal'), n = p.length / 3, c = new Float32Array(n * 4), f = this.rand() * 6; for (let i = 0; i < n; i++) { const t = p[i * 3 + 1] / h + 0.5, k = 0.78 + 0.3 * Math.sin(Math.round(Math.atan2(q[i * 3 + 2], q[i * 3]) * 3 / Math.PI) * 2.3 + f); for (let j = 0; j < 3; j++) c[i * 4 + j] = Math.min(1, (a[j] + (b[j] - a[j]) * t) * k); c[i * 4 + 3] = 1; }
+    m.bakeCurrentTransformIntoVertices(); m.bakeTransformIntoVertices(this.m); m.setVerticesData(VertexBuffer.ColorKind, c); this.out.glow.push(m);
+  }
   box(x, y, z, w, h, d, col, o = {}) { const m = MeshBuilder.CreateBox('p', { width: w, height: h, depth: d }, this.scene); m.position.set(x, y, z); if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz; if (o.rx) m.rotation.x = o.rx; return this.put(m, col, o.where, o.vary); }
   cyl(x, y, z, r0, r1, h, col, o = {}) { const m = MeshBuilder.CreateCylinder('p', { diameterBottom: r0 * 2, diameterTop: r1 * 2, height: h, tessellation: o.n || 10, cap: o.cap ?? Mesh.CAP_ALL }, this.scene); m.position.set(x, y, z); if (o.rx) m.rotation.x = o.rx; if (o.rz) m.rotation.z = o.rz; if (o.ry) m.rotation.y = o.ry; if (o.us) { const uv = m.getVerticesData('uv'); for (let i = 0; i < uv.length; i += 2) { uv[i] *= o.us[0]; uv[i + 1] *= o.us[1]; } m.setVerticesData('uv', uv); } return this.put(m, col, o.where, o.vary); }
   ball(x, y, z, r, col, o = {}) { const m = MeshBuilder.CreateSphere('p', { diameter: r * 2, segments: o.seg || 4, slice: o.slice || 1 }, this.scene); m.position.set(x, y, z); if (o.sy) m.scaling.y = o.sy; if (o.sz) m.scaling.z = o.sz; return this.put(m, col, o.where, o.vary); }
@@ -101,9 +107,16 @@ const MAKE = {
     const v = p.s > 0, c = v ? [0.42, 0.2, 0.85] : [0.14, 0.42, 0.85], hi = v ? [0.75, 0.55, 1] : [0.5, 0.82, 1];
     for (let i = 0; i < 7; i++) { const a = i * 2.4, t = i ? 0.25 + k.rand() * 0.35 : 0.05, h = i ? 0.45 + k.rand() * 0.5 : 1.3, r = i ? 0.09 + k.rand() * 0.05 : 0.17, m0 = k.m;
       k.m = Matrix.RotationX(t).multiply(Matrix.RotationY(a)).multiply(Matrix.Translation(Math.sin(a) * 0.12 * !!i, -0.05, Math.cos(a) * 0.12 * !!i)).multiply(m0);
-      k.cyl(0, h * 0.4, 0, r * 0.8, r, h * 0.8, c, { n: 6, where: 'glow', vary: 0.35 }); k.cyl(0, h * 0.9, 0, r, 0, h * 0.2, hi, { n: 6, where: 'glow', cap: Mesh.NO_CAP, vary: 0.2 }); k.m = m0; }
+      const lo = c.map(e => e * 0.28), md = c.map((e, j) => e * 0.75 + hi[j] * 0.12); k.gem(h * 0.4, r * 0.8, r, h * 0.8, lo, md); k.gem(h * 0.9, r, 0.001, h * 0.2, md, hi); k.m = m0; }
   },
   shroom: k => { k.cyl(0, 0.5, 0, 0.12, 0.07, 1.0, [0.5, 0.47, 0.4], { n: 8 }); k.ball(0, 0.94, 0, 0.42, [0.1, 0.4, 0.38], { sy: 0.55, slice: 0.5, seg: 6 }); k.cyl(0, 0.93, 0, 0.1, 0.42, 0.05, [0.3, 0.95, 0.8], { n: 12, where: 'glow' }); for (let i = 0; i < 6; i++) { const a = i * 1.1; k.ball(Math.sin(a) * 0.26, 1.1, Math.cos(a) * 0.26, 0.035, [0.4, 1, 0.85], { where: 'glow', seg: 2 }); } },
+  // a tree of a mushroom: a bent stem with a skirt, a wide cap, light in its gills and spots
+  bigshroom: k => {
+    const bend = (k.rand() - 0.5) * 0.3, blue = k.rand() < 0.4, cap = blue ? [0.12, 0.2, 0.42] : k.rand() < 0.35 ? [0.36, 0.13, 0.2] : [0.1, 0.36, 0.34], lit = blue ? [0.32, 0.62, 1] : [0.28, 0.95, 0.78], H = 2.7, x = bend * 1.2;
+    k.lathe(0, 0, [[0.42, -0.1], [0.3, 0.25], [0.22, 0.9]], [0.46, 0.43, 0.36], { n: 10 }); k.cyl(x * 0.5, 1.75, 0, 0.225, 0.17, 1.9, [0.52, 0.49, 0.42], { n: 10, rz: -bend * 0.62 });
+    k.cyl(x * 0.72, 2.02, 0, 0.42, 0.2, 0.22, [0.6, 0.56, 0.48], { n: 12, cap: Mesh.NO_CAP }); k.ball(x, H - 0.12, 0, 1.25, cap, { sy: 0.6, slice: 0.5, seg: 9 }); k.cyl(x, H - 0.1, 0, 0.24, 1.22, 0.14, lit, { n: 18, where: 'glow', vary: 0.1 });
+    for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.3 + 0.8 * Math.sqrt(i / 9); k.ball(x + Math.sin(a) * r, H - 0.13 + 0.745 * Math.sqrt(Math.max(0, 1 - r * r / 1.56)), Math.cos(a) * r, 0.06 + k.rand() * 0.06, lit, { sy: 0.5, where: 'glow', seg: 2 }); }
+  },
   shrooms: k => { for (let i = 0; i < 7; i++) { const a = i * 2.4, r = 0.12 * Math.sqrt(i), h = 0.1 + k.rand() * 0.22, c = 0.05 + k.rand() * 0.07; k.cyl(Math.sin(a) * r, h / 2, Math.cos(a) * r, 0.02, 0.015, h, [0.5, 0.47, 0.4], { n: 5 }); k.ball(Math.sin(a) * r, h - 0.01, Math.cos(a) * r, c, [0.18, 0.72, 0.6], { sy: 0.7, slice: 0.5, where: 'glow', vary: 0.4 }); } },
   cart: k => { k.box(0, 0.5, 0, 0.84, 0.08, 1.4, DARKWOOD); for (const e of [-1, 1]) { k.box(e * 0.42, 0.74, 0, 0.05, 0.44, 1.44, IRON); k.box(0, 0.74, e * 0.7, 0.84, 0.44, 0.05, IRON); for (const z of [-0.45, 0.45]) k.cyl(e * 0.36, 0.2, z, 0.2, 0.2, 0.06, IRON, { n: 12, rz: Math.PI / 2 }); k.box(e * 0.36, 0.02, 0.2, 0.05, 0.05, 3.0, IRON); } for (let i = 0; i < 4; i++) k.box(0, 0.01, -1.1 + i * 0.8, 1.1, 0.04, 0.16, DARKWOOD); for (let i = 0; i < 8; i++) k.box((k.rand() - 0.5) * 0.55, 0.88, (k.rand() - 0.5) * 1.1, 0.26, 0.2, 0.24, i % 4 ? STONE : GOLD, { ry: i, rx: i * 0.4, vary: 0.25 }); },
   bars: k => bars(k, 0.48), barside: k => bars(k, 1.35),

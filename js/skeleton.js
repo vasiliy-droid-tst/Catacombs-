@@ -292,6 +292,11 @@ function chooseTarget(sk, world) {
 }
 
 // a step towards (tx, tz) along the flow field, or straight there when the way is clear
+// does it stand in a narrow place with somebody behind it who wants to get past? (looked at now and then)
+function corks(sk, level, world, player, dist) {
+  if (!level.free || sk.t < (sk.corkT || 0)) return !!sk.cork; sk.corkT = sk.t + 0.4;
+  return sk.cork = level.free.rim(sk.x, sk.z) < 2.1 && world.others.some(o => o !== sk && o.st && !o.body?.dead && o.state !== 'dormant' && Math.hypot(o.x - sk.x, o.z - sk.z) < 2.2 && Math.hypot(o.x - player.x, o.z - player.z) > dist + 0.2);
+}
 function stepToward(sk, world, flow, player, sees, dist) {
   let tx = player.x, tz = player.z;
   if (!(sees && dist < 7)) {
@@ -302,6 +307,12 @@ function stepToward(sk, world, flow, player, sees, dist) {
 const turnTo = (sk, want, dt, k = 1) => { sk.yaw += Math.max(-sk.st.turn * dt * k, Math.min(sk.st.turn * dt * k, angleDiff(want, sk.yaw))); };
 function walk(sk, world, dir, sp, dt, others = world.others) {
   const s = sp * dt * (1 - Math.min(0.45, waterDepth(world.level, sk.x, sk.z) * 0.5));   // slowed by the flood
+  // held up in a queue, away from any player (somebody stands shooting in the mouth of a tunnel): slip past them for a moment
+  if (world.level.free && others === world.others) {
+    const Q = sk.queue ||= { t: sk.t, x: sk.x, z: sk.z, way: 0, slip: 0 }; Q.way += s;
+    if (sk.t - Q.t > 0.7) { if (Q.way > sp * 0.35 && Math.hypot(sk.x - Q.x, sk.z - Q.z) < Q.way * 0.3 && world.players.every(p => Math.hypot(p.x - sk.x, p.z - sk.z) > 4)) Q.slip = sk.t + 0.9; Q.t = sk.t; Q.x = sk.x; Q.z = sk.z; Q.way = 0; }
+    if (sk.t < Q.slip) others = world.players;
+  }
   const x = Math.sin(dir) * s, z = Math.cos(dir) * s, x0 = sk.x, z0 = sk.z, ok = moveBody(world.level, sk, x, z, others);
   // nearly stuck behind one that sleeps in a narrow passage: squeeze past it
   if (others === world.others && Math.hypot(sk.x - x0, sk.z - z0) < s * 0.3) { const up = others.filter(o => o.state !== 'dormant'); if (up.length < others.length) return moveBody(world.level, sk, x, z, up) || ok; }
@@ -461,6 +472,9 @@ export function updateSkeleton(sk, dt, world) {
       if (plan.dir === undefined) turnTo(sk, plan.face, dt);
       else if (plan.face === undefined) { turnTo(sk, plan.dir, dt, 1.3); moving = walk(sk, world, sk.yaw, sp * plan.k, dt, plan.squeeze ? world.players : world.others) ? 1 : 0.5; }
       else { turnTo(sk, plan.face, dt); moving = walk(sk, world, plan.dir, sp * plan.k, dt) ? 1 : 0.5; }     // side-stepping, eyes on you
+    } else if ((st.ranged || st.mage || st.caster) && !ab.crawling && sees && dist > 6 && corks(sk, level, world, player, dist)) {
+      // in the mouth of a tunnel with others behind: out of it first, or nobody gets past
+      turnTo(sk, want, dt, 1.3); moving = walk(sk, world, sk.yaw, sp, dt) ? 1 : 0.5;
     } else if (st.ranged && !ab.crawling && sees && !close) {
       // archers: hold a distance, back off when crowded, shoot when the line is clear
       const R = st.ranged;
