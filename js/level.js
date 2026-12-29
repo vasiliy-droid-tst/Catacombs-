@@ -810,7 +810,7 @@ export function boneMeshes(scene, x, y, z, rand, count, spread = 0.25) {
 
 // a lamp that starts dark. A new light normally goes round every object in the scene, checking each against every other
 // light; while a floor goes up beside you (scene.quietLights, land.js) nothing needs it yet, so it is made unseen
-function lamp(name, pos, scene) {
+export function lamp(name, pos, scene) {
   if (!scene.quietLights) return new PointLight(name, pos, scene);
   const all = scene.meshes; scene.meshes = [];
   try { const l = new PointLight(name, pos, scene); l.setEnabled(false); return l; } finally { scene.meshes = all; }

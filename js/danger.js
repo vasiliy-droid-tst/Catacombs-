@@ -7,8 +7,8 @@ export const ARMOURABLE = new Set(['skeleton', 'zombie', 'goblin', 'orc', 'brute
 // health and blows of everything on a floor, against the numbers in zones.js (which hold on floor 4 or so)
 export const grow = floor => ({ hp: Math.min(2.2, 0.85 + 0.05 * (floor - 1)), power: Math.min(1.8, 0.8 + 0.045 * (floor - 1)) });
 // one foe's danger: the square root of its health times the harm it does in a second. A plain skeleton is 1
-const CYCLE = { skeleton: 1.5, zombie: 1.9, goblin: 1.05, orc: 1.55, bandit: 1.1, bowman: 2.9, sorcerer: 3.4, brute: 2.3, spider: 1.1, ghoul: 0.85, archer: 2.9, bloater: 6, bat: 2.3, lurker: 2.7, necro: 3 };
-const LANDS = { bowman: 0.5, archer: 0.5, sorcerer: 0.5, necro: 0.6, bat: 0.8, bloater: 0.5 };       // how many of its blows land
+const CYCLE = { skeleton: 1.5, zombie: 1.9, goblin: 1.05, orc: 1.55, bandit: 1.1, bowman: 2.9, sorcerer: 3.4, brute: 2.3, spider: 1.1, ghoul: 0.85, archer: 2.9, bloater: 6, bat: 3.4, lurker: 2.7, necro: 3 };
+const LANDS = { bowman: 0.5, archer: 0.5, sorcerer: 0.5, necro: 0.6, bat: 0.7, bloater: 0.5 };       // how many of its blows land
 export function threat(kind, armored, floor) {
   const K = KINDS[kind], g = grow(floor); if (!K || K.boss) return 0;
   const hp = (K.body * (armored ? 1.15 : 1) + (armored ? (ARMOR[kind]?.[1] || 0) * 0.8 : 0)) * g.hp, dmg = (K.shot || K.orb || K.burst || K.damage) * g.power;

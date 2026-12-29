@@ -19,6 +19,7 @@ export const ITEMS = {
   fire: { name: 'Fire bolts & arrows', w: 0.15, kind: 'ammo', icon: '🔥' },
   ration: { name: 'Rations', w: 0.5, kind: 'food', food: 40, icon: '🍖' },
   torch: { name: 'Torches', w: 0.9, kind: 'supply', icon: '🔦' },
+  wood: { name: 'Firewood', w: 1.6, kind: 'supply', icon: '🪵' },
   bandage: { name: 'Bandages', w: 0.1, kind: 'heal', hp: 20, icon: '🩹' },
   tonic: { name: 'Healing tonics', w: 0.4, kind: 'heal', hp: 60, icon: '🧪' },
   coin: { name: 'Gold coins', w: 0.01, kind: 'treasure', value: 1, icon: '🪙' },
@@ -41,8 +42,8 @@ export const HUNGER = { per: 100 / 720, run: 1.8, regenAbove: 55, regen: 0.3, hu
 // at camp: what you can take, how much at most, and a sensible first pack
 export const OUTFIT = {
   // (the other weapons are found below: on the fallen, in chests, in the hands of those you kill)
-  limits: { crossbow: 1, sword: 1, dagger: 1, shield: 1, cap: 1, coat: 1, guards: 1, bolt: 80, fire: 16, ration: 12, torch: 8, bandage: 12, tonic: 0 },
-  start: { crossbow: 1, sword: 1, shield: 1, coat: 1, bolt: 30, fire: 4, ration: 4, torch: 3, bandage: 4 },
+  limits: { crossbow: 1, sword: 1, dagger: 1, shield: 1, cap: 1, coat: 1, guards: 1, bolt: 80, fire: 16, ration: 12, torch: 8, wood: 3, bandage: 12, tonic: 0 },
+  start: { crossbow: 1, sword: 1, shield: 1, coat: 1, bolt: 30, fire: 4, ration: 4, torch: 3, wood: 1, bandage: 4 },
 };
 
 // things that wear out go about as [id, n, [uses left in each]]; without the third part they are new

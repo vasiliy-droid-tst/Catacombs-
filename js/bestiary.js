@@ -281,7 +281,8 @@ export function buildBat(scene, M, sk, glow, hitbox) {
     N['foot' + side] = ft;
     sk.hitboxes['leg' + side] = [hitbox(scene, 'hbBatFoot', ft, [0.06, 0.06, 0.1], V(0, -0.02, -0.04), 'leg' + side, sk)];
   }
-  sk.hitboxes.torso = [hitbox(scene, 'hbBatBody', body, [0.2, 0.17, 0.32], V(0, 0, -0.03), 'torso', sk)];
+  // (twice its size: it never keeps still)
+  sk.hitboxes.torso = [hitbox(scene, 'hbBatBody', body, [0.46, 0.44, 0.5], V(0, 0, -0.03), 'torso', sk)];
   sk.hitboxes.head = [hitbox(scene, 'hbBatHead', head, [0.13, 0.13, 0.13], V(0, 0.01, 0.01), 'head', sk)];
   sk.limbNode = { head, armL: N.wingL, armR: N.wingR, legL: N.footL, legR: N.footR };
 }

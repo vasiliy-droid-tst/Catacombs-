@@ -21,12 +21,22 @@ export class Automap {
     const level = this.level;
     this.segs = [];
     if (level.free) {        // no squares: the true outline of the walls, and the edge of the drop
-      const F = level.free; for (const [A, kind] of [[(x, z) => F.wall(x, z), '#'], [(x, z) => F.rim(x, z), 'ledge']]) for (const ch of F.outline(A, 1)) for (let i = 0; i + 1 < ch.length; i++) {
+      this.lines(null); return;
+    }
+    this.squares();
+  }
+  // a doorway opened (secrets.js): only the lines round it are drawn anew
+  redo(b) { b = [Math.floor(b[0]) - 4, Math.floor(b[1]) - 4, Math.ceil(b[2]) + 4, Math.ceil(b[3]) + 4]; this.segs = this.segs.filter(({ e }) => { const x = (e[0] + e[2]) / 2, z = (e[1] + e[3]) / 2; return x < b[0] || x > b[2] || z < b[1] || z > b[3]; }); this.lines(b); }
+  lines(box) {
+    { const level = this.level;
+      const F = level.free; for (const [A, kind] of [[(x, z) => F.wall(x, z), '#'], [(x, z) => F.rim(x, z), 'ledge']]) for (const ch of F.outline(A, 1, null, box)) for (let i = 0; i + 1 < ch.length; i++) {
         const [x0, z0] = ch[i], [x1, z1] = ch[i + 1], n = F.away((x0 + x1) / 2, (z0 + z1) / 2, kind === '#' ? F.wallA : F.rimA); if (kind === 'ledge' && F.wall((x0 + x1) / 2, (z0 + z1) / 2) < 0.2) continue;
         this.segs.push({ c: Math.floor((x0 + x1) / 2 + n[0] * 0.8), r: Math.floor((z0 + z1) / 2 + n[1] * 0.8), e: [x0, z0, x1, z1], kind });
       }
-      return;
     }
+  }
+  squares() {
+    const level = this.level;
     for (let r = 0; r < level.H; r++) for (let c = 0; c < level.W; c++) {
       if (isWall(level, c, r)) continue;
       for (const d of DIRS) {

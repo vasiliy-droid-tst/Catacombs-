@@ -42,7 +42,7 @@ const STATS = {
   // necromancers hang back, throw slow green fire that follows you, and raise skeletons from the floor
   necro:    { walk: 1.9, turn: 5, windup: 0.5, recover: 0.8, stagger: 0.35, radius: 0.32, caster: { keep: 10, flee: 5, cast: 0.9, orbCd: 2.8, raise: 1.5, raiseCd: 14, raised: 3, speed: 7 } },
   // bats: fast, erratic fliers that hang from the roof until disturbed, circle you and dart in to bite
-  bat:      { walk: 4.6, turn: 9, windup: 0.32, recover: 0.9, stagger: 0.35, radius: 0.2, wakeDist: 12, flies: true, swoop: { range: 4.5, speed: 7.5, cd: 1.6 } },
+  bat:      { walk: 2.9, turn: 6, windup: 0.55, recover: 1.1, stagger: 0.7, radius: 0.2, wakeDist: 12, flies: true, swoop: { range: 4.2, speed: 4.8, cd: 2.2, time: 1.15 } },
   // the drowned eel: lies under the surface of deep water, swims fast, rears up and lunges at whoever wades in or
   // stands at the edge; it never leaves the water
   lurker:   { walk: 3.4, turn: 4.5, windup: 0.55, recover: 1.1, stagger: 0.25, radius: 0.38, wakeDist: 7, swims: true, lunge: { range: 2.8, cd: 2.2 } },
@@ -523,7 +523,7 @@ export function updateSkeleton(sk, dt, world) {
 
 // ------------------------------------------------------------------ bats
 // sk.hop is how high it flies above the floor (guests get it in the snapshot). Asleep it hangs upside down from the
-// roof (out in the open, with no roof, it flutters round where it roosts); awake it circles its prey just out of
+// roof (out in the open, with no roof, it flutters round where it roosts); awake it circles its prey in and out of
 // reach, then darts in at head height, bites and flies off again. Lose a wing and it's down on the floor, crawling.
 const roofAt = (level, sk) => { const { c, r } = cellOf(sk.x, sk.z); return ceilAt(level, c, r, sk.h) - sk.h; };
 function fly(sk, world, dir, sp, dt) {
@@ -540,7 +540,7 @@ function updateBat(sk, dt, world) {
   const dx = player.x - sk.x, dz = player.z - sk.z, dist = Math.hypot(dx, dz), faceTo = Math.atan2(dx, dz);
   const sees = !player.dead && dist < seeRange(player) && lineOfSight(level, sk.x, sk.z, player.x, player.z) && Math.abs(player.h - sk.h) < 3;
   const roof = roofAt(level, sk), open = roof > 5;
-  const cruise = Math.min(roof - 0.5, 2.25 + Math.sin(sk.t * 2.3 + sk.phase) * 0.3);
+  const cruise = Math.min(roof - 0.5, 1.85 + Math.sin(sk.t * 2.3 + sk.phase) * 0.3);
   let alt = cruise, rate = 3, moving = 0;
   if (sk.state === 'dormant') {
     if (open) { moving = fly(sk, world, sk.yaw, 1.6, dt) ? 1 : 0; sk.yaw += dt * 1.1; alt = 3 + Math.sin(sk.t) * 0.4; }   // circling the roost
@@ -569,7 +569,7 @@ function updateBat(sk, dt, world) {
     // hanging in the air a moment, wings beating hard, then the dive
     sk.t2 -= dt; alt = cruise + 0.25;
     turnTo(sk, faceTo, dt, 1.5);
-    if (sk.t2 <= 0) { sk.state = 'leap'; sk.leap = { t: 0, T: 0.85 }; world.events.push({ type: 'leap', sk }); }
+    if (sk.t2 <= 0) { sk.state = 'leap'; sk.leap = { t: 0, T: S.time }; world.events.push({ type: 'leap', sk }); }
   } else if (sk.state === 'leap') {
     // the swoop: straight at your face
     const L = sk.leap; L.t += dt;
@@ -590,7 +590,7 @@ function updateBat(sk, dt, world) {
     const hit = sk.state === 'stagger';
     if (hit) alt = Math.max(0.6, sk.hop - 0.6);
     sk.yaw += angleDiff(sk.away ?? faceTo + Math.PI, sk.yaw) * Math.min(1, dt * 4);
-    moving = fly(sk, world, sk.yaw, st.walk * (hit ? 0.4 : 1), dt) ? 1 : 0;
+    moving = fly(sk, world, sk.yaw, st.walk * (hit ? 0.3 : 0.55), dt) ? 1 : 0;
     if (sk.t2 <= 0) sk.state = 'chase';
   } else if (sk.state === 'chase') {
     if (player.dead) sk.state = 'idle';
@@ -600,9 +600,9 @@ function updateBat(sk, dt, world) {
     else {
       let want;
       if (sees && dist < 7) {
-        // circle just out of reach, weaving
+        // circle in and out of reach, weaving
         const side = sk.id % 2 ? 1 : -1, around = Math.atan2(sk.x - player.x, sk.z - player.z) + side * 0.9;
-        const R = 3 + Math.sin(sk.t * 0.9 + sk.phase) * 0.8;
+        const R = 2.3 + Math.sin(sk.t * 0.9 + sk.phase) * 0.6;      // (within reach of a sword half the time)
         want = Math.atan2(player.x + Math.sin(around) * R - sk.x, player.z + Math.cos(around) * R - sk.z);
       } else want = stepToward(sk, world, world.flowFor(player), player, sees, dist);
       want += Math.sin(sk.t * 3.1 + sk.phase) * 0.45;

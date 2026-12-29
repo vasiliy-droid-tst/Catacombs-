@@ -4,9 +4,10 @@
 import { Mesh, MeshBuilder, VertexData, Vector3, Quaternion, StandardMaterial, Color3 } from '../vendor/babylon.js';
 import { matsOf, lavaMat, iceMats, LOOKS, makeTorch, makeGlow, boneMeshes, skullMeshes, patches, rockBump } from './level.js';
 import { SKYTOP, ABYSS, random, noise } from './free.js';
-import { buildProps } from './props.js';
+import { buildProps, onePiece } from './props.js';
 
 const NET = 0.5, TILE = 17, ROWS = 6;       // metres between points of the sheets; a mesh for every 17 m
+const ROUGHS = new Set(['earth', 'cave', 'tufa', 'basalt', 'ice']);
 const HANGS = new Set(['cave', 'ice', 'tufa']);         // the rock that grows stone from its roof, or ice
 class Sheet {
   constructor() { this.p = []; this.n = []; this.uv = []; this.i = []; this.at = new Map(); }
@@ -14,9 +15,9 @@ class Sheet {
   mesh(name, scene, mat) { if (!this.i.length) return null; const m = new Mesh(name, scene), d = new VertexData(); d.positions = this.p; d.normals = this.n; d.uvs = this.uv; d.indices = this.i; d.applyToMesh(m); m.material = mat; m.metadata = { pick: 'world' }; m.freezeWorldMatrix(); return m; }
 }
 export function* carveFree(scene, level, M, zone) {
-  const F = level.free, W = level.world, box = W.boxes[zone], sheets = new Map(), meshes = [], waters = [], rand = random(99 + zone), us = l => LOOKS[l]?.us || 0.5, mine = (x, z) => F.zone(x, z) === zone, own = l => l.filter(o => o.zone === zone), area = (box[2] - box[0]) * (box[3] - box[1]);
+  const F = level.free.bare, W = level.world, box = W.boxes[zone], sheets = new Map(), meshes = [], waters = [], rand = random(99 + zone), us = l => LOOKS[l]?.us || 0.5, mine = (x, z) => F.zone(x, z) === zone, own = l => l.filter(o => o.zone === zone), area = (box[2] - box[0]) * (box[3] - box[1]);
   const inBox = () => [box[0] + rand() * (box[2] - box[0]), box[1] + rand() * (box[3] - box[1])];
-  const sheet = (x, z, look, part) => { const k = `${part}|${look}|${Math.floor(x / TILE)},${Math.floor(z / TILE)}`; if (!sheets.has(k)) sheets.set(k, new Sheet()); return sheets.get(k); };
+  const sheet = (x, z, look, part) => { const s = F.part(x, z).dark ? 'dark' : '', k = `${part}|${look}|${Math.floor(x / TILE)},${Math.floor(z / TILE)}${s}`; if (!sheets.has(k)) sheets.set(k, new Sheet()); return sheets.get(k); };
   const up = (f, x, z, s) => { const e = 0.25, a = (f(x + e, z) - f(x - e, z)) / (2 * e), b = (f(x, z + e) - f(x, z - e)) / (2 * e), l = Math.hypot(a, b, 1); return [-a / l * s, s / l, -b / l * s]; };
   const G = (x, z) => F.ground(x, z), R = (x, z) => F.roof(x, z), yard = zone === W.yard, atHouse = (x, z) => !!W.house && Math.hypot(x - W.house.x, z - W.house.z) < W.house.r + 0.8;
   const look = (x, z) => { const l = F.part(x, z).look; return l === 'yard' ? (atHouse(x, z) ? 'ashlar' : 'cobble') : l; };
@@ -74,7 +75,7 @@ export function* carveFree(scene, level, M, zone) {
     const S = new Sheet(), q = {}; yield* F.trace((x, z) => Math.min(p.d(x, z, q) + 0.5 * noise(x * 0.5, z * 0.5) - 0.3, F.wall(x, z)), NET, poly => { const i = poly.map(([x, z, k]) => S.v(k, x, q.h + 0.03, z, [0, 1, 0], x * 0.16, z * 0.16)); for (let j = 1; j + 1 < i.length; j++) S.i.push(i[0], i[j], i[j + 1]); }, box);
     const m = S.mesh('lakeice', scene, twoSided(iceMats(scene, M).lakeice)); if (m) { m.isPickable = false; meshes.push(m); }
   }
-  for (const [k, S] of sheets) { yield; const [part, l] = k.split('|'), SM = l === 'rock' || l === 'yard' ? null : matsOf(scene, M, l); const m = S.mesh('free-' + k, scene, SM ? SM[part === 'floor' ? 'floor' : part === 'ceil' ? 'ceil' : 'wall'] : l === 'yard' ? M.grass : M.rock); if (m) meshes.push(m); }
+  for (const [k, S] of sheets) { yield; const [part, l] = k.split('|'), SM = l === 'rock' || l === 'yard' ? null : matsOf(scene, M, l); const m = S.mesh('free-' + k, scene, SM ? SM[part === 'floor' ? 'floor' : part === 'ceil' ? 'ceil' : 'wall'] : l === 'yard' ? M.grass : M.rock); if (m) { m.dark = k.endsWith('dark'); meshes.push(m); } }
   // ---- built things: the crypt's columns, the arches of the galleries
   const TURN = 1, timbers = [], stone = {}, keep = (l, m) => (stone[l] ||= []).push(m), bars = {};
   for (const p of own(W.pillars)) {
@@ -157,6 +158,7 @@ export function* carveFree(scene, level, M, zone) {
   for (const m of patches(bones)) { m.material = M.bone; m.isPickable = false; m.freezeWorldMatrix(); meshes.push(m); yield; }
   yield* stairSteps(scene, M, W, F, zone, meshes, us);
   if (yard) yield* graves(scene, level, M, meshes, rand);
+  for (const d of own(W.doors || [])) { yield; meshes.push(...walledUp(scene, M, d, look, us)); }
   // ---- what stands about, and the lights
   meshes.push(...yield* buildProps(scene, level, zone, M, matsOf));
   const torches = [], old = new Set(scene.transformNodes), fresh = new Set();
@@ -266,4 +268,26 @@ function* graves(scene, level, M, meshes, rand) {
   for (let i = -9; i <= 9; i++) { const [x, z] = at(i * 0.155, 0.16), H = 2.45 + 0.35 * Math.cos(i / 9 * 1.5), m = MeshBuilder.CreateCylinder('bar', { height: H, diameterTop: 0.02, diameterBottom: 0.035, tessellation: 5 }, scene); m.position.set(x, G(x, z) + H / 2, z); iron.push(m); }
   for (const v of [0.35, 1.3, 2.2]) { const [x, z] = at(0, 0.16), m = MeshBuilder.CreateBox('rail', { width: 2.9, height: 0.05, depth: 0.04 }, scene); m.position.set(x, G(x, z) + v, z); m.rotation.y = p.yaw; iron.push(m); }
   keep(post, matsOf(scene, M, 'cobble').wall, 'gateposts'); keep(iron, M.iron, 'gate');
+}
+
+// ---- a doorway somebody walled up (secrets.js). 'door-3': what stands in it until it opens; 'rubble-3': what is left of it
+function walledUp(scene, M, d, look, us) {
+  const rand = random(d.id * 71 + 5), wall = matsOf(scene, M, d.look).wall, yaw = Math.atan2(d.nx, d.nz), raw = d.how === 'crack' && ROUGHS.has(d.look), k = us(d.look), tx = d.nz, tz = -d.nx, solid = [], marks = [], left = [], TOP = 2.75;
+  const uv = (m, w, h) => { const q = m.getVerticesData('uv'), a = rand() * 3, b = rand() * 3; for (let i = 0; i < q.length; i += 2) { q[i] = q[i] * w * k + a; q[i + 1] = q[i + 1] * h * k + b; } m.setVerticesData('uv', q); };
+  const box = (l, s, x, y, w, h, t, lean = 0) => { const m = MeshBuilder.CreateBox('stone', { width: w, height: h, depth: t }, scene); uv(m, w, h); m.rotation.set(lean, yaw + (raw ? (rand() - 0.5) * 0.3 : 0), raw ? (rand() - 0.5) * 0.2 : lean); m.position.set(d.x + tx * x + d.nx * s, d.h + y, d.z + tz * x + d.nz * s); l.push(m); return m; };
+  if (d.how === 'crack') {
+    // courses of stones set in by hand, not quite flush, and a crack running down through them
+    for (let y = -0.15, j = 0; y < TOP; j++) { const h = 0.4 + rand() * 0.16; for (let x = -1.75 - (j % 2) * 0.35; x < 1.6;) { const w = 0.6 + rand() * 0.45; box(solid, -0.55 + (rand() - 0.5) * 0.1, x + w / 2, y + h / 2, raw ? w * 1.12 : w - 0.025, raw ? h * 1.15 : h - 0.025, 0.42); x += w; } y += h; }
+    let x = (rand() - 0.5) * 0.4, y = 2.3; while (y > 0.25) { const nx = x + (rand() - 0.5) * 0.62, ny = y - 0.22 - rand() * 0.2, len = Math.hypot(nx - x, ny - y), m = MeshBuilder.CreateBox('crack', { width: 0.026 + rand() * 0.03, height: len + 0.03, depth: 0.03 }, scene); m.rotation.set(0, yaw, Math.atan2(nx - x, y - ny)); m.position.set(d.x + tx * (x + nx) / 2 + d.nx * -0.285, d.h + (y + ny) / 2, d.z + tz * (x + nx) / 2 + d.nz * -0.285); marks.push(m); x = nx; y = ny; }
+    for (let i = 0; i < 9; i++) { const w = 0.2 + rand() * 0.28; box(left, -0.5 + (rand() - 0.5) * 1.5, (i % 2 ? 1 : -1) * (0.75 + rand() * 0.45), w * 0.25, w, w * 0.7, w * 0.8, (rand() - 0.5) * 0.7); }
+  } else {
+    // one great slab, a dark line all round it
+    box(solid, -0.55, 0, TOP / 2 - 0.1, 3.4, TOP + 0.3, 0.5); for (const e of [-1, 1]) { const m = MeshBuilder.CreateBox('crack', { width: 0.035, height: TOP, depth: 0.02 }, scene); m.rotation.y = yaw; m.position.set(d.x + tx * e * 0.92 - d.nx * 0.295, d.h + TOP / 2, d.z + tz * e * 0.92 - d.nz * 0.295); marks.push(m); }
+    const m = MeshBuilder.CreateBox('crack', { width: 1.84, height: 0.035, depth: 0.02 }, scene); m.rotation.y = yaw; m.position.set(d.x - d.nx * 0.295, d.h + 1.95, d.z - d.nz * 0.295); marks.push(m);
+  }
+  const out = [], join = (l, mat, name) => { if (!l.length) return; const m = Mesh.MergeMeshes(l, true, true); m.name = name + d.id; if (mat) m.material = mat; m.door = d.id; out.push(m); return m; };
+  const up = [join(solid, wall, 'door-'), join(marks, M.dark, 'door-')].filter(Boolean); if (d.how === 'case') for (const m of onePiece(scene, 'shelf', d.x + d.nx * 0.12, d.h, d.z + d.nz * 0.12, yaw)) { m.name = 'door-' + d.id; m.door = d.id; out.push(m); up.push(m); }
+  for (const m of up) { m.metadata = { pick: 'world', door: d.id }; if (d.open) m.setEnabled(false); }
+  const r = join(left, wall, 'rubble-'); if (r) { r.metadata = { pick: 'world' }; r.setEnabled(d.open); }
+  return out;
 }

@@ -126,6 +126,11 @@ function shards(k, c, hi) {
   }
 function bars(k, hx) { const n = Math.round(hx * 2 / 0.19); for (let i = 0; i <= n; i++) k.cyl(-hx + 2 * hx * i / n, 1.3, 0, 0.018, 0.018, 2.6, IRON, { n: 5, cap: Mesh.NO_CAP }); for (const y of [0.12, 1.25, 2.5]) k.box(0, y, 0, hx * 2 + 0.04, 0.05, 0.05, IRON); }
 
+// one thing by itself, to be moved (secrets.js: the bookcase before a doorway): its meshes, in the world's own places
+export function onePiece(scene, t, x, y, z, yaw) {
+  mats(scene); const k = new Kit(scene, rng(Math.round(x * 31 + z * 17))); k.m = Matrix.RotationY(yaw).multiply(Matrix.Translation(x, y, z)); MAKE[t](k, { t, x, z, yaw, s: 1 }, 0);
+  return Object.entries(k.out).filter(([, l]) => l.length).map(([where, l]) => { const m = Mesh.MergeMeshes(l, true, true); m.material = where === 'glow' ? glow : paint; return m; });
+}
 export function* buildProps(scene, level, zone, M, matsOf) {
   mats(scene);
   const patches = new Map(), rand = rng(977 + zone);

@@ -89,7 +89,7 @@ around them. Kill the necromancer first: the raised dead stay, but no more come.
 | How it fights | hangs from the roof, circles, swoops | waits under deep water, rears up and lunges |
 
 **Bats** hang upside down from the ceiling (or circle above the graveyard) until you come close, then flutter
-around you out of sword reach and swoop in to bite. They are fragile: one bolt or arrow. Clip a wing and
+around you, in and out of sword reach, and swoop in to bite. They are fragile: one clean blow, bolt or arrow. Clip a wing and
 the bat drops to the floor and crawls. They live everywhere, but swarm in the rock tunnels and caves.
 **Drowned eels** lie in deep water (floor 2's lake and the drowned caves), only their pale eyes showing. Wade in or stand at
 the edge and one rears out of the water, mouth open, and lunges. They never leave the water: step back onto dry rock
@@ -264,6 +264,13 @@ Walk against a rock wall, a cliff or the wall of a stair shaft and keep pushing:
   and you pull yourself onto it. Where they are depends on the expedition.
 - Not in the boss rush or the deathmatch. Bots do not climb.
 
+### Hidden rooms and secret passages
+Every floor below the graveyard (except the great foes' halls) hides two rooms and usually a passage. Come within a few steps and a cold
+draught bends your torch's flame. Look for a **cracked wall** (strike it: mace, axe and greatsword break it in two blows, other weapons in
+four), a **loose slab** with a dark line round it (F / USE pushes it, it sinks into the floor) or a **bookcase** out of its place (F / USE).
+Behind them: a chest with better things than usual, or a short cut to a far part of the floor. The map shows them only once they are open; the
+bag tells how many of the floor's secrets you have found. Partners see everything you open.
+
 ## The expedition
 
 **Camp.** Before going down, choose what to carry: the crossbow, sword, dagger, shield, bolts and arrows, burning ones,
@@ -322,6 +329,11 @@ quarter you are hungry; at zero you lose health. Press G to eat a ration.
 **Torch.** A torch burns about 6 minutes. When it burns out, a spare is lit from your pack; with none left you are in
 the dark (see Hiding in the dark). Putting the torch away (T) saves fuel.
 
+**Lighting a place.** A torch can be set up (N, or *Set up* in the bag): on the wall you face, or in the ground. It burns there for 20 minutes.
+Firewood makes a **campfire** (J, or *Light a campfire* in the bag; 15 minutes, needs dry, level ground). Close to it your wounds heal and you do
+not get hungry, as long as no foe is after you, and a meal is worth half as much again. Firewood is packed at camp and found on fallen
+adventurers and in hidden rooms. But mind: light gives you away. At most 14 such fires burn at once; the oldest goes out first.
+
 **Healing.** Press X for a bandage (+20 health). Tonics (+60) are used from the bag.
 
 **Pack (I).** Shows your pack and its weight. Each item has **Use** (food, bandage, tonic) and **Drop**; stand
@@ -371,6 +383,8 @@ switches either way by hand.
 | Pack | I | BAG |
 | Eat a ration | G | |
 | Bandage | X | |
+| Set up a torch | N | bag: Set up |
+| Light a campfire | J | bag: Light a campfire |
 | Show hit zones | H | Pause menu |
 | Performance overlay | F3 | Pause menu |
 | Chat (bots take orders) | Enter | 💬 button |

@@ -4,6 +4,8 @@
 // Monsters still need something to plan a way with: `rows` is a fine net of 1 m points laid over the shape (nobody sees
 // it, and they cut every corner they can: wayOn in map.js). What is where: freeplan.js.
 
+import { inDoor } from './secrets.js';
+
 export const GRAIN = 0.25;          // metres between the points the shape is worked out for
 const FAR = -3, SOFT = 1.8, BIN = 4;
 export const SKYTOP = 15, ABYSS = -40;
@@ -49,12 +51,27 @@ export function tube(pts, o) {
 export class Shape {
   constructor(plan) {
     Object.assign(this, plan); this.hot = plan.pools.some(p => p.lava);
-    const nx = this.nx = Math.round(this.W / GRAIN) + 1, nz = this.nz = Math.round(this.H / GRAIN) + 1, n = nx * nz, per = BIN / GRAIN;
+    const nx = this.nx = Math.round(this.W / GRAIN) + 1, nz = this.nz = Math.round(this.H / GRAIN) + 1, n = nx * nz;
     this.wallA = new Float32Array(n).fill(FAR); this.rimA = new Float32Array(n).fill(FAR); this.floorA = new Float32Array(n); this.roofA = new Float32Array(n).fill(3); this.skyA = new Float32Array(n).fill(-4); this.kind = new Uint16Array(n);
-    const q = {};
+    this.gate = null; this.fill();
+  }
+  // more pieces, dug later (secrets.js): only the ground round them is worked out again
+  carve(parts) { this.parts.push(...parts); for (const p of parts) this.fill(p.box); }
+  // doorways that are walled up count as rock. gate: which 4 m squares have one near
+  shut(doors) {
+    const l = this.doors = doors.filter(d => !d.open), gw = this.gw = Math.ceil(this.W / BIN) + 1; this.gate = null; if (!l.length) return; this.gate = new Uint8Array(gw * (Math.ceil(this.H / BIN) + 1));
+    for (const d of l) for (let j = Math.max(0, Math.floor((d.z - 5) / BIN)); j <= (d.z + 5) / BIN; j++) for (let i = Math.max(0, Math.floor((d.x - 5) / BIN)); i <= Math.min(gw - 1, (d.x + 5) / BIN); i++) this.gate[j * gw + i] = 1;
+  }
+  gated(x, z) { return this.gate !== null && this.gate[(z / BIN | 0) * this.gw + (x / BIN | 0)] === 1; }
+  sealed(x, z, v) { for (const d of this.doors) if (Math.abs(x - d.x) < 5 && Math.abs(z - d.z) < 5) v = Math.min(v, inDoor(d, x, z)); return v; }
+  // the same shape with every doorway open (for building its walls)
+  get bare() { return Object.create(this, { gate: { value: null } }); }
+  fill(box = null) {
+    const { nx, nz } = this, per = BIN / GRAIN, q = {};
     // bin by bin (4 m), so that a point only looks at the pieces near it; solid rock costs nothing
     for (let bz = 0; bz * per < nz; bz++) for (let bx = 0; bx * per < nx; bx++) {
-      const x0 = bx * BIN, z0 = bz * BIN, x1 = x0 + BIN, z1 = z0 + BIN, by = (l, m) => l.filter(p => p.box[0] - m < x1 && p.box[2] + m > x0 && p.box[1] - m < z1 && p.box[3] + m > z0);
+      const x0 = bx * BIN, z0 = bz * BIN, x1 = x0 + BIN, z1 = z0 + BIN; if (box && (box[0] + FAR > x1 || box[2] - FAR < x0 || box[1] + FAR > z1 || box[3] - FAR < z0)) continue;
+      const by = (l, m) => l.filter(p => p.box[0] - m < x1 && p.box[2] + m > x0 && p.box[1] - m < z1 && p.box[3] + m > z0);
       const B = this.bin = { parts: [], decks: by(this.decks, 2), pools: by(this.pools, 3), columns: this.columns.filter(c => c.x > x0 - c.r - 3 && c.x < x1 + c.r + 3 && c.z > z0 - c.r - 3 && c.z < z1 + c.r + 3), face: this.faces.find(f => f.box[0] < x1 && f.box[2] > x0 && f.box[1] < z1 && f.box[3] > z0) };
       this.parts.forEach((p, i) => { if (!by([p], -FAR).length) return; const seg = p.near?.(x0, z0, x1, z1); if (!seg || seg.length) B.parts.push({ p, i, seg }); });
       if (!B.parts.length && !B.face) continue;
@@ -100,8 +117,8 @@ export class Shape {
     const u = clamp(x / GRAIN, 0, this.nx - 1.001), v = clamp(z / GRAIN, 0, this.nz - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * this.nx + i;
     return (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + this.nx] * (1 - a) + A[k + this.nx + 1] * a) * b;
   }
-  wall(x, z) { return this.at(this.wallA, x, z); }             // metres to the nearest rock (negative: inside it)
-  rim(x, z) { return this.at(this.rimA, x, z); }               // the same, and the drop off the mountain counts too
+  wall(x, z) { const v = this.at(this.wallA, x, z); return this.gated(x, z) ? this.sealed(x, z, v) : v; }             // metres to the nearest rock (negative: inside it)
+  rim(x, z) { const v = this.at(this.rimA, x, z); return this.gated(x, z) ? this.sealed(x, z, v) : v; }               // the same, and the drop off the mountain counts too
   ground(x, z) { return this.at(this.floorA, x, z); }
   floor(x, z) { return this.rim(x, z) < -0.2 && this.wall(x, z) > 0.1 ? -60 : this.at(this.floorA, x, z); }
   roof(x, z) { return this.at(this.roofA, x, z); }
@@ -112,7 +129,7 @@ export class Shape {
   lava(x, z) { for (const p of this.pools) if (p.lava && x > p.box[0] - 3 && z > p.box[1] - 3 && x < p.box[2] + 3 && z < p.box[3] + 3 && this.over(p, x, z)) return p.y > this.ground(x, z) + 0.05; return false; }      // standing here burns
   over(p, x, z) { return p.d(x, z, this.q) + (p.wob ?? 1) > -0.8; }        // (its box reaches further than the pool: over a stair going down beside it, say)
   // the way out of the wall at (x, z), length 1
-  away(x, z, A = this.wallA) { const e = 0.3, a = this.at(A, x + e, z) - this.at(A, x - e, z), b = this.at(A, x, z + e) - this.at(A, x, z - e), l = Math.hypot(a, b) || 1; return [a / l, b / l]; }
+  away(x, z, A = this.wallA) { const e = 0.3, g = A !== this.skyA && this.gated(x, z), at = (x, z) => g ? this.sealed(x, z, this.at(A, x, z)) : this.at(A, x, z), a = at(x + e, z) - at(x - e, z), b = at(x, z + e) - at(x, z - e), l = Math.hypot(a, b) || 1; return [a / l, b / l]; }
   // the nearest place `off` metres from a wall, and the way it faces
   against(x, z, off) { let n = [0, 1]; for (let i = 0; i < 12; i++) { n = this.away(x, z); const d = off - this.wall(x, z); if (Math.abs(d) < 0.01) break; x += n[0] * d * 0.9; z += n[1] * d * 0.9; } n = this.away(x, z); return { x, z, nx: n[0], nz: n[1], yaw: Math.atan2(n[0], n[1]) }; }
   // the line where A crosses zero, as chains of [x, z] (marching triangles on a net of `s` metres); cell(poly) gets the inside pieces.

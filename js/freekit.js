@@ -182,6 +182,7 @@ export function settle(w, S, solids, rand, start) {
   const at = { zone, cells, near, lay, rand, dist: (x, z) => { const q = near(x, z); return q ? dist[q.r * W + q.c] : 0; } };
   // is there anywhere to stand near the middle of this room, that can be walked to?
   const reach = o => { for (let r = Math.floor(o.z - o.R * 0.7); r <= o.z + o.R * 0.7; r++) for (let c = Math.floor(o.x - o.R * 0.7); c <= o.x + o.R * 0.7; c++) if (can(c, r) && dist[r * W + c] < Infinity) return true; return false; };
+  w.renet = (c0, r0, c1, r1) => { net(c0, r0, c1, r1); return g; }; w.far = at.dist;       // (secrets.js)
   return { g, shut, zone, at, reach };
 }
 // the floors and the stairs between, as the rest of the game knows them. shafts: [top, bottom, the two ends (x, z)] of every stair

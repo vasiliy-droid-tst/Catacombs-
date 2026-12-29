@@ -54,6 +54,14 @@ export class Land {
     // the lights left standing forget the walls that went
     if (!quick) for (const t of built.torches) this.jobs.push(() => { for (const m of ms) t.light.shuns?.delete(m); });
   }
+  // a fire somebody set up (fires.js) burns like a wall torch. ranges: the furthest first; it gets the first at which no piece of wall
+  // near it has more lights than it can show (its eight: six of the floor's or these, your torch, and the grey of the dark)
+  place(t, ranges) {
+    const ms = this.built.meshes.filter(m => !m.isDisposed()), n = m => { let k = 0; for (const q of this.built.torches) if (!q.light.shuns?.has(m)) k++; return k; };
+    for (const r of ranges) { t.light.range = r; if (ms.every(m => far(t, m, this.level.free) || n(m) < 7)) break; }
+    shun(t.light, [...ms.filter(m => far(t, m, this.level.free)), ...this.held], true); this.built.torches.push(t); this.litT = 0;
+  }
+  unplace(t) { const i = this.built.torches.indexOf(t); if (i >= 0) this.built.torches.splice(i, 1); }
   // flames out of sight rest: the engine works out and draws every one in its list, seen or not. Those close by go on
   // (a mirror may show them); a resting flame keeps its sparks, so it is simply there again when you turn round
   flames(x, z) {
@@ -104,7 +112,7 @@ function shun(light, list, fresh = false) {
   if (fresh) light._resyncMeshes(); else for (const m of list) m._resyncLightSource(light);
 }
 function far(t, m, free) {
-  if (t.skip?.(m)) return true;
+  if (t.skip?.(m) || m.dark && !t.set) return true;      // (a hidden room is dark until you bring a light)
   const bb = m.getBoundingInfo().boundingBox;
   const cx = Math.max(bb.minimumWorld.x, Math.min(t.pos.x, bb.maximumWorld.x)), cz = Math.max(bb.minimumWorld.z, Math.min(t.pos.z, bb.maximumWorld.z));
   // (floors lie side by side: a light must not shine through the rock into the next one, only a little way past the join)
