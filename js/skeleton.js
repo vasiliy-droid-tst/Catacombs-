@@ -284,7 +284,7 @@ const angleDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 
 // how far an enemy can make a player out: a torch (or a wall torch nearby) shows you across a hall;
 // in the dark only up close, and closer still when crouched
 export const DARK = { seen: 22, dark: 5, darkCrouch: 3, giveUp: 3 };
-const seeRange = p => p.lit === false ? (p.crouch ? DARK.darkCrouch : DARK.dark) : DARK.seen;
+const seeRange = p => (p.lit === false ? (p.crouch ? DARK.darkCrouch : DARK.dark) : DARK.seen) * (p.hush ? 0.5 : 1);      // (hush: the shadow hood)
 
 // world: { level, player, flow, others, events, t }
 // pick who to go after: the nearest standing player it can see, else the nearest standing player
@@ -375,7 +375,7 @@ export function updateSkeleton(sk, dt, world) {
   const sees = !player.dead && dist < seeRange(player) && lineOfSight(level, sk.x, sk.z, player.x, player.z) && Math.abs(player.h - sk.h) < 2.2;
 
   if (sk.state === 'dormant') {
-    if (sees && dist < (st.wakeDist ?? SK.wakeDist)) wake(sk, world);
+    if (sees && dist < (st.wakeDist ?? SK.wakeDist) * (player.hush ? 0.5 : 1)) wake(sk, world);
     if (st.climbs) surfaces(sk, dt, level, 3);
     animate(sk, dt, 0, ab);
     return;
@@ -563,7 +563,7 @@ function updateBat(sk, dt, world) {
   if (sk.state === 'dormant') {
     if (open) { moving = fly(sk, world, sk.yaw, 1.6, dt) ? 1 : 0; sk.yaw += dt * 1.1; alt = 3 + Math.sin(sk.t) * 0.4; }   // circling the roost
     else alt = roof - 0.12;
-    if (sees && dist < (st.wakeDist ?? SK.wakeDist)) wake(sk, world);
+    if (sees && dist < (st.wakeDist ?? SK.wakeDist) * (player.hush ? 0.5 : 1)) wake(sk, world);
   } else if (sk.state === 'rising') {
     sk.wake -= dt; alt = open ? cruise : Math.max(cruise, roof - 0.8); rate = 2;
     if (sk.wake <= 0) sk.state = 'chase';
@@ -665,7 +665,7 @@ function updateLurker(sk, dt, world) {
   const drift = () => { sk.yaw += Math.sin(sk.t * 0.35 + sk.phase) * dt * 0.6; const a = swim(sk, world, sk.yaw, 0.5, dt); if (a === null) sk.yaw += dt * 2; else moving = 0.3; };
   if (sk.state === 'dormant') {
     drift();
-    if (sees && inReach && dist < (st.wakeDist ?? SK.wakeDist)) wake(sk, world);
+    if (sees && inReach && dist < (st.wakeDist ?? SK.wakeDist) * (player.hush ? 0.5 : 1)) wake(sk, world);
   } else if (sk.state === 'rising') {
     sk.wake -= dt; turnTo(sk, faceTo, dt);
     if (sk.wake <= 0) sk.state = 'chase';

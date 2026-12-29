@@ -15,6 +15,8 @@ import { makeFreeWorld } from './freeplan.js';
 import { grow, boss as bossOf } from './danger.js';
 import { bossFx } from './bossfx.js';
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
+import { armourMats } from './armour-model.js';
+import { SLOTS, ARMOUR, wornCode, wornOf, armourCut, armourSlow, hasPower, armoured, rollArmour } from './armour.js';
 import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, loadSpeed, rollLoot, rollArm, leftIn, heap, wearing, weightOf, valueOf } from './items.js';
 import { WEAPONS, WEAPON_ITEM, SHOTS, MELEE, TWO_HANDS, DMG, SNEAK, isMelee, shieldArm, strokeOf, attackOf, nextArm } from './arms.js';
 import { buildContainer } from './loot.js';
@@ -293,6 +295,14 @@ const fists = { up: restFist(SW_REST, 0, true), spear: restFist(SPEAR_KEYS[0], 0
   spearL: restFist(SPEAR_KEYS[0], SPEAR_LEFT, false), greatL: restFist(GREAT_KEYS[0], GREAT_LEFT, false) };
 for (const f of Object.values(fists)) f.hand.setEnabled(false);
 const armOf = () => { const cuff = fpMesh(gauntlet(), gloveMat, held), arm = fpMesh(sleeve(1), sleeveMat, held); cuff.rotationQuaternion = new Quaternion(); arm.rotationQuaternion = new Quaternion(); return { cuff, arm }; };
+// your sleeves and cuffs show the armour you wear on the body
+const armSkins = {}; let armSkin = '';
+function dressArms() {
+  const look = ARMOUR[player?.worn?.body]?.look || ''; if (look === armSkin) return; armSkin = look;
+  const skin = k => armSkins[k] ||= k === 'mail' || k === 'ember' ? heldMat(armourMats(scene)[k]) : GM[k] && heldMat(GM[k]);
+  const arm = look === 'mail' ? skin('mail') : look === 'ember' ? skin('ember') : look === 'leather' ? skin('dleather') : look === 'plate' ? skin('steel') : sleeveMat, cuff = arm === sleeveMat ? gloveMat : arm;
+  for (const m of heldMeshes) if (m.name === 'fpForearm') m.material = arm; else if (m.name === 'fpCuff') m.material = cuff;
+}
 const swordArms = { R: armOf(), L: armOf() };
 const tmpV = new Vector3(), tmpM = new Matrix(), tmpQ = new Quaternion(), wristV = new Vector3();
 let armShown = null;
@@ -575,9 +585,11 @@ function camRoom(p, d, len) {
 }
 const groundAt = (x, z) => heightAt(level, x, z);    // avatars plant their feet on steps and slopes
 function makeSelf() {
-  if (selfAv && selfAv.id === myId && selfAv.look === myLook) return;
+  const code = wornCode(player?.worn);
+  if (selfAv && selfAv.id === myId && selfAv.look === myLook && selfAv.wornCode === code) return;
   selfAv?.dispose();
-  selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true, look: myLook, ground: groundAt });
+  selfAv = createAvatar(scene, M, myId, '', $('hud'), { self: true, look: myLook, ground: groundAt, worn: player?.worn });
+  selfAv.wornCode = code; dressArms();
   selfAv.setLayer(view3 ? MAIN_LAYER : SELF_LAYER);
   selfAv.setHittable(false);
   selfFill.includedOnlyMeshes = selfAv.meshes.slice();
@@ -795,7 +807,7 @@ function newGame(seed = null) {
   const s = { x: 0, z: 0 };
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
     weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: true, torchK: 1, litT: 0, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])),
-    pack: new Pack(dm ? {} : rushMode ? { ...RUSH_KIT } : savedOutfit()), food: 100, torchFuel: TORCH_BURN, regen: 0, hungerSaid: 0 };
+    ...packed(dm ? {} : rushMode ? { ...RUSH_KIT } : savedOutfit()), food: 100, torchFuel: TORCH_BURN, regen: 0, hungerSaid: 0 };
   woundHp = P.hp; drawMe();
   for (const rp of remotes.values()) {
     Object.assign(rp, { hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 });
@@ -1072,7 +1084,7 @@ function bossBarTick(dt) {
 // ------------------------------------------------------------------ the boss rush
 // The Proving Ground: one great foe after another, each round quicker, harder hitting and tougher. Between
 // rounds the fallen get up and a sack of supplies lands. The host runs the count; guests are told.
-const RUSH_KIT = { crossbow: 1, longbow: 1, sword: 2, axe: 1, mace: 1, spear: 1, greatsword: 1, dagger: 1, shield: 2, bolt: 60, fire: 12, ration: 2, torch: 3, bandage: 6, tonic: 3 };
+const RUSH_KIT = { crossbow: 1, longbow: 1, sword: 2, axe: 1, mace: 1, spear: 1, greatsword: 1, dagger: 1, shield: 2, coif: 1, mail: 1, chausses: 1, bolt: 60, fire: 12, ration: 2, torch: 3, bandage: 6, tonic: 3 };
 const RUSH_FOES = [...GREAT];             // in turn
 const rushWire = () => rush ? { round: rush.round, wait: rush.wait, cleared: rush.cleared } : null;
 function rushTick(dt) {
@@ -1127,18 +1139,39 @@ function dropsTick() {
     if (items.length) lootDrop(sk.x, sk.z, heightAt(level, sk.x, sk.z), items);
     const arm = rollArm(Math.random, sk.kind);
     if (arm) layArm(sk.x, sk.z, arm);
+    const wore = rollArmour(Math.random, sk.kind);
+    if (wore) layArm(sk.x, sk.z, wore);
   }
 }
 
 // your pack
-const outfitKey = 'cata.outfit2';
+const outfitKey = 'cata.outfit3';
 function savedOutfit() {
   try { const o = JSON.parse(localStorage.getItem(outfitKey)); if (o && typeof o === 'object') return clampOutfit(o); } catch (e) { /* a fresh one */ }
+  // (from before there was armour: a leather coat with it)
+  try { const o = JSON.parse(localStorage.getItem('cata.outfit2')); if (o && typeof o === 'object') return clampOutfit({ ...o, coat: 1 }); } catch (e) { /* a fresh one */ }
   // (from before the shield was a thing of its own: whoever packed the sword had it)
-  try { const o = JSON.parse(localStorage.getItem('cata.outfit')); if (o && typeof o === 'object') { const c = clampOutfit({ ...o, shield: o.sword }); if (c.sword || c.crossbow) return c; } } catch (e) { /* a fresh one */ }
+  try { const o = JSON.parse(localStorage.getItem('cata.outfit')); if (o && typeof o === 'object') { const c = clampOutfit({ ...o, shield: o.sword, coat: 1 }); if (c.sword || c.crossbow) return c; } } catch (e) { /* a fresh one */ }
   return { ...OUTFIT.start };
 }
 function clampOutfit(o) { const out = {}; for (const [k, lim] of Object.entries(OUTFIT.limits)) { const n = Math.max(0, Math.min(lim, Math.floor(+o[k] || 0))); if (n) out[k] = n; } return out; }
+// a kit as you set out with it: the armour in it is worn, not carried
+function packed(kit) {
+  const pack = new Pack(kit), worn = {};
+  for (const id of Object.keys(kit)) { const slot = ARMOUR[id]?.slot; if (slot && !worn[slot] && pack.take(id)) worn[slot] = id; }
+  return { pack, worn };
+}
+// put a piece of armour on (what was there goes in the pack), or take off what is worn in a place
+function putOn(id) {
+  const slot = ARMOUR[id]?.slot; if (!slot || player.dead || !player.pack.take(id)) return false;
+  const old = player.worn[slot]; player.worn = { ...player.worn, [slot]: id }; if (old) player.pack.add(old, 1, true);
+  logLine(`You put on the ${ARMOUR[id].name.toLowerCase()}${ARMOUR[id].says ? `. ${ARMOUR[id].says}` : ''}`); dressed(); return true;
+}
+function takeOff(slot) {
+  const id = player.worn[slot]; if (!id || player.dead) return;
+  const { [slot]: _, ...rest } = player.worn; player.worn = rest; player.pack.add(id, 1, true); dressed();
+}
+function dressed() { sound.draw?.(); if (selfAv) makeSelf(); updateHUD(); if (state === 'bag') drawBag(); }
 // (your fists count only when there is nothing else)
 const hasWeapon = w => w === 'fist' ? !!(exped() && player.pack && !Object.values(WEAPON_ITEM).some(k => player.pack.has(k))) : !exped() || !player.pack || player.pack.has(WEAPON_ITEM[w]);
 const hasShield = () => !exped() || !player.pack || player.pack.has('shield');
@@ -1236,7 +1269,8 @@ function inReach() {
     if (sc < bs) { bs = sc; best = { kind: 'loot', l }; }
   }
   if (best) return best;
-  if (player.gotArm && time - player.gotArm.t < 5 && player.weapon !== player.gotArm.w && hasWeapon(player.gotArm.w)) return { kind: 'equip', w: player.gotArm.w };
+  if (player.gotArm?.w && time - player.gotArm.t < 5 && player.weapon !== player.gotArm.w && hasWeapon(player.gotArm.w)) return { kind: 'equip', w: player.gotArm.w };
+  if (player.gotArm?.id && time - player.gotArm.t < 5 && player.pack.has(player.gotArm.id)) return { kind: 'wear', id: player.gotArm.id };
   for (const b of stuck) {
     if (!b.mine) continue;
     const p = b.position;
@@ -1245,13 +1279,15 @@ function inReach() {
   return null;
 }
 const worn = (id, u) => { const k = u / wearing(id); return !(k < 0.98) ? '' : k > 0.6 ? ' (used)' : k > 0.3 ? ' (worn)' : ' (nearly broken)'; };
+const pct = k => Math.round(k * 100) + '%';
 function promptFor(r) {
   if (!r) return '';
   const key = TOUCH ? 'USE' : 'F';
   if (r.kind === 'stairs') return `${key} · Go down to floor ${floor.depth + 1} (everyone together)`;
   if (r.kind === 'bolt') return `${key} · Pull the bolt out`;
   if (r.kind === 'equip') return `${key} · Take the ${ITEMS[WEAPON_ITEM[r.w]].name.toLowerCase()} in hand`;
-  if (r.l.kind === 'arm') { const [id, , u] = r.l.items[0]; return `${key} · Pick up: ${ITEMS[id].name}${worn(id, u?.[0])}`; }
+  if (r.kind === 'wear') return `${key} · Put on the ${ITEMS[r.id].name.toLowerCase()}`;
+  if (r.l.kind === 'arm') { const [id, , u] = r.l.items[0]; return `${key} · Pick up: ${ITEMS[id].name}${ARMOUR[id] ? ` (${pct(ARMOUR[id].cut)} less harm)` : worn(id, u?.[0])}`; }
   const l = r.l, what = { chest: l.opened ? 'the chest' : 'Open the chest', urn: 'Search the urn', remains: 'Search the remains', pack: 'Look in the pack' }[l.kind];
   return `${key} · ${l.kind === 'chest' && !l.opened ? what : (l.empty ? 'Empty: ' : '') + (l.kind === 'chest' ? 'Look in the chest' : what)}`;
 }
@@ -1265,6 +1301,7 @@ function interact() {
     return;
   }
   if (r.kind === 'equip') { setWeapon(r.w); player.gotArm = null; return; }
+  if (r.kind === 'wear') { putOn(r.id); player.gotArm = null; return; }
   if (r.l.kind === 'arm') { pickArm(r.l); return; }
   openBag(r.l);
 }
@@ -1277,7 +1314,8 @@ function pickArm(l) {
 }
 function gotArm(id, n, left) {
   addToPack(id, n, 'Picked up', left); sound.draw?.();
-  if (ITEMS[id].weapon && player.weapon !== ITEMS[id].weapon) player.gotArm = { w: ITEMS[id].weapon, t: time };
+  if (ARMOUR[id] && n) { if (!player.worn[ARMOUR[id].slot]) putOn(id); else if (player.worn[ARMOUR[id].slot] !== id) player.gotArm = { id, t: time }; }      // (nothing there yet: straight on)
+  else if (ITEMS[id].weapon && player.weapon !== ITEMS[id].weapon) player.gotArm = { w: ITEMS[id].weapon, t: time };
 }
 // host: everyone still standing must be at the stairs, and nobody left lying on the floor
 function tryDescend(by) {
@@ -1339,7 +1377,8 @@ const wearBar = k => `<em class="wear${k < 0.3 ? ' low' : ''}"><u style="width:$
 function drawBag() {
   if (!player) return;
   const pk = player.pack, w = pk.weight();
-  const row = (id, n, acts, u) => `<li class="${id === WEAPON_ITEM[player.weapon] ? 'inHand' : ''}"><span class="ic">${ITEMS[id].icon}</span><span class="nm">${ITEMS[id].name}${u && wearing(id) ? wearBar(u[0] / wearing(id)) : ''}</span><b>${n}</b><i>${kg(ITEMS[id].w * n)} kg</i>${acts}</li>`;
+  const about = id => { const a = ARMOUR[id]; return a ? `<small>${pct(a.cut)} less harm${a.slow ? ` · ${pct(a.slow)} slower` : ''}${a.says ? ` · <b>${a.says}</b>` : ''}</small>` : ''; };
+  const row = (id, n, acts, u) => `<li class="${id === WEAPON_ITEM[player.weapon] ? 'inHand' : ''}"><span class="ic">${ITEMS[id].icon}</span><span class="nm">${ITEMS[id].name}${about(id)}${u && wearing(id) ? wearBar(u[0] / wearing(id)) : ''}</span><b>${n}</b><i>${kg(ITEMS[id].w * n)} kg</i>${acts}</li>`;
   $('bagFrom').hidden = !bagFrom;
   if (bagFrom) {
     $('bagFromName').textContent = { chest: 'Chest', urn: 'Urn', remains: 'Remains of an adventurer', pack: 'Pack on the floor' }[bagFrom.kind];
@@ -1348,11 +1387,14 @@ function drawBag() {
     $('takeAll').disabled = !bagFrom.items.length;
   }
   const pal = nearPartner();
+  $('wornSum').textContent = armourCut(player.worn) ? `${pct(armourCut(player.worn))} less harm${armourSlow(player.worn) ? ` · ${pct(armourSlow(player.worn))} slower` : ''}` : '';
+  $('wornList').innerHTML = SLOTS.map(slot => { const id = player.worn[slot], where = { head: 'Head', body: 'Body', legs: 'Legs' }[slot];
+    return id ? `<li class="inHand"><span class="ic">${ITEMS[id].icon}</span><span class="nm">${ITEMS[id].name}${about(id)}</span><button data-off="${slot}">Take off</button></li>` : `<li class="none">${where}: nothing</li>`; }).join('');
   $('packList').innerHTML = pk.list().map(([id, n]) => {
     const it = ITEMS[id], use = it.kind === 'food' || it.kind === 'heal' || id === 'torch';
     const step = n > 10 ? Math.min(n, it.kind === 'ammo' || id === 'coin' ? 10 : 1) : 1;
     const arm = it.weapon, inHand = arm === player.weapon;
-    return row(id, n, (arm ? `<button data-equip="${arm}" ${inHand ? 'disabled' : ''}>${inHand ? 'In hand' : 'Equip'}</button>` : '') + (use ? `<button data-use="${id}">Use</button>` : '') + `<button data-drop="${id}" data-n="${step}">Drop${step > 1 ? ' ' + step : ''}</button>`
+    return row(id, n, (it.slot ? `<button data-wear="${id}">Put on</button>` : '') + (arm ? `<button data-equip="${arm}" ${inHand ? 'disabled' : ''}>${inHand ? 'In hand' : 'Equip'}</button>` : '') + (use ? `<button data-use="${id}">Use</button>` : '') + `<button data-drop="${id}" data-n="${step}">Drop${step > 1 ? ' ' + step : ''}</button>`
       + (pal ? `<button data-give="${id}" data-n="${step}">Give${step > 1 ? ' ' + step : ''}</button>` : ''), pk.left[id]);
   }).join('') || '<li class="none">Nothing</li>';
   $('bagWeight').textContent = `${kg(w)} / ${PACK.cap} kg`;
@@ -1380,8 +1422,8 @@ function dropItem(id, n) {
 }
 // host: what somebody put down: weapons lie there as they are, the rest goes in a pack
 function dropped(x, z, h, items) {
-  const rest = items.filter(([k]) => !wearing(k)); if (rest.length) lootDrop(x, z, h, rest);
-  for (const [k, n, u] of items) if (wearing(k)) { const all = leftIn(k, n, u); for (const one of all) layArm(x, z, [k, 1, [one]]); }
+  const rest = items.filter(([k]) => !wearing(k) && !ARMOUR[k]); if (rest.length) lootDrop(x, z, h, rest);
+  for (const [k, n, u] of items) if (wearing(k)) { const all = leftIn(k, n, u); for (const one of all) layArm(x, z, [k, 1, [one]]); } else if (ARMOUR[k]) for (let i = 0; i < Math.min(n, 9); i++) layArm(x, z, [k, 1]);
 }
 function giveItem(id, n) {
   const pal = nearPartner(); if (!pal) return;
@@ -1403,6 +1445,8 @@ $('bag').addEventListener('click', e => {
   const n = +b.dataset.n || 1;
   if (b.dataset.take) takeItem(b.dataset.take, n);
   else if (b.dataset.equip) { setWeapon(b.dataset.equip); drawBag(); }
+  else if (b.dataset.wear) putOn(b.dataset.wear);
+  else if (b.dataset.off) takeOff(b.dataset.off);
   else if (b.dataset.use) useItem(b.dataset.use);
   else if (b.dataset.drop) dropItem(b.dataset.drop, n);
   else if (b.dataset.give) giveItem(b.dataset.give, n);
@@ -1418,11 +1462,11 @@ function openCamp() {
 }
 let campPack = {};
 function drawCamp() {
-  const pk = new Pack(campPack), w = pk.weight();
+  const { pack: pk } = packed(campPack), w = pk.weight();
   $('campList').innerHTML = Object.entries(OUTFIT.limits).filter(([, lim]) => lim > 0).map(([id, lim]) => {
-    const it = ITEMS[id], n = campPack[id] || 0, weapon = it.kind === 'weapon';
+    const it = ITEMS[id], n = campPack[id] || 0, weapon = it.kind === 'weapon' || it.kind === 'armour';
     const step = id === 'bolt' ? 5 : 1;
-    const ctl = weapon ? `<label class="tog"><input type="checkbox" data-wpn="${id}" ${n ? 'checked' : ''}> take it</label>`
+    const ctl = weapon ? `<label class="tog"><input type="checkbox" data-wpn="${id}" ${n ? 'checked' : ''}> ${it.slot ? 'wear it' : 'take it'}</label>`
       : `<button data-less="${id}" data-n="${step}" ${n ? '' : 'disabled'}>−</button><b>${n}</b><button data-more="${id}" data-n="${step}" ${n < lim ? '' : 'disabled'}>+</button>`;
     return `<li class="${weapon ? 'wpn' : ''}"><span class="ic">${it.icon}</span><span class="nm">${it.name}</span><span class="ctl">${ctl}</span><i>${kg(it.w * n)} kg</i></li>`;
   }).join('');
@@ -1443,7 +1487,7 @@ $('campList').addEventListener('change', e => { const id = e.target.dataset.wpn;
 $('campGo').onclick = () => {
   campPack = clampOutfit(campPack);
   localStorage.setItem(outfitKey, JSON.stringify(campPack));
-  player.pack = new Pack(campPack);
+  Object.assign(player, packed(campPack)); makeSelf();
   player.torchFuel = TORCH_BURN; player.food = 100;
   readyWeapon(); updateHUD();
   begin();
@@ -1626,7 +1670,7 @@ function shieldBlocks(p, sk) {
   while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
   if (Math.abs(d) > SHIELD.arc) return null;
   const held = p === player ? player.blockT : stats.t - (p.blkSince ?? -9);
-  return { perfect: held < SHIELD.perfect };
+  return { perfect: held < SHIELD.perfect * (hasPower(p.worn, 'parry') ? 1.6 : 1) };
 }
 function blockedMe(perfect, dmg) {
   player.shieldKick = 1; player.shake = perfect ? 0.1 : 0.18; stats.blocks++;
@@ -1661,7 +1705,7 @@ function tryClimb(fx, fz) {
 // the climb itself: up first, then over the edge
 function climbTick(dt) {
   const m = player.mantle;
-  m.t = Math.min(1, m.t + dt / JUMP.climb);
+  m.t = Math.min(1, m.t + dt / JUMP.climb * (hasPower(player.worn, 'climb') ? 1.8 : 1));
   const up = Math.min(1, m.t / 0.6), over = Math.max(0, (m.t - 0.35) / 0.65);
   player.h = m.h0 + (m.h1 - m.h0) * (1 - (1 - up) ** 2);
   player.x = m.x0 + (m.x1 - m.x0) * over; player.z = m.z0 + (m.z1 - m.z0) * over;
@@ -1810,6 +1854,7 @@ function flushEvents() {
       const p = e.target || player;
       if (p.dead) continue;
       e.dmg = Math.max(1, Math.round(e.dmg * D().dmg * (e.from?.power || 1)));        // the difficulty, and how deep it lives
+      e.dmg = armoured(p.worn, e.dmg, { fire: e.fire || e.from?.kind === 'ember', lava: e.from?.kind === 'lava' });
       const blk = e.unblockable ? null : shieldBlocks(p, e.at || e.from);
       if (blk) {
         // the shield takes it: a little gets through, unless it was timed perfectly (then the attacker reels;
@@ -1946,7 +1991,7 @@ function shotsTick(dt) {
     if (hit) {
       if (host && s.from) {
         const K = SHOT[s.kind];
-        events.push({ type: 'hurtPlayer', dmg: K.dmg, from: s.from, target: hit, chip: K.chip, missile: true, at: { x: s.x - s.vx * 0.1, z: s.z - s.vz * 0.1 } });
+        events.push({ type: 'hurtPlayer', dmg: K.dmg, from: s.from, target: hit, chip: K.chip, missile: true, fire: s.kind === 'fire', at: { x: s.x - s.vx * 0.1, z: s.z - s.vz * 0.1 } });
         flushEvents();
       }
       if (s.kind === 'orb') orbBurst(s); else if (s.kind === 'fire') fireBurst(s, hit, host);
@@ -1960,7 +2005,7 @@ const firePuff = chips(new Color4(1, 0.5, 0.14, 1), 40, true);
 function fireBurst(s, hit, host) {
   firePuff(new Vector3(s.x, s.y, s.z), 34); sound.fizz?.(s); shakeNear(s.x, s.z, 0.15);
   if (!host || !s.from) return;
-  for (const p of allPlayers()) if (p !== hit && !p.dead && Math.hypot(p.x - s.x, p.z - s.z) < BLAZE.splash && Math.abs(p.h + 1 - s.y) < 1.8) events.push({ type: 'hurtPlayer', dmg: BLAZE.near, from: s.from, target: p, chip: BLAZE.chip, missile: true, at: { x: s.x, z: s.z } });
+  for (const p of allPlayers()) if (p !== hit && !p.dead && Math.hypot(p.x - s.x, p.z - s.z) < BLAZE.splash && Math.abs(p.h + 1 - s.y) < 1.8) events.push({ type: 'hurtPlayer', dmg: BLAZE.near, from: s.from, target: p, fire: true, chip: BLAZE.chip, missile: true, at: { x: s.x, z: s.z } });
   if (!hit) flushEvents();
 }
 // a sorcerer's ward: a shell of light round one of his friends that takes more than half of every blow while it lasts
@@ -2335,7 +2380,7 @@ function tick(dt) {
   // shield up (with a one-handed weapon, not mid-swing)
   const guard = shieldArm(player.weapon) && hasShield();
   const wantBlock = cmd.block && guard && !player.dead && player.swing <= 0 && player.swap <= 0;
-  if (wantBlock && !player.blocking) player.blockT = player.noPerfect ? SHIELD.perfect : 0;
+  if (wantBlock && !player.blocking) player.blockT = player.noPerfect ? 9 : 0;
   if (wantBlock || !cmd.block) player.noPerfect = false;
   player.blocking = wantBlock;
   // shield held but swung out of the way for a sword stroke (3 on the wire: drawn aside, not blocking)
@@ -2360,9 +2405,10 @@ function tick(dt) {
     if (player.crouch) speed *= CROUCH.speed;
     if (player.aiming) speed = Math.min(speed, P.walk) * AIM.speed;
     if (exped() && !rushMode) speed *= loadSpeed(player.pack.weight());      // a heavy pack slows you
+    speed *= 1 - armourSlow(player.worn);
     // wading: knee-deep water slows you, waist-deep more (and no running)
     const wade = player.h < heightAt(level, player.x, player.z) + 0.3 ? waterDepth(level, player.x, player.z) : 0;
-    if (wade > 0) speed = (wade > 0.7 ? Math.min(speed, P.walk) * 0.55 : speed * 0.72);
+    if (wade > 0 && !hasPower(player.worn, 'wade')) speed = (wade > 0.7 ? Math.min(speed, P.walk) * 0.55 : speed * 0.72);
     player.wade = wade;
     const k = Math.min(1, P.accel * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
@@ -2415,7 +2461,7 @@ function tick(dt) {
 
   perf.lap('player');
   const w = world();
-  if (!isGuest()) for (const p of w.players) p.lit = isLit(p);
+  if (!isGuest()) for (const p of w.players) { p.lit = isLit(p); p.hush = hasPower(p.worn, 'hush'); }
   floorsTick(dt);
   botsTick(dt);
   perf.lap('bots');
@@ -2465,11 +2511,11 @@ const bodyYaw = () => view3 ? player.face : input.yaw + input.free.x;
 const bodyPitch = () => view3 ? (player.aiming || time - (player.firedT ?? -9) < 1.4 ? input.pitch : 0) : input.pitch + input.free.y;
 function netTick() {
   if (!net || ++netT % 3) return;
-  const w = WEAPONS.indexOf(player.weapon) + (hasShield() ? 0 : 16), blk = player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2);
-  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +bodyYaw().toFixed(3), +bodyPitch().toFixed(3), w, blk, cr, tc, ln];   // partners see where the weapon points
+  const w = WEAPONS.indexOf(player.weapon) + (hasShield() ? 0 : 16), blk = player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, cr = player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2), wc = wornCode(player.worn);
+  const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +bodyYaw().toFixed(3), +bodyPitch().toFixed(3), w, blk, cr, tc, ln, wc];   // partners see where the weapon points
   if (isHost()) {
-    const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc, ln]
-      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), (p.w || 0) + (p.noShield ? 16 : 0), p.blk || 0, p.crouch || 0, p.torch === false ? 0 : 1, p.lean || 0]);
+    const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc, ln, wc]
+      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), (p.w || 0) + (p.noShield ? 16 : 0), p.blk || 0, p.crouch || 0, p.torch === false ? 0 : 1, p.lean || 0, wornCode(p.worn)]);
     net.send({ t: 's', sk: skeletons.map(snapSkeleton), pl });
   } else net.send({ t: 'p', p: me });
 }
@@ -2561,7 +2607,7 @@ function render(dt, cmd) {
     rp.avatar.tag.textContent = rp.dead ? `${rp.name} — down` : rp.name;
   }
   // your own body: seen from behind in third person, and in mirrors
-  updateMirrors(); hideBehindWalls();
+  dressTick(); updateMirrors(); hideBehindWalls();
   const mirrored = mirrorInView();
   if (view3 || mirrored) {
     selfAv.root.setEnabled(true);
@@ -2757,6 +2803,7 @@ function authPvp(by, pid, w, list, dir) {
   }
   const blk = shieldBlocks(p, att);
   if (blk) dmg = blk.perfect ? 0 : dmg * SHIELD.chip;
+  dmg = armoured(p.worn, dmg);
   if (!dm) dmg *= FF.k;              // friendly fire: a glancing share of it
   dmg = Math.round(dmg);
   p.hp -= dmg;
@@ -3164,8 +3211,22 @@ function roster() { return [[myId, myName || (isHost() ? 'Host' : 'Guest'), myLo
 // a partner chose another character: rebuild their model where they stand
 function relook(rp, look) {
   if (rp.look === look) return;
-  rp.look = look; rp.avatar?.dispose();
-  rp.avatar = createAvatar(scene, M, rp.id, rp.name, $('hud'), { look, ground: groundAt });
+  rp.look = look; newAvatar(rp);
+}
+// a partner put something on or took it off: the same, once it stays that way for a moment
+function dressRemote(rp, code) {
+  if (wornCode(rp.worn) !== code) rp.worn = wornOf(code);
+}
+function dressTick() {
+  for (const rp of remotes.values()) {
+    const code = wornCode(rp.worn); if (code === (rp.avatar?.wornCode || 0)) { rp.dressAt = 0; continue; }
+    if (rp.dressAt !== code) { rp.dressAt = code; continue; }
+    newAvatar(rp); break;      // (one a frame at most)
+  }
+}
+function newAvatar(rp) {
+  rp.avatar?.dispose();
+  rp.avatar = createAvatar(scene, M, rp.id, rp.name, $('hud'), { look: rp.look, ground: groundAt, worn: rp.worn }); rp.avatar.wornCode = wornCode(rp.worn);
   rp.avatar.light.excludedMeshes = heldMeshes;
   resyncLights();
 }
@@ -3231,7 +3292,7 @@ function onHostMessage(m, from) {
   const rp = remotes.get(from);
   if (m.t === 'p' && rp) {
     const wasUp = rp.blk;
-    let tc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1, rp.lean = 0] = m.p; rp.torch = tc !== 0; rp.noShield = rp.w >= 16; rp.w %= 16;      // (16 and up: no shield)
+    let tc, wc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1, rp.lean = 0, wc = 0] = m.p; dressRemote(rp, wc); rp.torch = tc !== 0; rp.noShield = rp.w >= 16; rp.w %= 16;      // (16 and up: no shield)
     if (rp.blk === 1 && wasUp !== 1) rp.blkSince = stats.t;
   }
   else if (m.t === 'look' && rp) { relook(rp, lookOf(m.look)); net.send({ t: 'roster', roster: roster() }); }
@@ -3333,7 +3394,7 @@ function onGuestMessage(m) {
       const sk = skeletons.find(x => x.id === k[0]);
       if (sk && k[7] && !sk.body.dead) { sk.body.dead = true; killSkeleton(sk, { cause: 'body' }, new Vector3(0, 0, 0), world()); if (sk.boss) bossDown(sk); updateHUD(); }
     }
-    for (const [id, x, z, h, yaw, pitch, hp, dead, rev, w = 0, blk = 0, crouch = 0, tc = 1, lean = 0] of m.pl) {
+    for (const [id, x, z, h, yaw, pitch, hp, dead, rev, w = 0, blk = 0, crouch = 0, tc = 1, lean = 0, wc = 0] of m.pl) {
       if (id === myId) {
         player.hp = hp; player.revive = rev;
         if (dead && !player.dead) { player.dead = true; goDown(); }
@@ -3342,7 +3403,7 @@ function onGuestMessage(m) {
         continue;
       }
       const rp = remotes.get(id); if (!rp) continue;
-      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w: w % 16, noShield: w >= 16, blk, crouch, torch: tc !== 0, lean });
+      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w: w % 16, noShield: w >= 16, blk, crouch, torch: tc !== 0, lean }); dressRemote(rp, wc);
     }
   }
   else if (m.t === 'ev') {
@@ -3419,7 +3480,7 @@ window.__cata = { fx,
   scene, engine, get player() { return player; }, get skeletons() { return skeletons; }, get state() { return state; }, level, input,
   begin, fire, tick: (n = 1) => { for (let i = 0; i < n; i++) tick(DT); }, setState, newGame, wake: sk => wake(sk, world()),
   hit: (sk, zone, dmg, dir = new Vector3(0, 0, 1)) => authHit(myId, sk, zone, dir, new Vector3(sk.x, sk.h + 1.2, sk.z), dmg),
-  makeAvatar: (id, look) => createAvatar(scene, M, id, 'test', $('hud'), { look, ground: groundAt }),
+  rollArmour, makeAvatar: (id, look, worn) => createAvatar(scene, M, id, 'test', $('hud'), { look, ground: groundAt, worn }), putOn, takeOff,
   aimDir: (x, y, z) => aimDir(x, y, z), get aimPivot() { return aimPivot; },
   setView, get view3() { return view3; },
   get fireBolts() { return fireBolts.map(f => ({ state: f.state, light: +f.light.intensity.toFixed(2), t: +f.t.toFixed(2) })); },

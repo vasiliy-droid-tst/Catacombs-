@@ -1,6 +1,8 @@
 // What an adventurer carries: the items, the pack (counted by weight), what chests and the dead leave behind,
 // and how hunger works. No Babylon here, so the rules can be tested in node.
 
+import { ARMOUR, foundArmour } from './armour.js';
+
 // w: kilograms each. value: gold each (treasure). kind groups them in the pack. uses: blows, shots or blocks before it breaks.
 export const ITEMS = {
   crossbow: { name: 'Crossbow', w: 3.5, kind: 'weapon', weapon: 'bow', uses: 90, icon: '🏹' },
@@ -12,6 +14,7 @@ export const ITEMS = {
   greatsword: { name: 'Greatsword', w: 4.5, kind: 'weapon', weapon: 'great', uses: 90, icon: '⚔' },
   dagger: { name: 'Dagger', w: 0.6, kind: 'weapon', weapon: 'dagger', uses: 80, icon: '🔪' },
   shield: { name: 'Shield', w: 4, kind: 'weapon', uses: 40, icon: '🛡' },
+  ...Object.fromEntries(Object.entries(ARMOUR).map(([id, a]) => [id, { name: a.name, w: a.w, kind: 'armour', slot: a.slot, icon: a.icon }])),
   bolt: { name: 'Bolts & arrows', w: 0.08, kind: 'ammo', icon: '➶' },
   fire: { name: 'Fire bolts & arrows', w: 0.15, kind: 'ammo', icon: '🔥' },
   ration: { name: 'Rations', w: 0.5, kind: 'food', food: 40, icon: '🍖' },
@@ -25,7 +28,7 @@ export const ITEMS = {
   crown: { name: 'Crowns', w: 1.4, kind: 'treasure', value: 160, icon: '👑' },
   idol: { name: 'Golden idols', w: 3, kind: 'treasure', value: 300, icon: '🗿' },
 };
-export const KINDS = ['weapon', 'ammo', 'food', 'heal', 'supply', 'treasure'];
+export const KINDS = ['weapon', 'armour', 'ammo', 'food', 'heal', 'supply', 'treasure'];
 
 // carrying more than cap slows you down, up to max, which you cannot go past
 export const PACK = { cap: 28, max: 40, slowest: 0.7 };
@@ -38,8 +41,8 @@ export const HUNGER = { per: 100 / 720, run: 1.8, regenAbove: 55, regen: 0.3, hu
 // at camp: what you can take, how much at most, and a sensible first pack
 export const OUTFIT = {
   // (the other weapons are found below: on the fallen, in chests, in the hands of those you kill)
-  limits: { crossbow: 1, sword: 1, dagger: 1, shield: 1, bolt: 80, fire: 16, ration: 12, torch: 8, bandage: 12, tonic: 0 },
-  start: { crossbow: 1, sword: 1, shield: 1, bolt: 30, fire: 4, ration: 4, torch: 3, bandage: 4 },
+  limits: { crossbow: 1, sword: 1, dagger: 1, shield: 1, cap: 1, coat: 1, guards: 1, bolt: 80, fire: 16, ration: 12, torch: 8, bandage: 12, tonic: 0 },
+  start: { crossbow: 1, sword: 1, shield: 1, coat: 1, bolt: 30, fire: 4, ration: 4, torch: 3, bandage: 4 },
 };
 
 // things that wear out go about as [id, n, [uses left in each]]; without the third part they are new
@@ -113,9 +116,10 @@ export function rollLoot(rand, depth, kind) {
   const out = new Map(), add = (id, n) => { if (n > 0) out.set(id, (out.get(id) || 0) + n); };
   const ri = (a, b) => a + Math.floor(rand() * (b - a + 1));
   const arm = k => add(FOUND[k % FOUND.length], 1);
+  const wear = k => add(foundArmour(k, depth), 1);
   const rich = 1 + 0.35 * (depth - 1), lean = Math.max(0.4, 1 - 0.1 * (depth - 1));
   if (kind === 'chest') {
-    const c = ri(15, 45); add('coin', Math.round(c * rich)); if (c % 5 < 2) arm(c);      // (no extra random draw: the floors stay as they are)
+    const c = ri(15, 45); add('coin', Math.round(c * rich)); if (c % 5 < 2) arm(c); else if (c % 5 < 4) wear(c);      // (no extra random draw: the floors stay as they are)
     if (rand() < 0.6) add('gem', ri(1, 2 + Math.floor(depth / 2)));
     if (rand() < 0.35) add('ring', 1);
     if (rand() < 0.4) add('goblet', 1);
@@ -134,7 +138,7 @@ export function rollLoot(rand, depth, kind) {
     if (rand() < 0.8 * lean + 0.2) add('bolt', ri(5, 14));
     if (rand() < 0.35) add('fire', ri(1, 3));
     if (rand() < 0.4) add('bolt', ri(4, 10));
-    if (rand() < 0.3) arm(ri(10, 30));
+    if (rand() < 0.3) { const k = ri(10, 30); if (k % 3) arm(k); else wear(k); }
     if (rand() < 0.35) { if (ri(6, 18) % 2) add('shield', 1); else add('dagger', 1); }
     if (rand() < 0.7 * lean + 0.1) add('ration', ri(1, 3));
     if (rand() < 0.55) add('torch', ri(1, 2));
@@ -168,7 +172,7 @@ export function rollLoot(rand, depth, kind) {
     if (rand() < 0.3) add('ring', 1);
   } else if (kind === 'cache') {
     // laid out before a great foe: enough to make a fight of it
-    add('ration', ri(1, 2)); add('bolt', ri(12, 20)); add('fire', ri(2, 4)); add('bolt', ri(4, 8)); arm(ri(30, 60)); arm(ri(12, 24)); add('shield', 1); add('bandage', ri(2, 4)); add('tonic', 1); add('torch', 1);
+    add('ration', ri(1, 2)); add('bolt', ri(12, 20)); add('fire', ri(2, 4)); add('bolt', ri(4, 8)); arm(ri(30, 60)); { const k = ri(12, 24); arm(k); wear(k); } add('shield', 1); add('bandage', ri(2, 4)); add('tonic', 1); add('torch', 1);
   } else if (kind === 'knight' || kind === 'drowned' || kind === 'ember') {
     // a great foe's hoard
     add('coin', Math.round(ri(120, 220) * rich)); add('gem', ri(3, 6)); add('crown', 1); add('idol', ri(1, 2)); add('ring', ri(1, 2)); add('tonic', ri(1, 2));

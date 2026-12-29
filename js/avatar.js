@@ -10,6 +10,8 @@ import { V, lathe, tube, curve, bump, smooth, bake, loft } from './shapes.js';
 import { Sampler, B, CLIPS, gait, buildSkin, rotX, rotY, rotZ, mul, inv, pitchOf, bendOf } from './rig.js';
 import { HEADS } from './heads.js';
 import { HERO, HERO_BONES, HERO_ARM } from './hero-body.js';
+import { armourMats, helmetOn, armourOn } from './armour-model.js';
+import { ARMOUR } from './armour.js';
 import { WEAPONS, strokeOf, attackOf } from './arms.js';
 import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildAxe, buildMace, buildSpear, buildGreatsword, buildDagger, buildLongbow, SPEAR_LEFT, GREAT_LEFT, LBOW, buildFist, XBOW } from './gear.js';
 
@@ -83,16 +85,10 @@ function surfaceZ(mesh) {
 }
 
 // the dwarf's iron: plates seen from both sides, and mail (rings drawn on a small picture)
-let steelB = null, mailM = null;
+let steelB = null;
 let ironM = null; const ironMat = (S, scene) => ironM ||= (() => { const m = S.steel.clone('avIron'); m.diffuseColor = new Color3(0.27, 0.28, 0.30); m.specularColor = new Color3(0.42, 0.42, 0.44); m.specularPower = 40; return m; })();
 const steel2 = (S, scene) => steelB ||= (() => { const m = ironMat(S, scene).clone('avSteel2'); m.backFaceCulling = false; m.twoSidedLighting = true; return m; })();
-function mailMat(S, scene) {
-  if (mailM) return mailM;
-  const n = 32, px = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = 0.2; for (const [cx, cy] of [[8, 8], [24, 24], [8, 40], [40, 8], [24, -8], [-8, 24]]) { const d = Math.abs(Math.hypot(x - cx, y - cy) - 8.5); v = Math.max(v, 1 - d / 3.2); } const k = (y * n + x) * 4; px[k] = px[k + 1] = 120 * v; px[k + 2] = 128 * v; px[k + 3] = 255; }
-  const t = RawTexture.CreateRGBATexture(px, n, n, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE); t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE; t.uScale = t.vScale = 52;
-  mailM = new StandardMaterial('avMail', scene); mailM.diffuseTexture = t; mailM.specularColor = new Color3(0.4, 0.4, 0.42); mailM.backFaceCulling = false; mailM.twoSidedLighting = true; mailM.maxSimultaneousLights = 10; return mailM;
-}
+const mailMat = (S, scene) => armourMats(scene).mail;
 let shadeM = null;
 function shadeMat(scene) {
   if (shadeM) return shadeM;
@@ -163,8 +159,21 @@ function headMats(scene, look) {
   return headMat[look] = { skin, eyes, hair };
 }
 
-export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm', ground = null } = {}) {
-  const S = sharedMats(scene);
+// what they carry is sculpted once, joined per material, and copied for every character after that
+const stock = {}; let stockFace = null, stockGlove = null;
+function fromStock(scene, name, build, node, faceMat, gloveMat) {
+  const GM = gearMats(scene); stockFace ||= new StandardMaterial('stockFace', scene); stockGlove ||= new StandardMaterial('stockGlove', scene);
+  const s = stock[name] ||= (() => {
+    const t = new TransformNode('stock-' + name, scene), out = build(scene, (m, k, p) => { m.parent = p; m.material = k === 'face' ? stockFace : k === 'glove' ? stockGlove : GM[k]; m.isPickable = false; return m; }, t);
+    t.computeWorldMatrix(true); const meshes = bake(t, scene); for (const m of meshes) m.parent !== t && m.setParent(t); t.setEnabled(false); return { meshes, out };
+  })();
+  for (const m of s.meshes) { const c = m.clone(name, node); c.material = m.material === stockFace ? faceMat : m.material === stockGlove ? gloveMat : m.material; c.isPickable = false; }
+  return s.out;
+}
+const strapZ = {};      // how far the chest stands out where the strap lies, by character
+
+export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm', ground = null, worn = null } = {}) {
+  const S = sharedMats(scene), wears = { head: ARMOUR[worn?.head]?.look, body: ARMOUR[worn?.body]?.look, legs: ARMOUR[worn?.legs]?.look };      // (armour-model.js draws it)
   const F = look === 'f', DW = look === 'd', GE = GEO[look], LK = GE.leg, HY = 0.93 - 0.835 * (1 - LK), DY = 0.93 - HY;   // woman: slimmer build, long braided hair, a belted tunic-dress. Dwarf: short legs, broad, a coat of scales, a helmet, a great beard
   const col = Color3.FromHexString(COLORS[id % COLORS.length]);
   const cloth = new StandardMaterial('cloak' + id + (self ? 's' : ''), scene);
@@ -231,6 +240,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const keys = (K, t, j) => { for (let i = 1; i < K.length; i++) if (t <= K[i][0]) return K[i - 1][j] + (K[i][j] - K[i - 1][j]) * (t - K[i - 1][0]) / (K[i][0] - K[i - 1][0]); return K[K.length - 1][j]; };
   const sqr = (w, h, p = 0.5, n = 20) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2, c = Math.cos(a), si = Math.sin(a); return [Math.sign(c) * Math.abs(c) ** p * w / 2, Math.sign(si) * Math.abs(si) ** p * h / 2]; });
   const gadd = (m, k, p) => mk(m, k === 'face' ? faceMat : k === 'glove' ? S.leather : GM[k], p);
+  const from = (name, build, node) => fromStock(scene, name, build, node, faceMat, S.leather);
   const cyl = (n, h, top, bot, tess = 10) => MeshBuilder.CreateCylinder(n, { height: h, diameterTop: top, diameterBottom: bot, tessellation: tess }, scene);
   const box = (n, w, h, d) => MeshBuilder.CreateBox(n, { width: w, height: h, depth: d }, scene);
   const ball = (n, d, seg = 10) => MeshBuilder.CreateSphere(n, { diameter: d, segments: seg }, scene);
@@ -259,7 +269,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // the skirt: a ring of cloth from the hips, flaring to the hem with folds; rebuilt each frame (drawSkirt) so the
   // legs push it forward and back, it parts and lifts a little as they stride, and its hem lags behind turns
   const SK = F ? { len: 0.46, r0: 0.18, r1: 0.232, top: 0.07 } : DW ? { len: 0.27, r0: 0.232, r1: 0.275, top: 0.07 } : { len: 0.36, r0: 0.188, r1: 0.22, top: 0.07 };
-  const skirt = grid('askirt', tunic, hips, 13, 45, F ? 1.5 : 1.3, SK.len);
+  const AM = armourMats(scene), skirt = grid('askirt', wears.body === 'mail' ? AM.mail : wears.body === 'ember' ? AM.ember : wears.body === 'leather' ? AM.hide : tunic, hips, 13, 45, F ? 1.5 : 1.3, SK.len);
   const skBase = [], skShade = [];
   for (let r = 0; r < skirt.rows; r++) {
     const t = r / (skirt.rows - 1), y = SK.top - SK.len * t, rad = SK.r0 + (SK.r1 - SK.r0) * Math.pow(t, 1.3);
@@ -331,7 +341,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       return [x + Math.sin(p) * out, 0.607 + 0.028 * back + sr * rr * dn, z - Math.cos(p) * out]; }).metadata = { soft: 'mantle' };
   } else {
     // the strap of the quiver: over the left shoulder, across the chest to the right hip, lying on the jerkin
-    { const f1 = heroSkin.map(surfaceZ), f = (x, y) => Math.max(0.05, f1[0](x, y + 1.01 - DY), f1[1](x, y + 1.01 - DY)), pts = [];
+    { let f1 = null; const known = strapZ[look] ||= new Map(), bare = (x, y) => { const k = x.toFixed(5) + y.toFixed(5); if (!known.has(k)) { f1 ||= heroSkin.map(surfaceZ); known.set(k, Math.max(0.05, f1[0](x, y + 1.01 - DY), f1[1](x, y + 1.01 - DY))); } return known.get(k); }, f = (x, y) => bare(x, y) + ({ plate: 0.026, leather: 0.013, mail: 0.012, ember: 0.012 }[wears.body] || 0), pts = [];
       for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push([0.125 - 0.255 * t, 0.09 + 0.445 * t]); }
       const m = drape('astrap', S.dleather, torso, 5, 17, (v, u) => { const i = Math.min(15, Math.floor(u * 16)), k = u * 16 - i, A = pts[i], B = pts[i + 1], w = (v - 0.5) * 0.04, x = A[0] + (B[0] - A[0]) * k + w * 0.87, y = A[1] + (B[1] - A[1]) * k + w * 0.5; return [x, y, f(x, y) + 0.003 + 0.004 * Math.sin(v * Math.PI)]; }); m.metadata = null; }
     // the cloth of the hood bunched round the neck
@@ -412,7 +422,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const armLines = () => {
     for (const n of [root, body, hips, torso, chestN, up, arms.L.clav, arms.L.mount, arms.L.sh, arms.L.el, arms.R.clav, arms.R.mount, arms.R.sh, arms.R.el]) n.computeWorldMatrix(true);
     const im = up.getWorldMatrix().clone().invert(), at = (p, n) => Vector3.TransformCoordinates(Vector3.TransformCoordinates(p, n.getWorldMatrix()), im), O = Vector3.Zero(), out = [];
-    for (const A of [arms.L, arms.R]) { const s0 = at(O, A.sh), e0 = at(O, A.el), h0 = at(V(0, -0.27, 0), A.el); out.push([s0, e0, F ? 0.084 : DW ? 0.128 : 0.108], [e0, h0, F ? 0.066 : DW ? 0.092 : 0.078]); }
+    for (const A of [arms.L, arms.R]) { const s0 = at(O, A.sh), e0 = at(O, A.el), h0 = at(V(0, -0.27, 0), A.el); const more = wears.body === 'plate' ? 0.022 : wears.body ? 0.01 : 0; out.push([s0, e0, (F ? 0.084 : DW ? 0.128 : 0.108) + more], [e0, h0, (F ? 0.066 : DW ? 0.092 : 0.078) + more * 0.7]); }
     return out;
   };
 
@@ -433,10 +443,11 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     eyes[side] = { eye: node('aeye' + side, head, at), lid: node('alid' + side, head, at) };
   }
   const headPart = (k, mat) => { const m = mk(headMesh(scene, look, k), mat, torso); m.metadata = { soft: 'head-' + k }; return m; };
-  headPart('skin', HM.skin); headPart('eyes', HM.eyes); headPart('hair', HM.hair);
+  const headSkin = headPart('skin', HM.skin); headPart('eyes', HM.eyes); const headHair = headPart('hair', HM.hair), bareHead = !wears.head || wears.head === 'shadow', hoodM = wears.head === 'shadow' ? AM.dark : cloth;
+  if (!bareHead) helmetOn({ scene, look: wears.head, who: look, head, torso, skin: headSkin, hair: headHair, mk, drape, AM });
   // his hood: arches of cloth from the face back over the head, closing behind; straight down past the ears to the
   // shoulders, a sagging point behind, a leather edge round the face (hers lies on her back)
-  if (DW) {
+  if (DW && !wears.head) {
     const iron = ironMat(S, scene);
     // his helmet: an iron cap in bands of brass, a bar down the nose, plates over the cheeks, rings of mail down the neck
     const hz = 0.024, RX = 0.139, RZ = 0.163, y0 = 0.088, H = 0.142, dome = t => Math.max(0.004, Math.sqrt(1 - (1 - t) ** 2.3)), on = (a, t, o = 1) => { const y = y0 + H * (1 - t), r = dome(t) * o; return V(Math.sin(a) * RX * r, y + (o - 1) * H * (1 - t), hz + Math.cos(a) * RZ * r); };
@@ -448,22 +459,24 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     mk(tube(scene, 'anasal', curve(V(0, y0 + 0.012, hz + RZ + 0.004), V(0, 0.055, hz + RZ + 0.016), V(0, 0.022, hz + RZ + 0.03), 8), t => 0.0105 + 0.004 * t, 7), iron, head).scaling.x = 1.25;
     for (const s of [-1, 1]) { const q = drape('acheek', iron, head, 7, 7, (v, u) => { const a = s * (1.02 + 0.62 * u) , k = 1 - 0.32 * v * v; return [Math.sin(a) * (RX + 0.004 + 0.008 * Math.sin(v * 3)), y0 - 0.125 * v * (1 - 0.35 * Math.abs(u - 0.4)), hz + Math.cos(a) * (RZ + 0.004) * k]; }); q.material = steel2(S, scene); }
     drape('amail', mailMat(S, scene), head, 9, 29, (v, u) => { const a = Math.PI + (u * 2 - 1) * 1.62, o = 1.0 + 0.16 * v + 0.05 * v * Math.sin(a * 11); return [Math.sin(a) * RX * o, y0 - 0.01 - 0.19 * v, hz + Math.cos(a) * RZ * o]; }).metadata = { soft: 'hood' };
-    // rings of brass on his plaits (heads.js has the beard)
-    for (const s of [-1, 1]) for (const [x, y, z] of [[0.0565, 0.325, 0.270]]) { const r = mk(torus('abead', 0.044, 0.012, 12), S.brass, torso, V(s * x, y, z)); r.scaling.y = 1.8; r.metadata = { soft: 'head-ring' }; }
-  } else if (!F) {
-    const arch = (k, p) => {
+  } else if (wears.head === 'shadow' || !F && !wears.head) {
+    const wide = DW ? 1.2 : 1, arch = (k, p) => {
       const b = Math.max(0, (k - 0.42) / 0.58) * Math.PI / 2, s = (1 + 0.05 * Math.min(1, k / 0.42)) * Math.max(0, Math.cos(b)) ** 0.75, z = k < 0.42 ? 0.088 - 0.118 * (k / 0.42) : -0.03 - 0.108 * Math.sin(b);
       const q = Math.abs(p), sg = Math.sign(p) || 1, W = 0.121 * s, yc = 0.035, H = 0.128;
       let x, y, zz = z;
       if (q < 0.6) { const al = q / 0.6 * Math.PI / 2; x = W * Math.sin(al) ** 0.9; y = yc + H * (0.12 + 0.88 * s ** 0.8) * Math.cos(al) ** 0.85; }
       else { const d = (q - 0.6) / 0.4; y = yc - 0.185 * d; x = W * (1 - 0.1 * d * (1 - k) + 0.17 * d * k); zz = z - 0.03 * d * d * (1 - k) + 0.012 * d * k; }
       const tip = Math.exp(-(((k - 1) / 0.3) ** 2)) * Math.exp(-((q / 0.4) ** 2)), wr = 0.004 * Math.sin(k * 17 + q * 5) * smooth(0.55, 1, q) + 0.003 * Math.sin(k * 9 - q * 7);
-      return [sg * (x + wr * Math.min(1, s * 3)), y + wr * (1 - k) - 0.028 * k * k * (1 - q), zz - 0.006 * tip];
+      return [sg * (x + wr * Math.min(1, s * 3)) * wide, y + wr * (1 - k) - 0.028 * k * k * (1 - q) + (DW ? 0.075 * (1 - q) : 0), (zz - 0.006 * tip) * wide + (DW ? 0.02 : 0)];
     };
-    drape('ahood', cloth, head, 15, 33, (v, u) => arch(v, u * 2 - 1)).metadata = { soft: 'hood' };
+    drape('ahood', hoodM, head, 15, 33, (v, u) => arch(v, u * 2 - 1)).metadata = { soft: 'hood' };
     { const m = head.getChildren().find(c => c.name === 'ahood'), n = m.getVerticesData('normal'); for (let i = 14 * 33; i < 15 * 33; i++) { const l = Math.hypot(n[i * 3 + 1], n[i * 3 + 2]) || 1; n[i * 3] = 0; n[i * 3 + 1] /= l; n[i * 3 + 2] /= l; } m.setVerticesData('normal', n); }      // no crease where the two sides meet
     const rim = []; for (let i = 0; i <= 32; i++) { const q = arch(0, i / 16 - 1); rim.push(V(q[0], q[1], q[2])); }
-    mk(tube(scene, 'ahoodrim', rim, 0.0065, 7), cloth, head).metadata = { soft: 'hood' };
+    mk(tube(scene, 'ahoodrim', rim, 0.0065, 7), wears.head === 'shadow' ? AM.silver : cloth, head).metadata = { soft: 'hood' };
+  }
+  if (DW) {
+    // rings of brass on his plaits (heads.js has the beard)
+    for (const s of [-1, 1]) for (const [x, y, z] of [[0.0565, 0.325, 0.270]]) { const r = mk(torus('abead', 0.044, 0.012, 12), S.brass, torso, V(s * x, y, z)); r.scaling.y = 1.8; r.metadata = { soft: 'head-ring' }; }
   }
 
   // ---- arms: leather pauldrons, sleeves, bracers and gloved hands that close round a grip
@@ -475,14 +488,14 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     // a gloved fist closed round a grip that runs out of the palm side (+z), thumb that way: what the hand holds
     // is put on that grip (grip, below), the wrist at the end of the bracer
     const hs = F ? 0.8 : DW ? 1.02 : 0.86, grip = V(-sx * 0.035 * hs, -0.225 - 0.078 * hs, 0);
-    buildFist(scene, gadd, el, { at: grip, axis: V(0, 0, 1), toElbow: V(0, 1, 0), right: sx > 0, r: 0.019, s: hs });
+    from('fist' + look + side, (sc, add, n) => buildFist(sc, add, n, { at: grip, axis: V(0, 0, 1), toElbow: V(0, 1, 0), right: sx > 0, r: 0.019, s: hs }), el);
     arms[side] = { clav, mount, sh, el, grip };
   }
   const { sh: shL, el: elL, grip: gripL } = arms.L, { sh: shR, el: elR, grip: gripR } = arms.R;
 
   // left hand: torch (crossbow out) or shield (sword out)
   const torch = node('atorch', elL, gripL); torch.rotation.x = Math.PI / 2 - 0.25;
-  const flameY = buildTorch(scene, gadd, torch, { bottom: -0.09, head: 0.4 });
+  const flameY = from('torch', (sc, add, n) => buildTorch(sc, add, n, { bottom: -0.09, head: 0.4 }), torch);
   const flameAt = MeshBuilder.CreateBox('aflame', { size: 0.01 }, scene); flameAt.parent = torch; flameAt.position.y = flameY; flameAt.isVisible = false; flameAt.isPickable = false;
   const flame = makeFlame(scene, flameAt, 0.8);
   // shield: strapped on the forearm and held by a grip, the arm lying along its back (enarmes), so the face points
@@ -490,7 +503,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // shield's face points to -x (outward, then forward once the arm is carried across the body).
   const shield = node('ashield', elL, V(-0.097, -0.15, 0)); shield.rotation.z = Math.PI / 2;
   const shieldG = node('ashieldg', shield); shieldG.rotation.x = -Math.PI / 2;        // the gear's face (+z) to the shield's +y
-  buildShield(scene, gadd, shieldG, { R: 0.275, grip: false });
+  from('shield', (sc, add, n) => buildShield(sc, add, n, { R: 0.275, grip: false }), shieldG);
   // on the back: the grip the fist closes on, and the strap round the forearm below the elbow
   mk(cyl('ashgrip', 0.11, 0.028, 0.028, 10), GM.leather, elL, gripL, V(Math.PI / 2, 0, 0));
   const strap = mk(torus('ashstrap2', F ? 0.088 : DW ? 0.128 : 0.108, 0.01, 14), S.dleather, elL, V(-0.01, -0.06, 0)); strap.position.x = 0;
@@ -500,7 +513,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // its pistol grip in the fist
   const bow = node('abow', elR, gripR);
   const bowG = node('abowg', bow, V(0, XBOW.grip.z, -XBOW.grip.y)); bowG.rotation.x = Math.PI / 2;
-  buildCrossbow(scene, gadd, bowG);
+  from('crossbow', buildCrossbow, bowG);
   // the string drawn back in a V from the prod's tips to the nut, and a bolt lying in the groove ahead of it
   // (kept apart from the merged model: they come and go as the crossbow is reloaded)
   const keepM = m => { m.metadata = { ...(m.metadata || {}), keep: true }; return m; };
@@ -511,25 +524,25 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   abolt.rotation.x = Math.PI / 2; abolt.position.copyFrom(XBOW.seat);
   // the sword: its grip in the fist, the blade out of the palm side
   const sword = node('asword', elR, gripR); sword.rotation.x = Math.PI / 2; sword.scaling.setAll(0.95);
-  buildSword(scene, gadd, sword);
+  from('sword', buildSword, sword);
   // carried weapons: the sword in its scabbard at the left hip, the crossbow across the back
   const sheath = node('asheath', hips, V(DW ? -0.255 : -0.2, 0.02, 0.02)); sheath.rotation.set(0.35, 0, 0.2);
   const hilt = node('ahilt', sheath, V(0, 0.09 * 0.95, 0)); hilt.rotation.z = Math.PI; hilt.scaling.setAll(0.95);
-  buildSword(scene, gadd, hilt, { blade: false });
-  buildScabbard(scene, gadd, node('ascab', sheath, V(0, -0.1, 0)));
+  from('hilt', (sc, add, n) => buildSword(sc, add, n, { blade: false }), hilt);
+  from('scabbard', buildScabbard, node('ascab', sheath, V(0, -0.1, 0)));
   const slung = node('aslung', load, V(-0.05, -0.2, -0.062)); slung.rotation.set(0, 0, 2.3);   // slung over the cloak, so it never cuts through it
   const slungG = node('aslungg', slung); slungG.rotation.set(Math.PI / 2, Math.PI, 0);   // lying flat on the back, its top outwards
-  buildCrossbow(scene, gadd, slungG);
+  from('crossbow', buildCrossbow, slungG);
   mk(tube(scene, 'astring3', [V(-T.x, T.y, T.z), V(T.x, T.y, T.z)], 0.003, 4), GM.cord, slungG);
   // the other hand weapons, gripped as the sword is; the spear and the greatsword also have a place for the left hand
   const wpn = { 1: sword }, second = {};
   for (const [w, name, build, left] of [[2, 'axe', buildAxe], [3, 'mace', buildMace], [4, 'spear', buildSpear, SPEAR_LEFT], [5, 'great', buildGreatsword, GREAT_LEFT], [6, 'dagger', buildDagger]]) {
-    const n = wpn[w] = node('a' + name, elR, gripR); n.rotation.x = Math.PI / 2; n.scaling.setAll(0.95); build(scene, gadd, n);
+    const n = wpn[w] = node('a' + name, elR, gripR); n.rotation.x = Math.PI / 2; n.scaling.setAll(0.95); from(name, build, n);
     if (left) second[w] = node('a' + name + 'left', n, V(0, left, 0));
   }
   // the longbow, in the left hand, its string behind
   const lbow = node('alongbow', elL, gripL); lbow.rotation.x = Math.PI / 2; lbow.scaling.setAll(0.95);
-  buildLongbow(scene, gadd, lbow);
+  from('longbow', buildLongbow, lbow);
   for (const q of [-1, 1]) mk(tube(scene, 'astring4', [V(0, q * LBOW.tip.y, LBOW.tip.z), V(0, 0, LBOW.rest)], 0.003, 4), GM.cord, lbow);
 
   // hit zones for deathmatch: invisible boxes on the joints (the same zones as the undead), off unless enabled
@@ -588,6 +601,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   };
   // (the bodies were made with the arms held out, so they are joined to the bones that way)
   for (const [q, x] of [[shL, -1], [shR, 1]]) q.rotationQuaternion = Quaternion.RotationAxis(new Vector3(0, 0, 1), x * HERO_ARM);
+  armourOn({ scene, wears, who: look, GE, LK, mk, drape, S, AM, hero: heroSkin[0], bones: HERO_BONES, data: heroD, hips, torso, arms, legs, body });
   const skin = buildSkin(scene, 'av' + id + (self ? 's' : ''), root, J, new Set([torch, shield, bow, ...Object.values(wpn), lbow, sheath, slung, cape, load]), weigh);
   for (const q of [shL, shR]) q.rotationQuaternion = null;      // (left in place it would overrule .rotation, and the upper arms would never move)
   const meshes = bake(root, scene);       // merge per joint and material: a detailed body in a few draw calls

@@ -74,7 +74,7 @@ export function bossFx({ scene, level, isGuest, players, hurt, sound, shake, chi
       if (m.style === ROCK) { m.rock?.dispose(); m.rock = null; T.stone(at, 24); shake(m.x, m.z, 0.3); }
     }
     m.col.isPickable = false; m.col.position.set(m.x, m.h, m.z); m.col.scaling.y = 0.05;
-    if (!isGuest()) for (const p of players()) if (!p.dead && !m.hit.has(p) && Math.hypot(p.x - m.x, p.z - m.z) < m.r + 0.1 && Math.abs(p.h - m.h) < 1.7) { m.hit.add(p); hurt({ type: 'hurtPlayer', dmg: m.dmg, from: m.sk, at: where, target: p, unblockable: true }); }
+    if (!isGuest()) for (const p of players()) if (!p.dead && !m.hit.has(p) && Math.hypot(p.x - m.x, p.z - m.z) < m.r + 0.1 && Math.abs(p.h - m.h) < 1.7) { m.hit.add(p); hurt({ type: 'hurtPlayer', dmg: m.dmg, from: m.sk, fire: m.style !== WATER, at: where, target: p, unblockable: true }); }
   }
   function tickMarks(dt) {
     const T = mats(); T.spout.emissiveTexture.vOffset -= dt * 1.6; T.flame.emissiveTexture.vOffset -= dt * 1.3;
@@ -94,7 +94,7 @@ export function bossFx({ scene, level, isGuest, players, hurt, sound, shake, chi
       m.fill.visibility = Math.max(0, 1 - m.done / stay) * (m.style === WATER ? 0.5 : 0.6 + 0.2 * Math.sin(m.done * 19 + m.x));
       if (m.style !== WATER) {
         if ((m.puff = (m.puff || 0) - dt) <= 0) { m.puff = 0.3; const a = Math.random() * 6.28, r = Math.random() * m.r * 0.8; mats().fire(new Vector3(m.x + Math.sin(a) * r, m.h + 0.15, m.z + Math.cos(a) * r), 6); }
-        if (!isGuest() && m.done > 0.35 && m.done < stay - 0.4) for (const p of players()) if (!p.dead && !inAir(p) && Math.hypot(p.x - m.x, p.z - m.z) < m.r * 0.9 && Math.abs(p.h - m.h) < 1 && now() >= (p.burnT || 0)) { p.burnT = now() + 0.5; hurt({ type: 'hurtPlayer', dmg: 6, from: m.sk, at: { x: m.x, z: m.z }, target: p, unblockable: true }); }
+        if (!isGuest() && m.done > 0.35 && m.done < stay - 0.4) for (const p of players()) if (!p.dead && !inAir(p) && Math.hypot(p.x - m.x, p.z - m.z) < m.r * 0.9 && Math.abs(p.h - m.h) < 1 && now() >= (p.burnT || 0)) { p.burnT = now() + 0.5; hurt({ type: 'hurtPlayer', dmg: 6, from: m.sk, fire: true, at: { x: m.x, z: m.z }, target: p, unblockable: true }); }
       }
       if (m.done >= stay) { free(m); marks.splice(i, 1); }
     }

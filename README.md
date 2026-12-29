@@ -199,6 +199,19 @@ They come in turn: the Golden Knight, the Drowned King, the Ember Lord, then the
   greatsword, crossbow and longbow 90, axe, spear and dagger 80). The bar under its name shows what is left; you are warned
   near the end, and take up your next weapon by yourself. A shield stands 40 blocks; a perfect block costs it nothing.
   In a deathmatch nothing wears out.
+- **Armour**: three places, head, body and legs, mixed as you like. What you wear does not fill the pack, never wears out, and shows on
+  your character. Find it in chests, beside dead adventurers and on the fallen; press F (USE) to pick it up (an empty place
+  is filled at once, otherwise press again to put it on), or use Put on / Take off in the pack. In a deathmatch there is none.
+
+  | | Head | Body | Legs | All three |
+  | --- | --- | --- | --- | --- |
+  | Leather | 4% | 8% | 4% | 16% less harm |
+  | Mail | 7% | 13% | 7% | 27% less harm, 7% slower |
+  | Steel | 11% | 20% | 11% | 42% less harm, 14% slower |
+
+  With a power: **Shadow hood** (the dead notice you from half as far), **Climber's boots** (climbing onto ledges is much faster),
+  and one from each great foe: the Golden Knight's **Golden helmet** (perfect blocks are easier), the **Drowned King's greaves** (water does
+  not slow you) and the Ember Lord's **Salamander coat** (fire and lava burn half as much; other armour does not help against lava).
 - **Shield**: with a one-handed weapon, hold right click (phone: BLOCK). It stops blows from the front: only a fifth of the damage gets through,
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
   no damage, and the attacker reels back, open to a counter-blow. You can strike while holding it up: the shield

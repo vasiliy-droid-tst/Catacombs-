@@ -341,3 +341,6 @@ body.touch #campGo, body.touch #resume, body.touch #restart1, body.touch #bagClo
 #tSwap .wear { width: 40px; margin: 3px auto 0; }
 #tBlock[hidden] { display: none; }
 #bag li.inHand .nm { color: var(--ember); }
+
+#wornSum { font-size: 14px; color: var(--bone-dim); }
+.items .nm small { display: block; font-size: 12px; opacity: 0.75; } .items .nm small b { color: #f3c95c; font-weight: 500; }
