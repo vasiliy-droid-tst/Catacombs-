@@ -349,3 +349,4 @@ body.touch #campGo, body.touch #resume, body.touch #restart1, body.touch #bagClo
 #stam { position: absolute; left: calc(50% + 34px); top: calc(50% - 46px); width: 34px; height: 34px; border-radius: 50%; background: conic-gradient(#7fc65a var(--k, 360deg), rgba(0,0,0,0.45) 0); -webkit-mask: radial-gradient(circle, transparent 10px, #000 11px); mask: radial-gradient(circle, transparent 10px, #000 11px); pointer-events: none; }
 #stam.low { background: conic-gradient(#e2502f var(--k, 360deg), rgba(0,0,0,0.45) 0); animation: stamLow 0.4s infinite alternate; }
 @keyframes stamLow { to { opacity: 0.45; } }
+#crosshair.none { opacity: 0; }

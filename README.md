@@ -522,12 +522,16 @@ and nearby, so it costs nothing elsewhere.
 
 ## Third person
 
-Press **V** (or **3RD** on the phone, or tick it in the pause menu) to see yourself from behind, as in an open-world
-adventure. The camera rides over your right shoulder and orbits with the mouse or your right thumb; you walk the way you
-push, relative to the camera, and your adventurer turns to face where they go. Aim, block, shoot or swing and they turn
-to face where the camera looks, and aiming pulls the camera in close over the shoulder. Bolts and pellets fly from
-you to whatever the crosshair is on. Walls, floors and ceilings push the camera in; it eases back out when there is room.
-Your choice is remembered on each device.
+You see yourself from behind, as in an open-world adventure. **V** (**1ST** on the phone, or the box in the pause menu) goes to first
+person and back; your choice is remembered on each device.
+
+- **Camera**: you turn it with the mouse or your right thumb. Leave it alone for a moment and it swings round behind you as you run. It
+  comes in closer where walls and roofs are near.
+- **Moving**: you go the way you push, whichever way the camera looks, and you gather speed and lean into bends.
+- **Running** (Shift, or the stick pushed all the way, in any direction) takes stamina, from the same ring as climbing: about 11 seconds
+  on a full ring, less in heavy armour. When it is empty you are out of breath until a third of it is back.
+- **Blows** go where you push or face, and turn to a foe who is near that way. Blocking, aiming and shooting go where the camera looks;
+  aiming pulls the camera in over your right shoulder.
 
 ## Players
 

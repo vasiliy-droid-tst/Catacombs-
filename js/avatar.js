@@ -702,6 +702,8 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       a.v = lerp(a.v || 0, speed / root.scaling.y / GE.pace, Math.min(1, dt * 9));
       if (speed > 0.3) { const kk = Math.min(1, dt * 9); a.df = lerp(a.df ?? 1, snap && target.vx == null ? 1 : (vx * syaw + vz * cyaw) / speed, kk); a.ds = lerp(a.ds || 0, snap && target.vx == null ? 0 : (vx * cyaw - vz * syaw) / speed, kk); }
       const down = target.down ?? target.dead;
+      // running round a bend: lean into it
+      a.bank = lerp(a.bank || 0, down || speed < 2 ? 0 : Math.max(-0.22, Math.min(0.22, a.turn * Math.min(6, speed) * 0.014)), Math.min(1, dt * 7)); root.rotation.z = -a.bank;
       const sw = target.w !== 0 && target.w !== 7 && !!target.w;
       const onRock = !!target.climb && !down; setWeapon(onRock ? 8 : target.w || 0, onRock || !!target.noShield);
       setTorch(target.torch !== false && !onRock);

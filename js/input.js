@@ -100,7 +100,7 @@ export class Input {
       stop(e);
       let dx = e.clientX - this.stick.ox, dy = e.clientY - this.stick.oy;
       const d = Math.hypot(dx, dy);
-      this.stick.sprint = d > R * 1.3 && -dy > Math.abs(dx);
+      this.stick.sprint = d > R * 1.3 && (this.anyRun || -dy > Math.abs(dx));
       if (d > R) { dx *= R / d; dy *= R / d; }
       this.stick.x = dx / R; this.stick.y = dy / R;
       ui.stickKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;

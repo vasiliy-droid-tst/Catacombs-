@@ -52,7 +52,9 @@ const LEAN = { dist: 1.0, roll: 0.2 };
 // aiming (hold right click with the crossbow or the longbow): zoom in, steadier look, slower feet, and the weapon
 // brought up to the eye
 // third person: the camera rides behind and over the right shoulder; aiming pulls it in close over the shoulder
-const TP = { dist: 3.4, side: 0.5, height: 1.85, aimDist: 1.6, aimSide: 0.72, aimHeight: 1.72, turn: 11, near: 0.55 };
+// how long you can run on a full stamina ring (seconds), and how much of it you need back once you are out of breath
+const RUN = { last: 11, again: 0.35 };
+const TP = { dist: 4.8, side: 0, height: 1.95, follow: 9, rise: 6, lag: 0.55, swing: 1.25, wait: 0.7, accel: 6.5, stop: 11, aimDist: 1.6, aimSide: 0.72, aimHeight: 1.72, turn: 11, near: 0.8 };
 const AIM = { zoom: { bow: 0.62, longbow: 0.7 }, sens: 0.55, speed: 0.6, free: { x: 0.1, y: 0.06 }, back: 5 };   // free-aim box (radians each way), how fast the gun recentres
 // the view angle, up and down. A phone held upright shows only a narrow strip at the usual angle, so there it opens up
 // (about 55 degrees across, never more than 100 up and down)
@@ -568,9 +570,9 @@ function applyModelScale() {
   for (const sk of skeletons || []) sk.root.scaling.setAll((sk.st.scale || 1) * modelK);
 }
 // first or third person (V, or the VIEW button on the phone); remembered on each device
-let view3 = localStorage.getItem('cata.view') === '3';
+let view3 = localStorage.getItem('cata.view2') !== '1';      // (from behind, unless you chose otherwise)
 function setView(v) {
-  view3 = !!v; localStorage.setItem('cata.view', view3 ? '3' : '1');
+  view3 = !!v; localStorage.setItem('cata.view2', view3 ? '3' : '1'); input.anyRun = view3;
   selfAv?.setLayer(view3 ? MAIN_LAYER : SELF_LAYER);
   // the torch light leaves the camera and follows your body
   torchLight.parent = view3 ? null : camera;
@@ -582,7 +584,7 @@ function setView(v) {
   $('tView').textContent = view3 ? '1ST' : '3RD'; $('view3Box').checked = view3;
   document.body.classList.toggle('view3', view3);
 }
-let camDist = TP.dist;
+let camDist = TP.dist; const camAt = new Vector3(0, -999, 0);
 // in third person your back is turned to your own torch: a soft light from the camera lights only your body
 const selfFill = new PointLight('selfFill', new Vector3(0.4, 0.5, 0), scene);
 selfFill.parent = camera; selfFill.diffuse = new Color3(0.85, 0.7, 0.55); selfFill.specular = new Color3(0.15, 0.12, 0.1);
@@ -1601,6 +1603,26 @@ function swingSword() {
   sound.swing();
   if (net) net.send({ t: 'swing', id: myId, k: player.swingKind === 'stab' ? 1 : 0 });
 }
+const angleOf = d => Math.atan2(Math.sin(d), Math.cos(d));
+// third person: which way a blow goes that you strike towards `yaw`: at the nearest foe within reach, not too far off that way
+function strikeAt(yaw) {
+  const reach = attackOf(player.weapon, strokeOf(player.weapon, player.swordMode)).reach + 0.9; let best = null, least = 9;
+  const foes = [...skeletons.filter(k => !k.body.dead), ...[...remotes.values()].filter(r => !r.dead && canHurt(myId, r.id))];
+  for (const f of foes) {
+    const dx = f.x - player.x, dz = f.z - player.z, d = Math.hypot(dx, dz); if (d > reach || Math.abs(f.h - player.h) > 1.6) continue;
+    const a = Math.atan2(dx, dz), off = Math.abs(angleOf(a - yaw)); if (off > 1.25) continue;
+    if (d / reach + off * 0.7 < least) { least = d / reach + off * 0.7; best = a; }
+  }
+  return best ?? yaw;
+}
+// third person: leave the camera alone for a moment and it swings round behind you as you run (not when you run towards it)
+function followCam(dt, mx, mz, ml) {
+  if (Math.abs(input.yaw - (player.camYaw ?? 9)) > 1e-4 || Math.abs(input.pitch - (player.camPitch ?? 9)) > 1e-4) player.lookT = stats.t;
+  if (stats.t - (player.lookT ?? 0) > TP.wait && !player.aiming && !player.blocking && player.swing <= 0) {
+    if (ml > 0.3 && !player.climb) input.yaw += Math.sin(Math.atan2(mx, mz) - input.yaw) * TP.swing * Math.min(1, Math.hypot(player.vx, player.vz) / P.run) * dt;
+  }
+  player.camYaw = input.yaw; player.camPitch = input.pitch;
+}
 // the moment the blade comes across: a fan of short rays finds what it cuts
 function swordBlow() {
   // third person: the blade sweeps the way your body faces, from your eye
@@ -1776,9 +1798,14 @@ function wallTick(cmd, dt, mx, mz) {
 // the ring by the crosshair: how long your arms will hold. It fills again on your feet
 let ringShown = null;
 function stamTick(dt) {
-  if (!player.climb && !player.mantle && player.grounded && stats.t > (player.letGo || 0)) player.stam = Math.min(1, player.stam + dt / CLIMB.rest);
+  if (player.running) {
+    player.stam = Math.max(0, player.stam - dt / RUN.last * (1 + armourSlow(player.worn) * 2)); player.restT = stats.t + 0.35;
+    if (player.stam <= 0 && !player.winded) { player.winded = true; logLine('Out of breath'); }
+  }
+  if (player.winded && player.stam >= RUN.again) player.winded = false;
+  if (!player.running && !player.climb && !player.mantle && player.grounded && stats.t > Math.max(player.letGo || 0, player.restT || 0)) player.stam = Math.min(1, player.stam + dt / CLIMB.rest);
   const s = player.stam ?? (player.stam = 1), on = s < 0.995 || !!player.climb, key = on ? Math.round(s * 60) : -1; if (key === ringShown) return; ringShown = key;
-  const el = $('stam'); el.hidden = !on; el.style.setProperty('--k', (s * 360).toFixed(0) + 'deg'); el.classList.toggle('low', s < 0.28);
+  const el = $('stam'); el.hidden = !on; el.style.setProperty('--k', (s * 360).toFixed(0) + 'deg'); el.classList.toggle('low', s < 0.28 || !!player.winded);
 }
 // can the dead see you? a lit torch or a wall torch close by gives you away
 function isLit(p) {
@@ -2471,7 +2498,7 @@ function tick(dt) {
     // just pulled up onto a shelf: stand still until the stick is let go, or you would walk off it again
     if (player.landed > 0 && !player.mantle) { player.landed = ml > 0.15 ? player.landed - dt : 0; mx = mz = 0; }
     player.crouch = !!cmd.crouch;
-    let speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 && !player.crouch ? P.run : P.walk;
+    let speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && (view3 ? ml > 0.5 : cmd.forward > 0) && !player.crouch && !player.winded ? P.run : P.walk;
     if (player.crouch) speed *= CROUCH.speed;
     if (player.aiming) speed = Math.min(speed, P.walk) * AIM.speed;
     if (exped() && !rushMode) speed *= loadSpeed(player.pack.weight());      // a heavy pack slows you
@@ -2480,7 +2507,8 @@ function tick(dt) {
     const wade = player.h < heightAt(level, player.x, player.z) + 0.3 ? waterDepth(level, player.x, player.z) : 0;
     if (wade > 0 && !hasPower(player.worn, 'wade')) speed = (wade > 0.7 ? Math.min(speed, P.walk) * 0.55 : speed * 0.72);
     player.wade = wade;
-    const k = Math.min(1, P.accel * dt);
+    // (from behind you see the weight of the body: it gathers speed, and stops sooner than it starts)
+    const k = Math.min(1, (view3 ? ml > 0.15 ? TP.accel : TP.stop : P.accel) * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
     const wasX = player.x, wasZ = player.z;
     if (player.mantle) climbTick(dt);
@@ -2494,8 +2522,9 @@ function tick(dt) {
       if (!player.grounded && (view3 ? ml > 0.3 : cmd.forward > 0.3)) tryClimb(view3 ? mx / Math.hypot(mx, mz) : fx, view3 ? mz / Math.hypot(mx, mz) : fz);
       wallStart(cmd, dt, mx, mz, ml, Math.hypot(player.x - wasX, player.z - wasZ));
     }
-    stamTick(dt);
     const sp = Math.hypot(player.vx, player.vz);
+    player.running = speed > P.walk && cmd.sprint && sp > P.walk * 0.9 && ml > 0.15 && !player.climb && !player.mantle;
+    stamTick(dt);
     if (player.grounded && sp > 0.5) {
       player.bob += dt * sp * 2.3;
       player.stepT += dt * sp;
@@ -2506,11 +2535,14 @@ function tick(dt) {
     if (player.climb) player.face = Math.atan2(-player.climb.nx, -player.climb.nz);
     else if (!view3) player.face = input.yaw;
     else {
-      const fight = player.aiming || player.blocking || player.swing > 0 || cmd.firePressed || cmd.fire || time - (player.firedT ?? -9) < 0.6;
-      const want = fight ? input.yaw : ml > 0.15 ? Math.atan2(mx, mz) : player.face;
-      let d = want - player.face; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-      if (cmd.firePressed && isMelee(player.weapon)) player.face = want;    // a blow goes where you look
-      else player.face += Math.max(-TP.turn * dt, Math.min(TP.turn * dt, d));
+      // aiming, blocking and shooting: where the camera looks. A blow: where you push, or already face, and at a foe who is near that way
+      const melee = isMelee(player.weapon), way = ml > 0.15 ? Math.atan2(mx, mz) : player.face;
+      if (cmd.firePressed && melee && player.swing <= 0) player.strikeYaw = strikeAt(player.blocking ? input.yaw : way);
+      const look = player.aiming || player.blocking && player.swing <= 0 || !melee && (cmd.firePressed || cmd.fire || time - (player.firedT ?? -9) < 0.6);
+      const want = melee && (cmd.firePressed || player.swing > 0) ? player.strikeYaw ?? way : look ? input.yaw : way;
+      if (cmd.firePressed && melee) player.face = want;
+      else player.face += Math.max(-TP.turn * dt, Math.min(TP.turn * dt, angleOf(want - player.face)));
+      followCam(dt, mx, mz, ml);
     }
     player.yaw = player.face;
     if (cmd.firePressed && !player.climb) attack();
@@ -2615,7 +2647,7 @@ function render(dt, cmd) {
   // aim: zoom, slow the look, bring the sights to the eye, drop the torch hand a little
   camera.fov = FOV * (1 - (1 - (AIM.zoom[player.weapon] || 1)) * ak);
   input.aimScale = 1 - (1 - AIM.sens) * ak;
-  $('crosshair').classList.toggle('aim', ak > 0.5);
+  $('crosshair').classList.toggle('aim', ak > 0.5); $('crosshair').classList.toggle('none', view3 && isMelee(player.weapon));
   const fr = input.free;
   aimPivot.rotation.set(fr.y, fr.x, 0);
   { // the dot follows the muzzle
@@ -2746,7 +2778,13 @@ function partnerLights(dt) {
 }
 function placeCamera3(dt, ak, shake) {
   const ck = player.crouchK || 0;
-  const piv = new Vector3(player.x, player.h + (player.dead ? 0.7 : TP.height + (TP.aimHeight - TP.height) * ak - 0.42 * ck) * modelK, player.z);
+  // it follows a little behind you, as if on a line; aiming, it stays with you. Never higher than the roof allows
+  const at = camAt, far = Math.hypot(player.x - at.x, player.h - at.y, player.z - at.z), hold = far > 4 || player.dead || !dt && far > 1;
+  const kf = hold ? 1 : Math.min(1, dt * (TP.follow + 20 * ak)), kr = hold ? 1 : Math.min(1, dt * (TP.rise + 20 * ak));
+  at.x += (player.x - at.x) * kf; at.z += (player.z - at.z) * kf; at.y += (player.h - at.y) * kr;
+  const lx = player.x - at.x, lz = player.z - at.z, lag = Math.hypot(lx, lz); if (lag > TP.lag) { at.x = player.x - lx / lag * TP.lag; at.z = player.z - lz / lag * TP.lag; }
+  const tall = player.dead ? 0.7 : (TP.height + (TP.aimHeight - TP.height) * ak - 0.42 * ck) * modelK, low = Math.min(tall, 1.3), piv = new Vector3(at.x, at.y + low, at.z);
+  if (tall > low) piv.y += camRoom(piv, new Vector3(0, 1, 0), tall - low);
   const yaw = input.yaw, pitch = input.pitch;
   const f = new Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
   const r = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
