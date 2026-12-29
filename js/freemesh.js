@@ -5,6 +5,7 @@ import { Mesh, MeshBuilder, VertexData, Vector3, Quaternion, StandardMaterial, C
 import { matsOf, lavaMat, iceMats, LOOKS, makeTorch, makeGlow, boneMeshes, skullMeshes, patches, rockBump } from './level.js';
 import { SKYTOP, ABYSS, random, noise } from './free.js';
 import { buildProps, onePiece } from './props.js';
+import { trapMeshes } from './trapfx.js';
 
 const NET = 0.5, TILE = 17, ROWS = 6;       // metres between points of the sheets; a mesh for every 17 m
 const ROUGHS = new Set(['earth', 'cave', 'tufa', 'basalt', 'ice']);
@@ -159,6 +160,7 @@ export function* carveFree(scene, level, M, zone) {
   yield* stairSteps(scene, M, W, F, zone, meshes, us);
   if (yard) yield* graves(scene, level, M, meshes, rand);
   for (const d of own(W.doors || [])) { yield; meshes.push(...walledUp(scene, M, d, look, us)); }
+  for (const T of own(W.traps || [])) { yield; meshes.push(...trapMeshes(scene, M, T, G)); }
   // ---- what stands about, and the lights
   meshes.push(...yield* buildProps(scene, level, zone, M, matsOf));
   const torches = [], old = new Set(scene.transformNodes), fresh = new Set();

@@ -271,6 +271,18 @@ four), a **loose slab** with a dark line round it (F / USE pushes it, it sinks i
 Behind them: a chest with better things than usual, or a short cut to a far part of the floor. The map shows them only once they are open; the
 bag tells how many of the floor's secrets you have found. Partners see everything you open.
 
+### Traps
+The tunnels below the graveyard are trapped: 4 traps on floor 2, 8 on the deep floors, none in the great foes' halls. They hurt whoever is
+there, monsters too: one that chases you sets them off, so lead it over them.
+
+| Trap | How to spot it | What it does | How to pass |
+| --- | --- | --- | --- |
+| Spikes | a plate with nine holes | half a second after the click, spikes come up | creep (crouch), jump, or step back at the click |
+| Darts | a plate, and holes in the wall beside it | three darts across the plate; a shield towards the holes stops them | the same |
+| Loose stone | bits of roof on the floor, a crack above | falls after a moment, once; kills most monsters | do not stand under it |
+
+Bots know where to step.
+
 ## The expedition
 
 **Camp.** Before going down, choose what to carry: the crossbow, sword, dagger, shield, bolts and arrows, burning ones,

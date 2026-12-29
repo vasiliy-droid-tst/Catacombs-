@@ -17,6 +17,8 @@ import { bossFx } from './bossfx.js';
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
 import { DUEL, pickFoe, blowFalls, ROUND } from './duel.js';
 import { SECRET, HEAVY, addSecrets, openDoor } from './secrets.js';
+import { TRAP, addTraps } from './traps.js';
+import { Traps } from './trapfx.js';
 import { Fires, FIRE_SET, REST } from './fires.js';
 import { CLIMB, canClimb, climbStep, surface, floorUnder, addShelves } from './climb.js';
 import { armourMats } from './armour-model.js';
@@ -862,11 +864,11 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   for (const it of fireBolts) putOut(it);
   const alone = !exped() || depth === 0, first = alone ? depth : stretchOf(depth), key = `${seed}:${first}:${alone}`, free = !alone;      // no squares (freeplan.js, freedeep.js); only the boss rush and the deathmatch have them
   setLoot([]);
-  fires.clear(); doorsMoving = [];
-  if (landKey !== key || land.world.secrets?.some(s => s.open)) {      // (a new game on the same floors: what was found is hidden again)
+  fires.clear(); doorsMoving = []; traps.clear();
+  if (landKey !== key || land.world.secrets?.some(s => s.open) || land.world.traps?.some(t => t.spent)) {      // (a new game on the same floors: what was found is hidden again)
     landKey = key;
     setCell(free ? 1 : 3);
-    const w = free ? makeFreeWorld(seed, first) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra); if (free) { addShelves(w, seed, fresh); addSecrets(w, seed, fresh); }
+    const w = free ? makeFreeWorld(seed, first) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra); if (free) { addShelves(w, seed, fresh); addSecrets(w, seed, fresh); addTraps(w, seed, fresh); }
     land.close();
     for (const k of Object.keys(level)) delete level[k];
     Object.assign(level, fresh, { world: w, style: 'brick' });
@@ -2284,6 +2286,15 @@ function lavaTick() {
     events.push({ type: 'hurtPlayer', dmg: 7, from: { ...LAVA, x: p.x, z: p.z }, target: p, unblockable: true }); flushEvents();
   }
 }
+// traps (traps.js, trapfx.js): the host springs them and counts the harm
+const TRAP_SAYS = { spikes: 'A plate with holes in it: spikes. Creep over it (crouch), jump it, or lead something onto it', darts: 'A loose plate, and holes in the wall beside it. Creep past, or jump over', rock: 'Bits of roof on the floor, and a loose stone above. Do not linger' };
+const traps = new Traps({
+  scene, built, isGuest, traps: () => land.world?.traps || [], players: () => allPlayers(), foes: () => skeletons, sound, shake: (x, z, k) => shakeNear(x, z, k),
+  dust: (at, n) => stoneChips(at, n), send: id => { if (net) net.send({ t: 'trap', id }); }, say: k => logLine(TRAP_SAYS[k]),
+  feet: p => p.climb || p.mantle || p.dodge ? null : { soft: p === player ? !!player.crouch : p.crouch === 1, up: p.h - heightAt(level, p.x, p.z) },
+  hurt(T, p) { const K = TRAP[T.kind]; events.push({ type: 'hurtPlayer', dmg: K.you * (T.kind === 'darts' ? K.n : 1), from: { id: -8, kind: T.kind, label: K.label, st: {}, power: T.power, x: T.wx ?? T.x, z: T.wz ?? T.z }, target: p, unblockable: T.kind !== 'darts', missile: true, chip: 0 }); flushEvents(); },
+  hurtFoe(T, s) { const d = T.kind === 'darts' ? new Vector3(T.dx, 0, T.dz) : new Vector3(s.x - T.x, 0.1, s.z - T.z).normalize(), y = s.h + (T.kind === 'rock' ? 1.6 : T.kind === 'spikes' ? 0.5 : 1); authHit(-1, s, T.kind === 'rock' ? 'head' : 'torso', d, new Vector3(s.x, y, s.z), TRAP[T.kind].foe * T.power * (T.kind === 'darts' ? TRAP.darts.n : 1), { quiet: true, w: 'blast' }); },
+});
 function ringsTick(dt) {
   for (let i = rings.length - 1; i >= 0; i--) {
     const R = rings[i];
@@ -2338,7 +2349,7 @@ function woundZone(from, blocked) {
   const parts = from?.body?.parts;
   const crawler = parts && (parts.legL?.gone || parts.legR?.gone);
   const kind = from?.kind;
-  const w = crawler || kind === 'lava' ? { head: 0, torso: 0.15, armL: 0.05, armR: 0.05, legL: 0.375, legR: 0.375 }      // from the floor: the legs
+  const w = crawler || kind === 'lava' || kind === 'spikes' ? { head: 0, torso: 0.15, armL: 0.05, armR: 0.05, legL: 0.375, legR: 0.375 }      // from the floor: the legs
     : kind === 'brute' ? { head: 0.25, torso: 0.45, armL: 0.1, armR: 0.1, legL: 0.05, legR: 0.05 }   // big: high blows
     : kind === 'orc' ? { head: 0.2, torso: 0.5, armL: 0.12, armR: 0.1, legL: 0.04, legR: 0.04 }
     : kind === 'goblin' ? { head: 0.05, torso: 0.35, armL: 0.1, armR: 0.1, legL: 0.2, legR: 0.2 }    // small: low ones
@@ -2738,7 +2749,7 @@ function tick(dt) {
   perf.lap('monsters');
   secretsTick(dt); fires.tick(dt);
   supplyTick(dt, !!cmd.sprint && Math.hypot(player.vx, player.vz) > P.walk + 0.3);
-  shotsTick(dt); ringsTick(dt); fx.tick(dt); lavaTick();
+  shotsTick(dt); ringsTick(dt); fx.tick(dt); lavaTick(); traps.tick(dt);
   if (isHost()) { reviveTick(dt); dmTick(dt); rushTick(dt); if (exped()) dropsTick(); flushEvents(); }
   perf.lap('rules');
   debris.update(dt);
@@ -3230,7 +3241,7 @@ $('botSkill').onchange = e => { botSkill = e.target.value; localStorage.setItem(
 
 // what the bots do with their hands (bots.js decides when)
 const botCtx = {
-  flee: (x, z) => fx.flee(x, z),
+  flee: (x, z) => fx.flee(x, z) || traps.flee(x, z),
   level, P, SWORD, STAB, BOLT, flowFor,
   players: () => allPlayers(), skeletons: () => skeletons, dm: () => dm, now: () => time, statsT: () => stats.t,
   others: b => { const o = skeletons.slice(); for (const p of allPlayers()) if (p !== b) o.push(p); return o; },
@@ -3546,7 +3557,7 @@ async function hostGame() {
     renderRoster();
     logLine(`${name} joined`, true);
     // joining a game already under way: bring them straight in
-    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), awake: [...awake.keys()], gone: [...goneIds], doors: (land.world?.doors || []).filter(d => d.open || d.going).map(d => d.id), fires: fires.wire(), rush: rushWire(), ff: ffMode, diff });
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), awake: [...awake.keys()], gone: [...goneIds], doors: (land.world?.doors || []).filter(d => d.open || d.going).map(d => d.id), fires: fires.wire(), traps: (land.world?.traps || []).filter(t => t.spent).map(t => t.id), rush: rushWire(), ff: ffMode, diff });
     sound.rattle(null);
     return rp;
   };
@@ -3654,7 +3665,7 @@ function onGuestMessage(m) {
     setDiff(DIFFS[m.diff] ? m.diff : 'normal');
     reveal = m.reveal !== false;
     newGame(m.seed ?? 0);
-    if (m.depth > 1 || m.loot) { enterFloor(m.depth ?? 1, run.seed, m.loot, Array.isArray(m.gone) ? m.gone : []); run.deepest = Math.max(1, m.depth ?? 1); for (const z of m.awake || []) wakePart(z); for (const id of m.doors || []) doorSet({ id, hp: 0 }, true); for (const e of m.fires || []) if (goodFire(e)) fires.add(e); }
+    if (m.depth > 1 || m.loot) { enterFloor(m.depth ?? 1, run.seed, m.loot, Array.isArray(m.gone) ? m.gone : []); run.deepest = Math.max(1, m.depth ?? 1); for (const z of m.awake || []) wakePart(z); for (const id of m.doors || []) doorSet({ id, hp: 0 }, true); for (const e of m.fires || []) if (goodFire(e)) fires.add(e); for (const id of m.traps || []) traps.spring(id, true); }
     if (m.rush && rush) Object.assign(rush, m.rush);
     spawnedFromWire(m.spawned);
     if (m.score) setScore(m.score);
@@ -3718,6 +3729,7 @@ function onGuestMessage(m) {
   // the expedition
   else if (m.t === 'floor') { run.deepest = Math.max(run.deepest, m.depth); enterFloor(m.depth, run.seed, m.loot); arrived(); }
   else if (m.t === 'door') doorSet(m);
+  else if (m.t === 'trap') traps.spring(m.id);
   else if (m.t === 'fire+') { if (goodFire(m.e)) lightFire(m.e); }
   else if (m.t === 'fire-') fires.remove(m.id);
   else if (m.t === 'lootset') { const l = loot.find(q => q.id === m.id); if (l) { l.items = m.items; l.opened = !!m.opened; lootChanged(l); } }
@@ -3777,7 +3789,7 @@ window.__cata = { fx,
   hurt: (dmg, sk = skeletons[0], target = player) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target }); flushEvents(); },
   // the expedition (tests)
   get floor() { return floor; }, get loot() { return loot; }, get run() { return run; }, get built() { return built; },
-  land, fires, setFire, doorBlow, secretsHere, isLit, awake, flowFor, fakeNet(n, id = 0) { net = n; myId = id; }, onGuestMessage, onHostMessage, makeRemote, lootWire, spawnedWire, get gone() { return goneIds; }, enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,
+  land, traps, fires, setFire, doorBlow, secretsHere, isLit, awake, flowFor, fakeNet(n, id = 0) { net = n; myId = id; }, onGuestMessage, onHostMessage, makeRemote, lootWire, spawnedWire, get gone() { return goneIds; }, enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,
   takeItem, dropItem, giveItem, enterGame, get campPack() { return campPack; },
   // monsters, blood and the boss rush (tests)
   botShoot, botBlow, canHurt, get ffMode() { return ffMode; }, setFF: m => { ffMode = m; },
