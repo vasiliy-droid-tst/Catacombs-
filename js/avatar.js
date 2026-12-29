@@ -7,7 +7,7 @@ import { MeshBuilder, TransformNode, StandardMaterial, Texture, RawTexture, Colo
 import { makeFlame } from './level.js';
 import { makeSurface } from './textures.js';
 import { V, lathe, tube, curve, bump, smooth, bake, loft } from './shapes.js';
-import { Sampler, B, CLIPS, gait, buildSkin, rotX, rotY, rotZ, mul, inv, pitchOf, bendOf } from './rig.js';
+import { Sampler, B, CLIPS, gait, buildSkin, rotX, rotY, rotZ, mul, inv, pitchOf, bendOf, footing } from './rig.js';
 import { HEADS } from './heads.js';
 import { HERO, HERO_BONES, HERO_ARM } from './hero-body.js';
 import { armourMats, helmetOn, armourOn } from './armour-model.js';
@@ -54,15 +54,6 @@ const profile = keys => t => {
   return keys[keys.length - 1][1];
 };
 
-// two-bone leg: how to bend hip and knee so the foot rises by s metres (thigh a, shin b, current knee bend k)
-function legIK(k, s, a = 0.43, b = 0.465) {
-  if (Math.abs(s) < 0.002) return [0, 0];
-  const L = Math.sqrt(a * a + b * b + 2 * a * b * Math.cos(k));
-  const L2 = Math.max(0.4, Math.min(a + b - 0.001, L - s));
-  const k2 = Math.acos(Math.max(-1, Math.min(1, (L2 * L2 - a * a - b * b) / (2 * a * b))));
-  const al = Math.atan2(b * Math.sin(k), a + b * Math.cos(k)), al2 = Math.atan2(b * Math.sin(k2), a + b * Math.cos(k2));
-  return [-(al2 - al), k2 - k];
-}
 
 // the front surface of a mesh (in its parent's frame): a function giving the largest z at (x, y), found
 // by dropping a line along z through its triangles
@@ -640,6 +631,29 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     const a = Math.atan2(Math.hypot(t.x, t.z), t.y) - Math.atan2(cz, cy);
     shL.rotation.set(a, Math.atan2(t.x, t.z), 0); elL.rotation.x = e;
   }
+  // both hands on one weapon, whatever the body does: the left hand slides along the shaft to where it can reach (the spear),
+  // and where it still cannot, the right hand brings the weapon to it
+  const GRIP2 = { 4: [0.4, 0.2], 5: [GREAT_LEFT, GREAT_LEFT] }, REACH = 0.543;
+  function bothHands(w) {
+    const n = second[w], [far, near] = GRIP2[w], ml = arms.L.mount, mr = arms.R.mount;
+    for (const q of [root, body, hips, torso, chestN, up, arms.L.clav, ml, arms.R.clav, mr]) q.computeWorldMatrix(true);
+    const toL = ml.getWorldMatrix().clone().invert(), toR = mr.getWorldMatrix().clone().invert();
+    const held = n.parent, turnOf = q => { const r = new Quaternion(); q.computeWorldMatrix(true).decompose(undefined, r); return r; }; let aimed = null; held.rotationQuaternion = null;
+    for (let go = 0; go < 4; go++) {
+      for (const q of [shR, elR]) q.computeWorldMatrix(true);
+      if (!aimed) aimed = turnOf(held); else { held.rotationQuaternion = inv(turnOf(elR)).multiply(aimed); held.computeWorldMatrix(true); }      // (it goes on pointing where it did)
+      const m = n.parent.getWorldMatrix(), at = y => Vector3.TransformCoordinates(new Vector3(0, y, 0), m); let y = far, t = Vector3.TransformCoordinates(at(y), toL);
+      while (t.length() > REACH && y > near + 1e-3) { y = Math.max(near, y - 0.02); t = Vector3.TransformCoordinates(at(y), toL); }
+      n.position.y = y; const d = t.length(); if (d <= REACH + 0.004) break;
+      const miss = Vector3.TransformNormal(Vector3.TransformNormal(t.scale(1 - REACH / d), ml.getWorldMatrix()), toR);
+      const L1 = ARM.upper, L2 = ARM.fore, e0 = elR.rotation.x, q0 = shR.rotation.toQuaternion(), fist = e => new Vector3(0, -L1 - L2 * Math.cos(e), -L2 * Math.sin(e));
+      const p = Vector3.Zero(); fist(e0).rotateByQuaternionToRef(q0, p); p.subtractInPlace(miss);
+      const D = Math.max(0.16, Math.min(L1 + L2 - 0.004, p.length())), e = -Math.acos(Math.max(-1, Math.min(1, (D * D - L1 * L1 - L2 * L2) / (2 * L1 * L2)))), v = Vector3.Zero(); fist(e).rotateByQuaternionToRef(q0, v);
+      const dq = new Quaternion(); Quaternion.FromUnitVectorsToRef(v.normalize(), p.normalize(), dq);
+      elR.rotation.x = e; shR.rotation.copyFrom(dq.multiply(q0).toEulerAngles());
+    }
+    reachL(n);
+  }
   let torchLit = true, torchShown = null;
   const setTorch = lit => {
     torchLit = lit;
@@ -719,7 +733,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       setTorch(target.torch !== false && !onRock);
       a.rock = lerp(a.rock || 0, onRock ? 1 : 0, Math.min(1, dt * 9)); if (onRock) a.way = (a.way || 0) + Math.hypot(a.cur.h - h0, mx0 * k, mz0 * k);
       a.crouchK = lerp(a.crouchK || 0, target.crouch && !down ? 1 : 0, Math.min(1, dt * 10));
-      a.air = lerp(a.air || 0, !down && !onRock && Math.abs(a.vh) > 1.3 ? 1 : 0, Math.min(1, dt * 9));
+      a.air = lerp(a.air || 0, !down && !onRock && Math.abs(a.vh) > 1.3 && (!ground || a.cur.h - ground(a.cur.x, a.cur.z) > 0.28) ? 1 : 0, Math.min(1, dt * 9));
       // weapon raised while aiming or just after a shot; otherwise carried low
       // crossbow reload: from the shot until it is loaded again (seconds), and its string and bolt
       const xbReload = target.w === 0 && !down ? time - (target.firedT ?? -99) : 99;
@@ -735,7 +749,10 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       const g = gait(a.v), w = 1 - g.w.idle, rk = g.w.sprint + g.w.jog * 0.5, mc = Math.min(1, a.v / 0.7);
       if (a.back ? (a.df ?? 1) > 0.05 : (a.df ?? 1) < -0.2) a.back = !a.back;
       const rate = lerp(g.rate, Math.min(1.3, a.v / CLIPS.sneak.len), ck);
-      a.phase += dt * rate * (a.back ? -1 : 1);
+      // up or down stairs and slopes: shorter, quicker steps
+      a.slope = lerp(a.slope || 0, a.v > 0.4 && air < 0.3 && !onRock ? Math.max(-0.7, Math.min(0.7, a.vh / (a.v * root.scaling.y * GE.pace))) : 0, Math.min(1, dt * 6));
+      const short = Math.min(0.34, Math.max(0, Math.abs(a.slope) - 0.08) * 1.1);
+      a.phase += dt * rate / (1 - short) * (a.back ? -1 : 1);
       if (air > 0.6) a.fall = Math.max(a.fall || 0, -a.vh); else if (a.fall && air < 0.5) { a.landAt = time; a.landK = Math.min(1, 0.25 + a.fall * 0.12); a.fall = 0; }
       const lt = time - (a.landAt ?? -9), land = a.landK * smooth(0.5, 0.12, lt) * (1 - air) || 0;
       mix.begin();
@@ -751,6 +768,8 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       }
       const { q: Q, p: HP } = mix.end();
       if (ck > 0.01 && !down) for (const n of ['torso', 'chest', 'neck']) Quaternion.SlerpToRef(Q[B[n]], Quaternion.Identity(), 0.45 * ck, Q[B[n]]);     // crouching: less of a hunch
+      if (!down && short > 0.01) { for (const sd of 'LR') Quaternion.SlerpToRef(Q[B['hip' + sd]], Quaternion.Identity(), short, Q[B['hip' + sd]]); }
+      if (!down) Q[B.torso] = mul(rotX((a.back ? -1 : 1) * a.slope * (a.slope > 0 ? 0.08 : 0.3)), Q[B.torso]);           // leaning into the climb, back on the way down
       hips.position.set(HP.x, HY + HP.y * LK, HP.z);
       a.hy = lerp(a.hy || 0, down ? 0 : Math.max(-1.05, Math.min(1.05, Math.atan2(a.ds || 0, Math.abs(a.df ?? 1)) * (a.back ? -1 : 1))) * Math.min(1, a.v / 1.2), Math.min(1, dt * 8));
       const set = (n, q) => { (n.rotationQuaternion ||= new Quaternion()).copyFrom(q); };
@@ -771,19 +790,16 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         // drop the hips to the lower foot and bend the other leg up to its step
         let hipL = pitchOf(Q[B.hipL]), hipR = pitchOf(Q[B.hipR]), knL = bendOf(Q[B.kneeL]), knR = bendOf(Q[B.kneeR]);
         const s = Math.max(-1, Math.min(1, (hipL - hipR) / 1.3));            // the stride: + with the left leg behind
-        const ik = [[0, 0], [0, 0]];
+        let ik = [[0, 0], [0, 0]]; const FT = a.feet ||= {};
         if (ground && air < 0.5) {
           const cy = Math.cos(a.cur.yaw + a.hy), sy = Math.sin(a.cur.yaw + a.hy);
-          const dh = [-1, 1].map((sx, i) => {
-            const lx = sx * GE.hx + body.position.x, lz = -Math.sin(i ? hipR : hipL) * 0.85 * LK;
+          ik = footing(FT, dt, [{ k: knL, z: -Math.sin(hipL) * 0.85 * LK }, { k: knR, z: -Math.sin(hipR) * 0.85 * LK }], w > 0.05 ? (a.back ? -1 : 1) : 0, (i, lz) => {
+            const lx = (i ? 1 : -1) * GE.hx + body.position.x;
             const gx = a.cur.x + (lx * cy + lz * sy) * root.scaling.x, gz = a.cur.z + (-lx * sy + lz * cy) * root.scaling.x;
             const d = ground(gx, gz) - a.cur.h; return d < -0.9 ? 0 : Math.max(-0.45, Math.min(0.45, d)) / root.scaling.y;      // (far below: it stands on a rock shelf)
-          });
-          const drop = Math.min(0, dh[0], dh[1]);
-          a.drop = lerp(a.drop || 0, drop, Math.min(1, dt * 12));
-          a.ikL = lerp(a.ikL || 0, dh[0] - drop, Math.min(1, dt * 12)); a.ikR = lerp(a.ikR || 0, dh[1] - drop, Math.min(1, dt * 12));
-          ik[0] = legIK(knL, a.ikL, 0.43 * LK, 0.405 * LK + 0.06); ik[1] = legIK(knR, a.ikR, 0.43 * LK, 0.405 * LK + 0.06);
-        } else a.drop = lerp(a.drop || 0, 0, Math.min(1, dt * 12));
+          }, 0.43 * LK, 0.405 * LK + 0.06, Math.max(0, a.slope) * 0.2 * w);
+        } else FT.drop = lerp(FT.drop || 0, 0, Math.min(1, dt * 12));
+        a.drop = FT.drop || 0;
         for (const [i, sd] of ['L', 'R'].entries()) {
           const l = legs[sd], [h, n] = ik[i];
           if (F && idle > 0.01) { const zq = (i ? -1 : 1) * 0.09 * idle; Q[B['hip' + sd]] = mul(rotZ(zq), Q[B['hip' + sd]]); Q[B['ankle' + sd]] = mul(Q[B['ankle' + sd]], rotZ(-zq)); }     // she stands with her feet closer together
@@ -848,25 +864,27 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
             shL.rotation.x = lerp(shL.rotation.x, lx, b); shL.rotation.y = lerp(shL.rotation.y, lz, b); elL.rotation.x = lerp(elL.rotation.x, le, b);
           }
         } else {
-          // sword up; a chop when they swing; the shield comes up to the face when blocking
-          const W = WEAPONS[target.w], stab = strokeOf(W, target.swingKind) === 'stab', held = wpn[target.w], big = target.w === 5 ? 1 : 0;
-          const st = target.swingT != null ? (time - target.swingT) / attackOf(W, target.swingKind).time : 1;
+          // carried low on the way, up on guard when there is a fight; a thrust or a chop when they strike; the shield comes up to the face when blocking
+          const W = WEAPONS[target.w], stab = strokeOf(W, target.swingKind) === 'stab', held = wpn[target.w];
+          const since = target.swingT != null ? time - target.swingT : 99, st = since / attackOf(W, target.swingKind).time;
+          a.ready = lerp(a.ready || 0, target.fight || target.blk || since < 3.5 ? 1 : 0, Math.min(1, dt * 6));
+          // HOLD: the upper arm, turned in, held out, the elbow, and how the weapon points (from straight down, forwards and up)
+          const H = HOLD[W] || HOLD.sword, g = H.map(p => p[0] + (p[1] - p[0]) * a.ready), sway = s * 0.2 * w * (1 - a.ready * 0.6) * (second[target.w] ? 0.25 : 1);
+          let [ax, ay, az, el, aim] = g; ax += sway; el -= rk * 0.25; aim += Math.sin(time * 1.7 + id) * 0.015;
           if (stab) {
             // a thrust: the fist drawn back to the hip with the blade turned in line with the forearm, point forward,
             // then the arm driven straight out, and back to the guard
             const on = st >= 0 && st < 1, kk = on ? smooth(0, 0.25, st) * (1 - smooth(0.72, 1, st)) : 0;
             const thr = on ? smooth(0.32, 0.5, st) * (1 - smooth(0.68, 0.95, st)) : 0;
-            shR.rotation.set(lerp(-0.9 + s * 0.08 * w, lerp(0.25, -1.4, thr), kk), 0, lerp(0.15, 0.05, kk)); elR.rotation.x = lerp(-0.6, lerp(-1.55, -0.12, thr), kk);
-            if (held) held.rotation.x = Math.PI / 2 + kk * Math.PI / 2;
-          } else {
-            const wind = st >= 0 && st < 0.3 ? Math.sin(st / 0.3 * Math.PI / 2) : 0;
-            const chop = st >= 0.3 && st < 1 ? Math.sin((st - 0.3) / 0.7 * Math.PI) : 0;
-            shR.rotation.set(-0.9 - wind * 1.6 + chop * 0.9 + s * 0.08 * w, 0, 0.15 + wind * 0.2 - big * (0.35 + chop * 0.4)); elR.rotation.x = -0.6 + chop * 0.4 - big * 0.2;
-            if (held) held.rotation.x = Math.PI / 2 + big * chop * 0.5;
+            ax = lerp(ax, lerp(0.3, -1.35, thr), kk); ay = lerp(ay, 0, kk); az = lerp(az, 0.05, kk); el = lerp(el, lerp(-1.6, -0.12, thr), kk); aim = lerp(aim, 1.68 - pitch, kk);
+            // the shoulder and the back go with it
+            const tw = (kk * 0.3 - thr * 0.42) * (1 - ck * 0.5); if (kk > 0.01) { torso.rotationQuaternion.copyFrom(mul(torso.rotationQuaternion, mul(rotY(tw), rotX(thr * 0.16)))); hips.position.z += thr * 0.07 - (kk - thr) * 0.03; hips.position.y -= thr * 0.03 * w; }
           }
+          shR.rotation.set(ax, ay, az); elR.rotation.x = el;
+          a.grip = Math.PI / 2 - ax - el + Math.PI / 2 - aim; if (held) held.rotation.x = a.grip;
           const up = target.blk === 1 || target.blk === 3 ? 1 : 0;   // 3: held up, but swung aside for a blow
           a.blk = lerp(a.blk || 0, up, Math.min(1, dt * 14));
-          if (second[target.w]) reachL(second[target.w]);
+          if (second[target.w]) bothHands(target.w);
           else if (target.noShield) { if (torchShown) { shL.rotation.set(-0.85 - s * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55 - breath * 0.02; } else freeArm(); }
           else {
           // shield arm carried across the body (forearm level, pointing in), so the shield faces forward; up to the face to block
@@ -895,7 +913,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       // recorded strokes, the whole body behind them: one after another they alternate (one hand only; both hands on the haft are posed above)
       if (!down) {
         if (target.swingT != null && target.swingT !== a.lastSwing) { a.stroke = a.lastSwing != null && target.swingT - a.lastSwing < 1.15 ? ((a.stroke || 0) + 1) % 3 : 0; a.lastSwing = target.swingT; }
-        const W = WEAPONS[target.w], can = sw && target.w < 8 && !second[target.w] && strokeOf(W, target.swingKind) !== 'stab' && a.rock < 0.1, A = can ? attackOf(W, target.swingKind) : null;
+        const W = WEAPONS[target.w], can = sw && target.w < 8 && strokeOf(W, target.swingKind) !== 'stab' && a.rock < 0.1, A = can ? attackOf(W, target.swingKind) : null;
         const T = A ? A.time / (target.fast || 1) : 1, tt = A && target.swingT != null ? time - target.swingT : 9;
         const cut = tt >= 0 ? smooth(0, 0.07, tt) * (1 - smooth(T, T + 0.3, tt)) : 0;
         if (target.mantle) a.mt = (a.mt ?? 0) + dt; else if (a.mt != null && (a.mt += dt) > 0.75) a.mt = null;
@@ -910,13 +928,14 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           if (up <= 0.01) hips.position.y = lerp(hips.position.y, HY + OP.y * LK, kl);
           for (const sd of ['L', 'R']) {
             const l = legs[sd]; turn(l.hip, O[B['hip' + sd]], kl); turn(l.knee, O[B['knee' + sd]], kl); turn(l.ankle, O[B['ankle' + sd]], kl); turn(l.toe, O[B['toe' + sd]], kl);
-            if (sd === 'L' && up <= 0.01 && (!target.noShield || torchShown)) continue;       // the shield arm and the torch stay where they are
+            if (sd === 'L' && up <= 0.01 && (!target.noShield || torchShown || second[target.w])) continue;       // the shield arm and the torch stay where they are
             const A = arms[sd]; turn(A.clav, O[B['clav' + sd]], k); turn(A.mount, Quaternion.Identity(), k);
             const e = Quaternion.Slerp(A.sh.rotation.toQuaternion(), O[B['arm' + sd]], k).toEulerAngles(); A.sh.rotation.copyFrom(e); A.el.rotation.x = lerp(A.el.rotation.x, bendOf(O[B['fore' + sd]]), k);
           }
           const Gn = mul(mul(mul(hips.rotationQuaternion, torso.rotationQuaternion), chestN.rotationQuaternion), neck.rotationQuaternion);
           if (up <= 0.01) turn(head, mul(inv(Gn), rotX(Math.max(-0.6, Math.min(0.6, a.cur.pitch)) * 0.8)), k);       // eyes on the foe
           drawSkirt(legs.L.hip.rotationQuaternion, legs.R.hip.rotationQuaternion, a.skSway || 0);
+          if (up <= 0.01) { const h = wpn[target.w]; h.rotation.x = lerp(a.grip ?? Math.PI / 2, Math.PI / 2, k); if (second[target.w]) bothHands(target.w); }
           // the cloak lies along the bent back and falls from there
           const l2 = pitchOf(mul(mul(hips.rotationQuaternion, torso.rotationQuaternion), chestN.rotationQuaternion)), d2 = Math.min(1.3, Math.max(0, l2 - a.cape - 0.1));
           cape.rotation.x = lerp(cape.rotation.x, Math.max(0.02, a.cape - l2 * 0.8), k); capeSegs[1].rotation.x = lerp(capeSegs[1].rotation.x, a.cape * 0.25 - d2 * 0.75, k); capeSegs[2].rotation.x = lerp(capeSegs[2].rotation.x, a.cape * 0.2 - d2 * 0.7, k);
@@ -955,6 +974,14 @@ function xbKey(t) {
   }
   return K[K.length - 1].slice(1);
 }
+// how each weapon is carried [on the way, on guard]: upper arm forward (-), turned in, held out, elbow, and where the weapon points
+// (0 straight down, 1.57 ahead, 3.14 up, more: back over the shoulder)
+const HOLD = {
+  sword: [[-0.1, -0.7], [0, 0], [0.2, 0.18], [-0.55, -0.95], [1.12, 2.45]], axe: [[-0.05, -0.7], [0, 0], [0.2, 0.2], [-0.75, -0.95], [1.35, 2.6]],
+  mace: [[-0.05, -0.7], [0, 0], [0.2, 0.2], [-0.75, -0.95], [1.35, 2.6]], dagger: [[-0.1, -0.65], [0, 0], [0.18, 0.15], [-0.6, -1.0], [1.2, 1.9]],
+  spear: [[0.12, 0.3], [-0.25, -0.2], [0.12, 0.12], [-1.1, -1.35], [2.25, 1.72]], great: [[-0.55, -0.35], [-0.1, -0.3], [0.1, 0.05], [-1.85, -1.05], [4.05, 2.6]],
+  fist: [[-0.1, -0.7], [0, 0], [0.12, 0.1], [-0.5, -1.4], [1.57, 1.57]],
+};
 // the sword's strokes: the recording, and the moment in it (seconds) when the blade comes across
 const STROKES = [['slash', 0.215], ['cutB', 0.245], ['cutC', 0.62]];
 const angle = d => { while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };

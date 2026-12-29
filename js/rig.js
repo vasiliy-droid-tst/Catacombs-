@@ -68,6 +68,28 @@ export const pitchOf = q => Math.atan2(2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x
 // a hinge's bend
 export const bendOf = q => 2 * Math.atan2(q.x, q.w);
 
+// how to bend hip and knee so a foot rises by s (knee bend k; a, b: thigh and shin); s below 0 stretches the leg
+export function legIK(k, s, a = 0.43, b = 0.405, least = 0.36) {
+  if (Math.abs(s) < 0.002) return [0, 0];
+  const L = Math.sqrt(a * a + b * b + 2 * a * b * Math.cos(k)), L2 = clamp(L - s, least, Math.max(L, a + b - 0.004)), k2 = Math.acos(clamp((L2 * L2 - a * a - b * b) / (2 * a * b), -1, 1));
+  return [-(Math.atan2(b * Math.sin(k2), a + b * Math.cos(k2)) - Math.atan2(b * Math.sin(k), a + b * Math.cos(k))), k2 - k];
+}
+// feet on stairs and slopes. f: a memory of its own; feet: for left and right { k: the knee's bend, z: how far ahead of the hips };
+// way: +1 forward, -1 backwards, 0 standing; at(i, z): the ground under foot i at z, over the floor it stands on.
+// The foot that carries stays on its step and the hips sink only as far as that leg cannot stretch; the foot that swings
+// is lifted over the edge it is coming to. Returns the bends, and how far the hips sink (f.drop, below 0). tall: hips higher, on straighter legs
+export function footing(f, dt, feet, way, at, a = 0.43, b = 0.405, tall = 0) {
+  f.z ||= [0, 0]; f.sw ||= [0, 0]; f.s ||= [0, 0]; let drop = 0;
+  const d = feet.map((o, i) => {
+    const v = dt > 0 ? (o.z - f.z[i]) / dt * way : 0; f.z[i] = o.z; f.sw[i] += ((v > 0.25 ? 1 : 0) - f.sw[i]) * Math.min(1, dt * 22);
+    const here = at(i, o.z), sw = f.sw[i], over = sw > 0.05 ? Math.max(here, at(i, o.z + 0.15 * way), at(i, o.z + 0.3 * way)) : here, y = lerp(here, over + (over > here + 0.03 ? 0.04 : 0), sw);
+    const spare = a + b - 0.01 - Math.sqrt(a * a + b * b + 2 * a * b * Math.cos(o.k));
+    drop = Math.min(drop, (here + Math.max(0, spare) * 0.75) * (1 - sw)); return y;
+  });
+  f.drop = lerp(f.drop || 0, drop + tall, Math.min(1, dt * 12));
+  return feet.map((o, i) => { let s = d[i] - f.drop; if (s < 0) s *= 1 - 0.65 * f.sw[i]; f.s[i] += (s - f.s[i]) * Math.min(1, dt * 24); return legIK(o.k, f.s[i], a, b); });
+}
+
 // bones that follow joints: rig = [{ node, up (its parent's place in the list, or -1), rest (its matrix there when the skin was made) }]
 export function boneUp(scene, name, rig) {
   const skeleton = new Skeleton(name, name, scene), bones = [];

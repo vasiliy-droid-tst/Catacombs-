@@ -1,7 +1,7 @@
 // How the walking monsters move: recorded human movement (anims.js, through rig.js) picked and mixed for each kind, blows
 // timed to the fight's own clock (a blow lands when it counts), the hurt, the crippled and the uneven floor laid over it.
 import { Quaternion } from '../vendor/babylon.js';
-import { Sampler, gait, CLIPS, B, BONES, rotX, rotY, rotZ, bendOf } from './rig.js';
+import { Sampler, gait, CLIPS, B, BONES, rotX, rotY, rotZ, bendOf, footing } from './rig.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k, ease = t => t * t * (3 - 2 * t);
 // joints of skeleton.js by the recordings' names
@@ -147,9 +147,9 @@ export function moveHumanoid(sk, dt, ab, ground = null, strikeT = 0.2) {
     if (hit) { Q[B.armR].copyFrom(euler(-2.6 - 0.4 * hit, 0, 0.2)); jaw = 0.45; }
   } else if (ground && alert && st !== 'rising' && st !== 'leap' && !N.hipL.metadata?.loose && !N.hipR.metadata?.loose) {
     // feet on stairs and slopes: the hips sink to the lower foot, the other leg bends up
-    const cy = Math.cos(sk.yaw), sy = Math.sin(sk.yaw), dh = ['L', 'R'].map((s, i) => { const q = Q[B['hip' + s]], lx = (i ? 0.1 : -0.1) * sc, lz = -2 * (q.y * q.z + q.x * q.w) * 0.8 * sc; return clamp(ground(sk.x + lx * cy + lz * sy, sk.z - lx * sy + lz * cy) - sk.h, -0.45, 0.45) / sc; });
-    const drop = Math.min(0, dh[0], dh[1]), I = sk.ik || (sk.ik = [0, 0, 0]), k = Math.min(1, dt * 12); I[0] += (drop - I[0]) * k; I[1] += (dh[0] - drop - I[1]) * k; I[2] += (dh[1] - drop - I[2]) * k; baseY += I[0];
-    ['L', 'R'].forEach((s, i) => { const r = I[i + 1]; if (Math.abs(r) < 0.003) return; const kn = bendOf(Q[B['knee' + s]]), [h, d] = legIK(kn, r); bend('hip' + s, X(h)); bend('knee' + s, X(d)); bend('ankle' + s, X(-h - d)); });
+    const cy = Math.cos(sk.yaw), sy = Math.sin(sk.yaw), feet = ['L', 'R'].map(s => { const q = Q[B['hip' + s]]; return { k: bendOf(Q[B['knee' + s]]), z: -2 * (q.y * q.z + q.x * q.w) * 0.8 }; });
+    const I = sk.ik || (sk.ik = {}), r = footing(I, dt, feet, v > 0.15 ? go : 0, (i, lz) => { const lx = (i ? 0.1 : -0.1) * sc, z = lz * sc; return clamp(ground(sk.x + lx * cy + z * sy, sk.z - lx * sy + z * cy) - sk.h, -0.45, 0.45) / sc; }); baseY += I.drop;
+    ['L', 'R'].forEach((s, i) => { const [h, d] = r[i]; if (!h && !d) return; bend('hip' + s, X(h)); bend('knee' + s, X(d)); bend('ankle' + s, X(-h - d)); });
   }
   // ---- onto the joints, each following with a little weight of its own (nothing ever snaps)
   const k = m.q ? 1 - Math.exp(-dt * sharp) : 1; m.q = m.q || true;
@@ -158,9 +158,4 @@ export function moveHumanoid(sk, dt, ab, ground = null, strikeT = 0.2) {
   if (!N.jaw?.metadata?.loose && N.jaw) rotX(jaw, N.jaw.rotationQuaternion);
   for (const s of 'LR') { const w = N['wrist' + s]; if (w && !w.metadata?.loose) { const f = H.gait === 'z' || sk.kind === 'ghoul' ? -0.35 + Math.sin(t * 2.2 + (s === 'L' ? 1 : 0)) * 0.12 : 0; Quaternion.SlerpToRef(w.rotationQuaternion, X(f), k, w.rotationQuaternion); } }
   return draw;
-}
-// how to bend hip and knee so a foot rises by s (knee bend k)
-function legIK(k, s, a = 0.43, b = 0.405) {
-  const L = Math.sqrt(a * a + b * b + 2 * a * b * Math.cos(k)), L2 = clamp(L - s, 0.36, a + b - 0.001), k2 = Math.acos(clamp((L2 * L2 - a * a - b * b) / (2 * a * b), -1, 1));
-  return [-(Math.atan2(b * Math.sin(k2), a + b * Math.cos(k2)) - Math.atan2(b * Math.sin(k), a + b * Math.cos(k))), k2 - k];
 }

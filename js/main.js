@@ -4,6 +4,7 @@ import {
   TransformNode, GlowLayer, Ray, ParticleSystem, MirrorTexture, Plane, Quaternion, ShaderStore, FresnelParameters,
 } from '../vendor/babylon.js';
 import { lathe } from './shapes.js';
+import { treadAt } from './steps.js';
 import { parseMap, cellCenter, cellOf, flowField, CELL, heightAt, lineOfSight, STEP, waterDepth, isLedge, charAt, isWall, isOpen, zoneAt, waterAt, wallAt, navCell, setCell } from './map.js';
 import { buildOutside } from './outside.js';
 import { moveBody, settle, blocked } from './physics.js';
@@ -603,7 +604,7 @@ function camRoom(p, d, len) {
   const hit = scene.pickWithRay(new Ray(p, d, len + 0.25), worldPick);
   return hit?.hit ? Math.max(0, hit.distance - 0.25) : len;
 }
-const groundAt = (x, z) => heightAt(level, x, z);    // avatars plant their feet on steps and slopes
+const groundAt = (x, z) => treadAt(level, x, z, heightAt(level, x, z));    // avatars plant their feet on steps and slopes
 function makeSelf() {
   const code = wornCode(player?.worn);
   if (selfAv && selfAv.id === myId && selfAv.look === myLook && selfAv.wornCode === code) return;
@@ -2890,7 +2891,7 @@ function render(dt, cmd) {
     selfAv.root.setEnabled(true);
     selfAv.root.scaling.setAll(BODY);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon), noShield: !hasShield(),
-      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, climb: !!player.climb, dodge: !!player.dodge, mantle: !!player.mantle, fast: player.flurry ? DUEL.flurry.fast : 1, charge: player.charge > 0.2, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz), vx: player.vx, vz: player.vz }, dt, time, true);
+      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, climb: !!player.climb, dodge: !!player.dodge, mantle: !!player.mantle, fast: player.flurry ? DUEL.flurry.fast : 1, charge: player.charge > 0.2, fight: !!player.lock || foeNear(), torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz), vx: player.vx, vz: player.vz }, dt, time, true);
     // too close (backed against a wall): step out of the camera's way rather than fill the screen
     if (view3 && camDist < TP.near && !mirrored) selfAv.root.setEnabled(false);
   } else selfAv.root.setEnabled(false);

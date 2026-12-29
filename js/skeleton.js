@@ -12,6 +12,7 @@ import { TRIMS, swing } from './trims.js';
 import { bodyMesh, bodyOf, measure, bodyMat, ORDER, ARM_OUT, boneParent } from './flesh.js';
 import { buildSkin, boneUp } from './rig.js';
 import { moveHumanoid, NODE } from './moves.js';
+import { treadAt } from './steps.js';
 import { updateBoss, animateBoss, bossHit, bossDying, rouse } from './boss.js';
 import { bake, smooth } from './shapes.js';
 import { Ragdoll, samplePoints } from './ragdoll.js';
@@ -1070,7 +1071,7 @@ function animate(sk, dt, moving, ab, level = null) {
   if (sk.kind === 'spider') { animateSpider(sk, dt, moving); return; }
   if (sk.kind === 'bat') { animateBat(sk, dt, moving, ab, level); return; }
   if (sk.kind === 'lurker') { animateLurker(sk, dt, moving, ab); return; }
-  const t = sk.t, wk = sk.state === 'windup' ? 1 - Math.max(0, sk.t2) / (sk.t2max || 1) : 0, draw = moveHumanoid(sk, dt, ab, level && ((x, z) => heightAt(level, x, z)), SK.strike);
+  const t = sk.t, wk = sk.state === 'windup' ? 1 - Math.max(0, sk.t2) / (sk.t2max || 1) : 0, draw = moveHumanoid(sk, dt, ab, level && ((x, z) => treadAt(level, x, z, heightAt(level, x, z))), SK.strike);
   const B = sk.bow;
   if (B) {
     // the string drawn to the cheek, snapping forward on release

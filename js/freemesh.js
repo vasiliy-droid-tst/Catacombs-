@@ -6,6 +6,7 @@ import { matsOf, lavaMat, iceMats, LOOKS, makeTorch, makeGlow, boneMeshes, skull
 import { SKYTOP, ABYSS, random, noise } from './free.js';
 import { buildProps, onePiece } from './props.js';
 import { trapMeshes } from './trapfx.js';
+import { stepsOf } from './steps.js';
 
 const NET = 0.5, TILE = 17, ROWS = 6;       // metres between points of the sheets; a mesh for every 17 m
 const ROUGHS = new Set(['earth', 'cave', 'tufa', 'basalt', 'ice']);
@@ -193,14 +194,10 @@ function* yardWalls(F, W, sheet, strip, us, box) {
 function* stairSteps(scene, M, W, F, zone, meshes, us) {
   const S = {}, sheetOf = (l, part) => S[l + '|' + part] ||= new Sheet(), quad = (A, B, C, D, n, s, k) => { const u = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]) * k, v = Math.hypot(D[0] - A[0], D[1] - A[1], D[2] - A[2]) * k, i = [[A, 0, 0], [B, u, 0], [C, u, v], [D, 0, v]].map(([p, a, b]) => s.v(null, p[0], p[1], p[2], n, a, b)); s.i.push(i[0], i[1], i[2], i[0], i[2], i[3]); };
   for (const t of [...W.stairs, ...(W.stairDecks || [])]) {
-    if (t.zone !== zone) continue; const P = t.P, l = t.look, k = us(l), wide = t.edge ? 0.02 : 0.35;
-    // points a short way apart, then one step for every 17 cm down
-    const pts = []; for (let i = 0; i + 1 < P.length; i++) for (let j = 0; j < 8; j++) pts.push(P[i].map((v, m) => v + (P[i + 1][m] - v) * j / 8)); pts.push(P[P.length - 1]);
-    let i = 0; while (i < pts.length - 1) {
-      let j = i + 1; while (j < pts.length - 1 && Math.abs(pts[j][3] - pts[i][3]) < 0.17 && Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]) < 1.6) j++;
-      const a = pts[i], b = pts[j], dh = b[3] - a[3], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; i = j; if (Math.abs(dh) < 0.1) continue;
+    if (t.zone !== zone) continue; const l = t.look, k = us(l);
+    for (const { hi, lo, dx, dz, w, y } of stepsOf(t)) {
       // (from its front edge a little way under the next one up)
-      const dx = (b[0] - a[0]) / L * Math.sign(-dh), dz = (b[1] - a[1]) / L * Math.sign(-dh), [hi, lo] = dh < 0 ? [a, b] : [b, a], y = (a[3] + b[3]) / 2, w = (a[2] + b[2]) / 2 + wide, sx = dz * w, sz = -dx * w, bx = hi[0] - dx * 0.25, bz = hi[1] - dz * 0.25, d = 0.42;
+      const sx = dz * w, sz = -dx * w, bx = hi[0] - dx * 0.25, bz = hi[1] - dz * 0.25, d = 0.42;
       const v = (x, z, s, y) => [x + sx * s, y, z + sz * s], top = sheetOf(l, 'floor'), side = sheetOf(l, 'wall');
       quad(v(bx, bz, -1, y), v(bx, bz, 1, y), v(lo[0], lo[1], 1, y), v(lo[0], lo[1], -1, y), [0, 1, 0], top, k);
       quad(v(lo[0], lo[1], -1, y), v(lo[0], lo[1], 1, y), v(lo[0], lo[1], 1, y - d), v(lo[0], lo[1], -1, y - d), [dx, 0, dz], side, k);
