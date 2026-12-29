@@ -95,7 +95,7 @@ the bat drops to the floor and crawls. They live everywhere, but swarm in the ro
 the edge and one rears out of the water, mouth open, and lunges. They never leave the water: step back onto dry rock
 and shoot. Cut off the tail and it can barely swim.
 
-**Armoured** skeletons, zombies, goblins, orcs, brutes, raiders, archers and ghouls appear from floor 3 on (more often the deeper you go).
+**Armoured** skeletons, zombies, goblins, orcs, brutes, raiders, archers and ghouls appear from floor 4 on (more often the deeper you go).
 A helmet and breastplate soak up most of a blow and wear down as you hit them; sparks fly and the plate clangs.
 A stab (sword lunge) finds the gaps best, a shotgun blast next; bolts mostly glance off. Once a plate breaks it falls away.
 
@@ -343,8 +343,14 @@ Chosen on the start screen (in co-op the host's choice counts for everyone):
 | Nightmare | ×2 | ×1.6 |
 | **Ultra Nightmare** | **×3** | **×2** |
 
+**Deeper is harder.** On top of that, every floor is a little harder than the one above. The dead grow tougher and hit harder with
+every floor (on floor 1 they have 85% of their health and 80% of their strength, floor 4 is about even, floor 9 +25% and +16%,
+floor 14 +50% and +38%), there are more of them, their bands are larger, and new kinds join one or two at a time: goblins, spiders
+and raiders on floor 2, orc bands and archers on 3, ghouls on 4, armour from 4, brutes and bloaters on 6, necromancers on 7. The first
+Golden Knight has 1,800 health, the next (floor 10) 2,520, the one on floor 15 3,240, and each is quicker than the last.
+
 Health covers every part, so limbs take longer to cut off too, and it applies to the great foes as well (the
-Golden Knight has 7,200 health on Ultra Nightmare, before the extra for more players). Armour is unchanged.
+first Golden Knight has 5,400 health on Ultra Nightmare, before the extra for more players). The difficulty leaves armour as it is.
 The difficulty shows at the top right during play and on the end screen. Best records (deepest floor and treasure,
 boss-rush rounds) are kept separately for each difficulty, and the start screen shows the ones for the difficulty you pick.
 
@@ -578,6 +584,7 @@ js/brain.js      the optional leader of the bots and the monsters: a local AI mo
 js/items.js      everything you can carry: weights, values, the Pack, hunger and torch rules, loot tables
 js/floors.js     builds the graveyard and each floor below the old catacombs from the expedition's seed: rooms, tunnels, stairs, the dead, loot
 js/rooms.js      the kinds of rooms: their walls, height, light and what stands in them (no Babylon)
+js/danger.js     how dangerous each floor is: how many of the dead, which kinds, how tough, how hard they hit (no Babylon)
 js/world.js      lays floors 6 and deeper out, five at a time, as one map with stairwells between (no Babylon)
 js/land.js       builds the floor ahead a few milliseconds a frame, and takes down the ones you left
 js/props.js      models of the things in the rooms: barrels, bookcases, altars, bars, crystals, mushrooms
@@ -594,6 +601,7 @@ js/textures.js   procedural stone, rock, earth, cave rock, grass, gravel, ripple
 js/audio.js      synthesised sound with a stone-hall reverb
 vendor/babylon.js  the whole of Babylon.js 9.40.0 and its glTF loader, bundled into one file
 tests/zones-test.js  `npm test`: damage rules, map connectivity, collision
+tests/danger.js  `gjs -m tests/danger.js`: every floor must be a little harder than the one above
 ```
 
 To rebuild `vendor/peerjs.js`: `npx esbuild tools/peerjs-entry.js --bundle --format=esm --minify --outfile=vendor/peerjs.js`.

@@ -63,11 +63,11 @@ function oldCatacombs() {
       { ...R(47, 72, 1.6, { h: -6.55 }), edge: 1.8 }] };
 }
 const MEN = [
-  [34, 15, 'skeleton'], [38, 24, 'skeleton'], [34, 33, 'zombie'], [25, 42, 'skeleton'], [32, 48, 'skeleton'], [28, 49, 'skeleton'], [22, 45, 'spider'],
-  [9, 55, 'goblin'], [12, 54, 'goblin'], [14, 58, 'goblin'], [8, 62, 'orc'], [22, 72, 'spider'],
-  [52, 44, 'zombie'], [62, 28, 'skeleton', 1], [74, 34, 'skeleton', 1], [73, 28, 'zombie'], [64, 35, 'bat'], [71, 32, 'bat'], [86, 20, 'brute'],
-  [66, 56, 'bowman'], [60, 62, 'bandit'], [62, 60, 'bandit'], [40, 60, 'goblin'], [38, 62, 'goblin'], [42, 61, 'orc'], [55, 78, 'zombie'], [33, 72, 'zombie'], [44, 74, 'lurker'], [52, 66, 'bat'], [58, 69, 'bat'],
-  [61, 106, 'bandit'], [66, 107, 'bowman'], [68, 105, 'bandit'], [40, 93, 'ghoul'], [24, 93, 'brute'],
+  [34, 15, 'skeleton'], [38, 24, 'skeleton'], [34, 33, 'zombie'], [25, 42, 'skeleton'], [22, 45, 'spider'],
+  [9, 55, 'goblin'], [12, 54, 'goblin'], [14, 58, 'goblin'],
+  [62, 28, 'skeleton'], [74, 34, 'zombie'], [64, 35, 'bat'], [71, 32, 'bat'], [86, 20, 'skeleton'],
+  [60, 62, 'bandit'], [62, 60, 'bandit'], [55, 78, 'zombie'], [44, 74, 'lurker'], [52, 66, 'bat'],
+  [64, 106, 'orc'], [40, 93, 'goblin'],
 ];
 const LOOT = [[12.5, 11.5, 'urn'], [31, 16.2, 'urn'], [23.6, 48.5, 'chest'], [35, 43, 'urn'], [6, 56, 'remains'], [15, 53, 'chest'], [76, 34, 'urn'], [60, 26, 'urn'], [87.5, 24, 'chest'], [85, 19.5, 'urn'], [47, 72, 'chest'], [65, 63, 'remains'], [30, 80, 'urn'], [71, 106, 'chest'], [57, 105, 'remains'], [21, 97, 'chest'], [20, 93, 'urn']];
 
@@ -191,10 +191,9 @@ function dressStairs(hand, w, mid, rand, block) {
 // ------------------------------------------------------------------ who and what waits there
 function yardFolk({ cells, rand, lay, near }) {
   const g = cells[1].filter(q => q.ch === 'y'), ri = n => Math.floor(rand() * n), monsters = [], loot = [], used = [];
-  const place = (kind, n, min, where = () => true) => { for (let k = 0, m = 0; k < 500 && m < n; k++) { const q = g[ri(g.length)]; if (q.d < min || !where(q) || used.some(u => Math.hypot(u.c - q.c, u.r - q.r) < 3)) continue; used.push(q); monsters.push({ c: q.c, r: q.r, kind }); m++; } };
-  place('zombie', 5, 16); place('skeleton', 3, 20);
-  for (let k = 0; k < 200; k++) { const q = g[ri(g.length)]; if (q.d < 32 || used.some(u => Math.hypot(u.c - q.c, u.r - q.r) < 4)) continue; for (const [a, b] of [[0, 0], [2, 1]]) { const p = near(q.c + a + 0.5, q.r + b + 0.5); if (p) monsters.push({ ...p, kind: 'bandit' }); } break; }
-  place('bat', 3, 20, q => q.c > 58);
+  const place = (kind, n, min, where = () => true) => { for (let k = 0, m = 0; k < 500 && m < n; k++) { const q = g[ri(g.length)]; if (q.d < min || !where(q) || used.some(u => Math.hypot(u.c - q.c, u.r - q.r) < 6)) continue; used.push(q); monsters.push({ c: q.c, r: q.r, kind }); m++; } };
+  place('zombie', 4, 16); place('skeleton', 4, 20);
+  place('bat', 2, 20, q => q.c > 58);
   loot.push(lay(80.6, 19.6, 'chest', 1)); for (let k = 0, n = 0; k < 300 && n < 7; k++) { const q = g[ri(g.length)]; if (q.d < 9) continue; loot.push(lay(q.c + rand(), q.r + rand(), n < 5 ? 'urn' : 'remains', 1)); n++; }
   return { monsters, loot };
 }

@@ -3,7 +3,7 @@
 import { Shape, round, oval, tube, noise, random, clamp } from './free.js';
 import { rollLoot } from './items.js';
 import { PROP, KINDS, PALETTE } from './rooms.js';
-import { band, ARMOURABLE } from './floors.js';
+import { ARMOURABLE, armour, band, budget as dangerOf, kinds, mage, threat } from './danger.js';
 
 const STEEP = 1, ROOM = 0.42;
 export const mix = (a, b, t) => a + (b - a) * t, ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
@@ -188,18 +188,20 @@ export function stretch(w, S, rand, floors, shafts) {
   w.parts = parts; w.zones = zones; w.start = parts[0].start; w.yaw = floors[0].yaw;
 }
 // (depth: as floors.js counts it, one behind the floor's number)
-export function lowFolk({ cells, rand, near, lay, dist }, l, depth) {
+// (less: danger already there, in the water)
+export function lowFolk({ cells, rand, near, lay, dist }, l, depth, less = 0) {
   const all = cells[l.zone], E = l.rooms[0], d0 = dist(E.x, E.z), g = all.filter(q => q.d - d0 > 9), ri = (a, b) => a + Math.floor(rand() * (b - a + 1)), monsters = [], used = [], camps = [];
-  const far = (q, l_, m) => l_.every(u => Math.hypot(u.c - q.c, u.r - q.r) >= m), hold = (q, kind) => { used.push(q); monsters.push({ c: q.c, r: q.r, kind, armored: ARMOURABLE.has(kind) && rand() < Math.max(0, (depth - 2) * 0.07) }); };
-  const want = Math.round(5 + depth * 2.2 + all.length / (l.cave ? 330 : 450)); let necros = 0;
-  for (let k = 0, men = rand() < 0.5; k < 600 && monsters.length < want * 0.45; k++) {
+  const floor = depth + 1, total = dangerOf(floor) - less, odds_ = armour(floor); let danger = 0;       // (depth: as the loot counts it, one behind the floor's number)
+  const far = (q, l_, m) => l_.every(u => Math.hypot(u.c - q.c, u.r - q.r) >= m), hold = (q, kind) => { used.push(q); monsters.push({ c: q.c, r: q.r, kind, armored: ARMOURABLE.has(kind) && rand() < odds_ }); danger += threat(kind, monsters[monsters.length - 1].armored, floor); };
+  let necros = 0;
+  for (let k = 0, men = rand() < 0.5; k < 600 && danger < total * 0.45; k++) {
     const q = g[ri(0, g.length - 1)]; if (!q) break; if (q.ch !== '.' || q.d - d0 < 24 || !far(q, camps, k > 300 ? 15 : 24)) continue;
-    const who = band(rand, depth, men, men && depth >= 3 && rand() < 0.4 + depth * 0.06), spots = all.filter(p => p.ch === '.' && Math.hypot(p.c - q.c, p.r - q.r) < 5 && Math.abs(p.d - q.d) < 8).sort((a, b) => Math.hypot(a.c - q.c, a.r - q.r) - Math.hypot(b.c - q.c, b.r - q.r)), at = [];
+    const who = band(rand, floor, men, men && mage(rand, floor)), spots = all.filter(p => p.ch === '.' && Math.hypot(p.c - q.c, p.r - q.r) < 5 && Math.abs(p.d - q.d) < 8).sort((a, b) => Math.hypot(a.c - q.c, a.r - q.r) - Math.hypot(b.c - q.c, b.r - q.r)), at = [];
     for (const p of spots) if (at.length < who.length && far(p, at, 2) && far(p, used, 2)) at.push(p); if (at.length < who.length) continue;
     who.forEach((kind, i) => hold(at[i], kind)); camps.push(q); men = !men;
   }
-  const odds = Object.entries({ skeleton: 4, zombie: 3, spider: 1.6 + depth * 0.1, ghoul: 1 + depth * 0.15, archer: 1.3, bloater: depth >= 3 ? 0.9 : 0, necro: depth >= 4 ? 0.45 : 0, bat: l.cave ? 2.6 : 1.2 }), sum = odds.reduce((a, [, v]) => a + v, 0);
-  for (let k = 0; k < 2000 && monsters.length < want; k++) { const q = g[ri(0, g.length - 1)]; if (!q) break; if (q.d - d0 < 15 || q.ch !== '.' || !far(q, used, 3)) continue; let r = rand() * sum; const kind = odds.find(([, v]) => (r -= v) <= 0)?.[0] || 'skeleton'; if (kind === 'necro' && ++necros > 2) continue; hold(q, kind); }
+  const odds = Object.entries(kinds(floor, l.cave)), sum = odds.reduce((a, [, v]) => a + v, 0);
+  for (let k = 0; k < 2000 && danger < total; k++) { const q = g[ri(0, g.length - 1)]; if (!q) break; if (q.d - d0 < 15 || q.ch !== '.' || !far(q, used, 3)) continue; let r = rand() * sum; const kind = odds.find(([, v]) => (r -= v) <= 0)?.[0] || 'skeleton'; if (kind === 'necro' && ++necros > 2) continue; hold(q, kind); }
   // chests in the rooms (always one by the way on), urns along the tunnels, the remains of those who came before
   const loot = []; l.rooms.forEach((o, i) => { if (i !== 1 && (!i || rand() > 0.6)) return; for (let k = 0; k < 40; k++) { const a = rand() * 6.28, r = o.R * (0.3 + rand() * 0.5), x = o.x + Math.cos(a) * r, z = o.z + Math.sin(a) * r, p = lay(x, z, 'chest', depth); if (p && Math.hypot(p.c + 0.5 - x, p.r + 0.5 - z) < 1.6) { loot.push(p); break; } } });
   const some = (kind, n, min) => { for (let k = 0; k < 400 && n; k++) { const q = all[ri(0, all.length - 1)]; if (!q) break; if (q.ch !== '.' || q.d - d0 < min || !far(q, loot, 3)) continue; loot.push(lay(q.c + 0.3 + rand() * 0.4, q.r + 0.3 + rand() * 0.4, kind, depth)); n--; } };

@@ -12,6 +12,7 @@ import { Smooth } from './smooth.js';
 import { Land } from './land.js';
 import { makeWorld, partAt, stretchOf } from './world.js';
 import { makeFreeWorld } from './freeplan.js';
+import { grow, boss as bossOf } from './danger.js';
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
 import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, WEAPON_ITEM, loadSpeed, rollLoot, weightOf, valueOf } from './items.js';
 import { buildContainer } from './loot.js';
@@ -1120,7 +1121,7 @@ function raiseNext(near) {
   if (!making) {
     const a = [...awake.values()].find(q => q.queue.length); if (!a) return false;
     let b = 0, bd = 1e9; a.queue.forEach((k, i) => { const c = cellCenter(k.c, k.r), d = Math.hypot(c.x - near.x, c.z - near.z); if (d < bd) { bd = d; b = i; } });
-    const [k] = a.queue.splice(b, 1), c = cellCenter(k.c, k.r), opts = { armored: k.armored, yaw: k.yaw };
+    const [k] = a.queue.splice(b, 1), c = cellCenter(k.c, k.r), deep = land.world.zones[Math.floor(k.id / 1000)]?.depth || 1, opts = { armored: k.armored, yaw: k.yaw, ...(k.kind === 'knight' ? bossOf(deep) : grow(deep)) };
     if (k.kind === 'knight') opts.hpScale = bossScale();
     making = { k, it: skeletonSteps(scene, M, c.x, c.z, heightAt(level, c.x, c.z), k.id, glow, k.kind, opts) };
   }
@@ -2185,7 +2186,7 @@ function flushEvents() {
     if (e.type === 'hurtPlayer') {
       const p = e.target || player;
       if (p.dead) continue;
-      e.dmg = Math.max(1, Math.round(e.dmg * D().dmg));        // the difficulty
+      e.dmg = Math.max(1, Math.round(e.dmg * D().dmg * (e.from?.power || 1)));        // the difficulty, and how deep it lives
       const blk = e.unblockable ? null : shieldBlocks(p, e.at || e.from);
       if (blk) {
         // the shield takes it: a little gets through, unless it was timed perfectly (then the attacker reels;
@@ -2208,7 +2209,7 @@ function flushEvents() {
       // everything else: sounds and sights on every screen; the host also acts on the ones that need it
       const w = { k: e.type, sk: e.sk.id };
       for (const f of ['o', 'v', 'x', 'z', 'spots', 'act', 'dmg', 'target']) if (e[f] !== undefined) w[f] = e[f];
-      if (e.type === 'raise') for (const [x, z] of e.spots) spawnMonster('skeleton', x, z, { raisedBy: e.sk.id, rise: true, yaw: Math.random() * 6.28 });
+      if (e.type === 'raise') for (const [x, z] of e.spots) spawnMonster('skeleton', x, z, { raisedBy: e.sk.id, rise: true, yaw: Math.random() * 6.28, hp: e.sk.tough || 1, power: e.sk.power || 1 });
       if (e.type === 'burst') { burst(e.sk); continue; }
       playSkEvent(e.type, e.sk, w);
       out.push(w);

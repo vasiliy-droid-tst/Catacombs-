@@ -122,8 +122,16 @@ export function* skeletonSteps(scene, M, x, z, h, id, glow, kind = 'skeleton', o
   sk.root.name = 'sk' + id; sk.root.setEnabled(true);
   if (sk.rig) { const own = boneUp(scene, 'sk' + id, sk.rig); for (const m of sk.skins) m.skeleton = own; sk.root.onDisposeObservable.addOnce(() => own.dispose()); for (const m of [sk.body3, sk.body3far]) if (m) m.material = bodyMat(scene, bodyKind(kind), id % 4); }
   if (sk.st.human) dress(sk, id);
+  toughen(sk, opts);
   place(sk);
   return sk;
+}
+// how strong the floor makes it (danger.js): hp for its health (every part of it), power for its blows (main.js: flushEvents)
+function toughen(sk, { hp = 1, power = 1 }) {
+  const B = sk.body; sk.power = power; sk.tough = hp; if (hp === 1) return;
+  B.hp = B.max.body = Math.round(B.hp * hp); if (sk.boss) return;
+  for (const z of Object.keys(B.parts)) { B.max[z] = Math.round(B.max[z] * hp); B.parts[z].hp = B.max[z]; }
+  if (B.armor) for (const z in B.armor) B.armor[z] = B.max.armor[z] = Math.round(B.armor[z] * hp);
 }
 function buildSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}) {
   if (!eyeMat) {
@@ -146,7 +154,7 @@ function buildSkeleton(scene, M, x, z, h, id, glow, kind = 'skeleton', opts = {}
     B.hp = B.max.body = Math.round(B.hp * hpMul);
     if (!st.boss) for (const z of Object.keys(B.parts)) { B.max[z] = Math.round(B.max[z] * hpMul); B.parts[z].hp = B.max[z]; }
   }
-  if (st.boss) { sk.poise = 0; sk.phase2 = false; sk.tier = opts.tier || 0; sk.body.hp = sk.body.max.body = Math.round(sk.body.hp * (opts.hpScale || 1)); }
+  if (st.boss) { sk.poise = 0; sk.phase2 = false; sk.tier = opts.tier || 0; sk.body.hp = sk.body.max.body = Math.round(sk.body.hp * (opts.hpScale || 1)); toughen(sk, opts); }
   const root = new TransformNode('sk' + id, scene);
   sk.root = root;
   if (st.scale) root.scaling.setAll(st.scale);

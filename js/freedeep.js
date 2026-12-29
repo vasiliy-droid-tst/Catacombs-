@@ -3,6 +3,7 @@
 // from the seed; every cave floor has one great place in the middle (its heart). Zones as in world.js: floors odd, stairs even.
 import { Shape, round, tube, noise, random } from './free.js';
 import { FLOOR_NAMES } from './floors.js';
+import { threat } from './danger.js';
 import { mix, VAULT, CAVE, TEAL, VIOLET, BLUE, WARM, warren, dressing, dressWarren, dropRocks, settle, stretch, lowFolk, shaftRail, budget } from './freekit.js';
 
 const W = 224, H = 262, COLD = [0.32, 0.6, 1], LANTERN = [1, 0.66, 0.32];
@@ -136,7 +137,7 @@ function dressStairs(hand, w, mid, block) {
 
 // ------------------------------------------------------------------ who and what waits there
 function caveFolk(at, l, heart, depth, S) {
-  const f = lowFolk(at, l, depth), o = l.rooms.find(q => q.heart), { rand, near, lay } = at, P = spin(o);
+  const eels = [...heart.pools, ...l.pools].reduce((n, p) => n + (p.deep || 0), 0), f = lowFolk(at, l, depth, eels * threat('lurker', false, depth + 1)), o = l.rooms.find(q => q.heart), { rand, near, lay } = at, P = spin(o);
   // something lives in the deep water
   for (const p of [...heart.pools, ...l.pools]) for (let k = 0; k < (p.deep || 0); k++) { const cx = (p.box[0] + p.box[2]) / 2, cz = (p.box[1] + p.box[3]) / 2, r = (p.box[2] - p.box[0]) / 2 * 0.55, a = rand() * 6.28 + k * 3.1, q = near(cx + Math.cos(a) * r, cz + Math.sin(a) * r); if (q && S.water(q.c + 0.5, q.r + 0.5) - S.ground(q.c + 0.5, q.r + 0.5) > 0.5) f.monsters.push({ c: q.c, r: q.r, kind: 'lurker' }); }
   // the treasure of the great place
