@@ -119,6 +119,7 @@ export function parseMap(rows = MAP, extra = {}) {
     }
   }
   Object.assign(level.ramps, extra.ramps);
+  if (extra.stairs) level.stairs = extra.stairs;
   return level;
 }
 
@@ -164,7 +165,7 @@ export function waterDepth(level, x, z) {
 // height of a cell's ceiling at one of its corners, given the floor there: the upper halls and the crypt share one
 // roof, the cavern has its own lower one, a ramp down to it slopes its roof with the floor, the ledge has only sky
 export function ceilAt(level, c, r, floorH) {
-  if (level.free) { const x = (c + 0.5) * CELL, z = (r + 0.5) * CELL; return level.free.sky(x, z) > 0 ? SKY : level.free.roof(x, z); }
+  if (level.free) { const x = (c + 0.5) * CELL, z = (r + 0.5) * CELL; return level.free.sky(x, z) > 0 ? level.free.ground(x, z) + SKY : level.free.roof(x, z); }
   const ch = charAt(level, c, r), up = liftAt(level, c, r);
   if (isLedge(ch) || OPEN.has(ch)) return SKY + up;
   const own = level.roof ? level.roof[r * level.W + c] : NaN;

@@ -6,6 +6,7 @@ import { zoneAt, CELL } from './map.js';
 import { awakeFor } from './world.js';
 
 const KEEP = 4;         // seconds a piece stands after nobody needs it
+const SOON = 45;        // metres from the stairs: the floor at their other end starts going up already
 const LIT = 36;         // metres: wall torches further off than this give no light (the murk hides them anyway)
 
 export class Land {
@@ -21,7 +22,7 @@ export class Land {
   step(s) {
     const { scene } = this, src = { meshes: scene.meshes, lights: scene.lights, ps: scene.particleSystems, nodes: scene.transformNodes }, was = {};
     for (const k in src) was[k] = new Set(src[k]);
-    const r = s.it.next();
+    scene.quietLights = true; let r; try { r = s.it.next(); } finally { scene.quietLights = false; }
     for (const k in src) { for (const o of src[k]) if (!was[k].has(o)) s.bits[k].add(o); }
     if (r.done) s.done = true;
   }
@@ -32,9 +33,9 @@ export class Land {
     for (const t of b.torches) t.zone = z;
     // each light reaches only the walls near it, so no surface needs more than a handful of lights: the new lights...
     const all = [...built.meshes, ...b.meshes];
-    for (const t of b.torches) { t.light.excludedMeshes = [...all.filter(m => far(t, m)), ...this.held]; yield; }
+    for (const t of b.torches) { shun(t.light, [...all.filter(m => far(t, m, level.free)), ...this.held], true); yield; }
     // ... and the ones already burning, against the new walls
-    for (const t of built.torches) { t.light.excludedMeshes.push(...b.meshes.filter(m => far(t, m))); yield; }
+    for (const t of built.torches) { shun(t.light, b.meshes.filter(m => far(t, m, level.free))); yield; }
     built.meshes.push(...b.meshes); built.torches.push(...b.torches); built.stairs.push(...b.stairs);
     this.litT = 0;
     this.hooks.ready?.(z);
@@ -50,7 +51,7 @@ export class Land {
     for (const n of s.bits.nodes) if (!n.isDisposed()) n.dispose();
     forgetFlames(s.bits.ps);
     // the lights left standing forget the walls that went
-    if (!quick) for (const t of built.torches) this.jobs.push(() => { if (built.torches.includes(t)) t.light.excludedMeshes = t.light.excludedMeshes.filter(m => !ms.has(m)); });
+    if (!quick) for (const t of built.torches) this.jobs.push(() => { for (const m of ms) t.light.shuns?.delete(m); });
   }
   // every frame: where you are, and how many milliseconds may go into it
   tick(dt, x, z, ms = 5) {
@@ -58,28 +59,41 @@ export class Land {
     const { level } = this, here = zoneAt(level, Math.floor(x / CELL), Math.floor(z / CELL)), t0 = performance.now();
     if (here) this.here = here;
     const need = awakeFor(this.world, this.here), q = this.world.zones[this.here];
+    // near the stairs, the floor beyond them too
+    if (q && !q.link) for (const d of [1, -1]) { const s = this.world.zones[this.here + d], e = s?.ends; if (e && s[d > 0 ? 'to' : 'from'] && Math.hypot(x - e[d > 0 ? 0 : 2], z - e[d > 0 ? 1 : 3]) < SOON) need.push(this.here + 2 * d); }
     // the piece you stand in first, then the way you are going
     need.sort((a, b) => Math.abs(a - this.here) - Math.abs(b - this.here) || b - a);
     for (const k of need) this.want(k);
     if (!this.has(this.here)) this.now(this.here);
     for (const s of [...this.slots.values()]) if (!need.includes(s.z) && (s.off += dt) > KEEP) { this.drop(s.z); break; }
     // near the bottom (or the top) of the stairs the floor there has to be ready
-    if (q?.link) { const gx = (q.to.oc) * CELL, near = gx - x < 12 ? q.to.zone : x - (q.from.oc + q.from.W) * CELL < 9 ? q.from.zone : 0; if (near && !this.has(near)) ms = Math.max(ms, 16); }
+    if (q?.ends) { const [ax, az, bx, bz] = q.ends, near = Math.hypot(x - bx, z - bz) < 14 ? q.to.zone : Math.hypot(x - ax, z - az) < 12 ? q.from.zone : 0; if (near && !this.has(near)) ms = Math.max(ms, 16); }
+    else if (q?.link) { const gx = (q.to.oc) * CELL, near = gx - x < 12 ? q.to.zone : x - (q.from.oc + q.from.W) * CELL < 9 ? q.from.zone : 0; if (near && !this.has(near)) ms = Math.max(ms, 16); }
     const todo = need.map(k => this.slots.get(k)).filter(s => !s.done);
     for (const s of todo) while (!s.done && performance.now() - t0 < ms) this.step(s);
     while (this.jobs.length && performance.now() - t0 < ms) this.jobs.shift()();
+    // a floor beyond the stairs stands ready, but rock hides it: it is not drawn and its torches stay dark until you are on the stairs
+    if (level.free) for (const s of this.slots.values()) if (s.done) { const hide = Math.abs(s.z - this.here) > 1; if (hide && !s.hid) { s.hid = [...s.bits.meshes].filter(m => !m.isDisposed() && !m.parent && m.isEnabled(false)); for (const m of s.hid) m.setEnabled(false); s.dark = [...s.bits.nodes].filter(n => !n.isDisposed() && !n.parent && n.isEnabled(false)); for (const n of s.dark) n.setEnabled(false); this.litT = 0; } else if (!hide && s.hid) { for (const m of [...s.hid, ...s.dark]) if (!m.isDisposed()) m.setEnabled(true); s.hid = null; this.litT = 0; } }
     // which torches cast light: the near ones (at most two change in a frame)
     if ((this.litT -= dt) <= 0) {
       let n = 0;
-      for (const t of this.built.torches) { const on = Math.hypot(t.pos.x - x, t.pos.z - z) < LIT; if (t.light.isEnabled() !== on) { t.light.setEnabled(on); if (++n >= 2) break; } }
+      for (const t of this.built.torches) { const on = Math.hypot(t.pos.x - x, t.pos.z - z) < (level.free ? 30 : LIT) && !(level.free && t.zone && Math.abs(t.zone - this.here) > 1); if (t.light.isEnabled() !== on) { t.light.setEnabled(on); if (++n >= 2) break; } }
       if (!n) this.litT = 0.5;
     }
   }
 }
-function far(t, m) {
+// what a light must not reach, as a set: the engine asks this for every object and every light, and searching its own
+// lists (light.excludedMeshes) took most of the time a new floor needed
+function shun(light, list, fresh = false) {
+  if (!light.shuns) { light.shuns = new Set(); const own = light.canAffectMesh; light.canAffectMesh = function (m) { return !this.shuns.has(m) && own.call(this, m); }; }
+  if (fresh) light.shuns = new Set(list); else for (const m of list) light.shuns.add(m);
+  if (!light.isEnabled()) return;
+  if (fresh) light._resyncMeshes(); else for (const m of list) m._resyncLightSource(light);
+}
+function far(t, m, free) {
   if (t.skip?.(m)) return true;
   const bb = m.getBoundingInfo().boundingBox;
   const cx = Math.max(bb.minimumWorld.x, Math.min(t.pos.x, bb.maximumWorld.x)), cz = Math.max(bb.minimumWorld.z, Math.min(t.pos.z, bb.maximumWorld.z));
   // (floors lie side by side: a light must not shine through the rock into the next one, only a little way past the join)
-  return Math.hypot(cx - t.pos.x, cz - t.pos.z) > (m.zone === t.zone ? t.light.range : t.glow || t.moon ? 0 : 4);
+  return Math.hypot(cx - t.pos.x, cz - t.pos.z) > (m.zone === t.zone ? t.light.range : free && !t.moon ? 8 : t.glow || t.moon ? 0 : 4);
 }

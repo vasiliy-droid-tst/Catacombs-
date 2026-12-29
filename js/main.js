@@ -10,7 +10,7 @@ import { moveBody, settle, blocked } from './physics.js';
 import { levelMats, prepareLooks, makeFlame, setFlameQuality } from './level.js';
 import { Land } from './land.js';
 import { makeWorld, partAt, stretchOf } from './world.js';
-import { makeFreeWorld } from './free.js';
+import { makeFreeWorld } from './freeplan.js';
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
 import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, WEAPON_ITEM, loadSpeed, rollLoot, weightOf, valueOf } from './items.js';
 import { buildContainer } from './loot.js';
@@ -152,9 +152,9 @@ function nightTick(outK, dt) {
   const want = outK >= 0 && floor.surface ? 0.35 + 0.65 * outK : 0;
   nightK += (want - nightK) * Math.min(1, dt * 3);
   if (!want && nightK < 0.002) nightK = 0;
-  hemi.intensity = (freeMode ? 0.15 : 0.1) + 0.42 * nightK;
+  hemi.intensity = (level.free ? 0.15 : 0.1) + 0.42 * nightK;
   Color3.LerpToRef(NIGHT.lamp, NIGHT.moon, nightK, hemi.diffuse);
-  scene.fogDensity = (freeMode ? 0.038 : 0.08) - 0.042 * nightK * (freeMode ? 0.3 : 1);
+  scene.fogDensity = level.free ? 0.038 - 0.014 * nightK : 0.08 - 0.042 * nightK;
   Color3.LerpToRef(NIGHT.murk, NIGHT.fog, nightK, scene.fogColor);
   scene.clearColor.set(scene.fogColor.r, scene.fogColor.g, scene.fogColor.b, 1);
 }
@@ -690,12 +690,16 @@ const mirrors = MIRRORS.map((m, i) => {
     const eye = MeshBuilder.CreateSphere('mirrorSkullEye', { diameter: 0.04, segments: 4 }, scene);
     eye.parent = skull; eye.position.set(sx * 0.032, 0.0, -0.068); eye.material = M.dark; eye.isPickable = false;
   }
-  return { pos, home: pos.clone(), normal, half: m.w / 2, glass, dull, tex, holder, inReach, on: null, at: 0, next: [] };
+  return { pos, home: pos.clone(), normal, face: n, tall: m.h, half: m.w / 2, glass, dull, tex, holder, inReach, on: null, at: 0, next: [] };
 });
 // the mirrors hang in the old catacombs, wherever in the stretch that floor lies
 function hangMirrors() {
-  const p = !freeMode && land.world.parts.find(q => q.depth === 2); mirrorZone = p ? p.zone : 0;
-  if (p) for (const m of mirrors) { m.pos.set(m.home.x + p.oc * CELL, m.home.y + p.lift, m.home.z + p.or * CELL); m.holder.position.copyFrom(m.pos); m.tex.mirrorPlane = Plane.FromPositionAndNormal(m.pos, m.normal.scale(-1)); }
+  const p = land.world.parts.find(q => q.depth === 2), own = land.world.mirrors; mirrorZone = p ? p.zone : 0;
+  if (p) mirrors.forEach((m, i) => {
+    const q = own?.[i], n = q ? [q.nx, q.nz] : m.face; m.normal.set(n[0], 0, n[1]); m.holder.rotation.y = Math.atan2(-n[0], -n[1]);
+    if (q) m.pos.set(q.x, q.h + 0.45 + m.tall / 2, q.z); else m.pos.set(m.home.x + p.oc * CELL, m.home.y + p.lift, m.home.z + p.or * CELL);
+    m.holder.position.copyFrom(m.pos); m.tex.mirrorPlane = Plane.FromPositionAndNormal(m.pos, m.normal.scale(-1));
+  });
 }
 // only a mirror you are near and in front of renders its reflection; the rest show dull glass
 let mirrorZone = 0;
@@ -945,9 +949,8 @@ const MY_ZONES = { head: 40, torso: 100, armL: 40, armR: 40, legL: 40, legR: 40 
 let woundHp = 100;
 // deathmatch round (null in co-op and solo): { rule: 'respawn' | 'last', score: Map(id → { k, d }) }. See setMode.
 let dm = null;
-let freeMode = false;      // the test level without squares (free.js)
 let rushMode = false;      // the boss rush: the great foes one after another in the Proving Ground
-const modeName = () => freeMode ? 'free' : dm ? dm.rule : rushMode ? 'rush' : 'coop';
+const modeName = () => dm ? dm.rule : rushMode ? 'rush' : 'coop';
 let rush = null;           // its rounds: { round, wait, cleared }
 // friendly fire in co-op (the host's choice): 'bots' (bots' shots and blows hurt players and players' hurt bots),
 // 'all' (anyone hurts anyone on their side), 'off'. A friendly blow does part of its damage and counts no kill.
@@ -1000,7 +1003,7 @@ function flowFor(p) {
 // elsewhere: the dry cells nearest the stairs you came down, two to a cell
 let spawnCells = null;
 const spawnFor = id => {
-  if (land.world?.spots) return land.world.spots[id % land.world.spots.length];
+  const own = floor.part?.spots; if (own) return own[id % own.length];
   if (dm) return dmSpawns()[(id * 3) % dmSpawns().length];
   if (!spawnCells) {
     const d = flowField(level, level.start.c, level.start.r, 8), cs = [], z = zoneAt(level, level.start.c, level.start.r);
@@ -1018,7 +1021,7 @@ function newGame(seed = null) {
   const s = { x: 0, z: 0 };
   player = { id: myId, x: s.x, z: s.z, h: 0, r: P.radius, solid: true, vx: 0, vz: 0, vy: 0, hp: P.hp, dead: false, bob: 0, stepT: 0, shake: 0, reload: 0, recoil: 0, revive: 0,
     weapon: player?.weapon || 'bow', boltKind: player?.boltKind || 'bolt', swordMode: player?.swordMode || 'slash', swingKind: 'slash', swing: 0, swung: true, swap: 0, blocking: false, blockT: 0, shieldKick: 0, lean: 0, leanOff: 0, yaw: 0, torch: !BOTH_HANDS.has(player?.weapon), torchBack: BOTH_HANDS.has(player?.weapon), torchK: 1, litT: 0, shells: GUN.shells, gunReload: 0, pumpN: PUMP.tube, chambered: true, rackT: 0, rackDue: 0, loading: false, loadT: 0, mag: RIFLE.mag, magReload: 0, rackR: 0, bloom: 0, pmag: PISTOL.mag, pReload: 0, slideT: 0, slideLock: false, wounds: Object.fromEntries(Object.keys(ZONES).map(k => [k, 0])),
-    pack: new Pack(dm ? {} : rushMode || freeMode ? { ...RUSH_KIT } : savedOutfit()), food: 100, torchFuel: TORCH_BURN, regen: 0, hungerSaid: 0 };
+    pack: new Pack(dm ? {} : rushMode ? { ...RUSH_KIT } : savedOutfit()), food: 100, torchFuel: TORCH_BURN, regen: 0, hungerSaid: 0 };
   woundHp = P.hp; drawMe();
   for (const rp of remotes.values()) {
     Object.assign(rp, { hp: P.hp, dead: false, revive: 0, blk: 0, torch: true, litT: 0 });
@@ -1027,7 +1030,7 @@ function newGame(seed = null) {
   bots().forEach((b, i) => { b.bot.slot = i; });
   makeSelf();
   rush = rushMode ? { round: 0, wait: 3.5, cleared: 0 } : null;
-  enterFloor(rushMode ? 0 : freeMode ? 2 : 1, run.seed);
+  enterFloor(rushMode ? 0 : 1, run.seed);
   readyWeapon();
   stats = { t: 0, shots: 0, swings: 0, hits: 0, heads: 0, severed: 0, kills: 0, blocks: 0 };
   lastTarget = null;
@@ -1053,12 +1056,12 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   for (const it of debris?.items || []) it.node.dispose();
   for (const b of stuck.splice(0)) b.dispose();
   for (const it of fireBolts) putOut(it);
-  const alone = !exped() || depth === 0 || freeMode, first = alone ? depth : stretchOf(depth), key = `${freeMode ? 'free' : ''}${seed}:${first}:${alone}`;
+  const alone = !exped() || depth === 0, first = alone ? depth : stretchOf(depth), key = `${seed}:${first}:${alone}`, free = !alone && first === 1;      // floors 1 to 5: no squares (freeplan.js)
   setLoot([]);
   if (landKey !== key) {
     landKey = key;
-    setCell(freeMode ? 1 : 3);
-    const w = freeMode ? makeFreeWorld(seed) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra);
+    setCell(free ? 1 : 3);
+    const w = free ? makeFreeWorld(seed) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra);
     land.close();
     for (const k of Object.keys(level)) delete level[k];
     Object.assign(level, fresh, { world: w, style: 'brick' });
@@ -1400,8 +1403,7 @@ const bandage = () => { if (!exped()) return; if (!useItem('bandage') && !player
 // hunger and the burning torch, every tick
 function supplyTick(dt, running) {
   if (!exped() || player.dead || state === 'camp') return;
-  if (freeMode && !player.freeEnd) { const e = level.world?.end || level.free.end; if (e && Math.hypot(player.x - e.x, player.z - e.z) < 5) { player.freeEnd = true; logLine('You found the shrine: this is the end of the test level. Look round as long as you like.'); } }
-  if (rushMode || freeMode) { player.food = 100; player.torchFuel = TORCH_BURN; if ((player.hudT = (player.hudT || 0) - dt) <= 0) { player.hudT = 0.5; updateHUD(); } return; }
+  if (rushMode) { player.food = 100; player.torchFuel = TORCH_BURN; if ((player.hudT = (player.hudT || 0) - dt) <= 0) { player.hudT = 0.5; updateHUD(); } return; }
   player.food = Math.max(0, player.food - HUNGER.per * dt * (running ? HUNGER.run : 1));
   player.regen += player.food > HUNGER.regenAbove && player.hp < P.hp ? HUNGER.regen * dt : player.food <= 0 ? -HUNGER.starve * dt : 0;
   if (Math.abs(player.regen) >= 1) { const n = Math.trunc(player.regen); player.regen -= n; healMe(n); }
@@ -1623,7 +1625,7 @@ $('campGo').onclick = () => {
   arrived();
 };
 // solo, host and guests alike: an expedition starts at the camp, a deathmatch straight in
-const enterGame = () => { if (exped() && !rushMode && !freeMode) openCamp(); else begin(); };
+const enterGame = () => { if (exped() && !rushMode) openCamp(); else begin(); };
 
 const allPlayers = () => [player, ...remotes.values()];
 const world = () => { const players = allPlayers(); return { level, player, players, flowFor, others: [...players, ...skeletons], events, debris, t: stats.t, raised: nec => skeletons.filter(s => s.raisedBy === nec.id && !s.body.dead).length }; };
@@ -2633,10 +2635,9 @@ function cycleBolt() {
   showWeapon();
   logLine(player.boltKind === 'fire' ? 'Fire bolts' : 'Plain bolts');
 }
-$('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; readName(); syncBots(); rushWanted = freeWanted = false; startRound(); };
+$('go').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; readName(); syncBots(); rushWanted = false; startRound(); };
 // the test level without squares: alone or with bots
-$('freeBtn').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; readName(); syncBots(); rushWanted = false; freeWanted = true; startRound(); };
-$('rushBtn').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; readName(); syncBots(); rushWanted = true; freeWanted = false; startRound(); };
+$('rushBtn').onclick = () => { if (net) { net.close(); net = null; clearRemotes(); } myId = 0; readName(); syncBots(); rushWanted = true; startRound(); };
 $('modeSel').value = localStorage.getItem('cata.mode') || 'coop';
 // showing where everyone is: on by default in co-op, off in a deathmatch (the host can change it)
 const revealDefault = () => { $('revealBox').checked = localStorage.getItem('cata.reveal.' + $('modeSel').value) !== null ? localStorage.getItem('cata.reveal.' + $('modeSel').value) === '1' : $('modeSel').value === 'coop'; };
@@ -2648,11 +2649,10 @@ $('restart1').onclick = () => { if (isGuest()) return; startRound(); };
 $('retry').onclick = () => startRound();
 $('again').onclick = () => startRound();
 // solo or host: start a fresh round (and bring guests along)
-let rushWanted = false, freeWanted = false;
+let rushWanted = false;
 function startRound() {
   setDiff($('diffSel').value);
-  freeMode = freeWanted && !net;
-  setMode(freeMode ? 'coop' : rushWanted && !net ? 'rush' : party() ? $('modeSel').value : 'coop');     // the Boss rush button counts with bots along too
+  setMode(rushWanted && !net ? 'rush' : party() ? $('modeSel').value : 'coop');     // the Boss rush button counts with bots along too
   reveal = !party() || $('revealBox').checked;
   newGame();
   if (net) net.send({ t: 'start', mode: modeName(), reveal, seed: run.seed, ff: ffMode, diff });
@@ -2721,7 +2721,7 @@ function tick(dt) {
     let speed = player.blocking ? P.walk * SHIELD.slow : cmd.sprint && cmd.forward > 0 && !player.crouch ? P.run : P.walk;
     if (player.crouch) speed *= CROUCH.speed;
     if (player.aiming) speed = Math.min(speed, P.walk) * AIM.speed;
-    if (exped() && !rushMode && !freeMode) speed *= loadSpeed(player.pack.weight());      // a heavy pack slows you
+    if (exped() && !rushMode) speed *= loadSpeed(player.pack.weight());      // a heavy pack slows you
     // wading: knee-deep water slows you, waist-deep more (and no running)
     const wade = player.h < heightAt(level, player.x, player.z) + 0.3 ? waterDepth(level, player.x, player.z) : 0;
     if (wade > 0) speed = (wade > 0.7 ? Math.min(speed, P.walk) * 0.55 : speed * 0.72);
@@ -2974,7 +2974,7 @@ function render(dt, cmd) {
   // the open night beyond the ledge (only drawn when you are near it) and the water's slow ripples
   // (in the graveyard the sky is always there: full out under it, a little from inside the mausoleum)
   const under = !land.world?.zones[land.here] || !!land.world.zones[land.here].link;
-  const outK = under ? 0 : floor.surface ? (isOpen(charAt(level, Math.floor(player.x / CELL), Math.floor(player.z / CELL))) ? 1 : 0.3) : nearLedge(player.x, player.z);
+  const outK = under ? 0 : floor.surface ? ((level.free ? level.free.sky(player.x, player.z) > 0 : isOpen(charAt(level, Math.floor(player.x / CELL), Math.floor(player.z / CELL)))) ? 1 : 0.3) : nearLedge(player.x, player.z);
   outside.root.setEnabled(outK > 0);
   if (outK > 0) outside.follow(camera.position);
   nightTick(under ? -1 : outK, dt);
@@ -3063,7 +3063,7 @@ setState('menu');
 // ready: wait until every shader has compiled once, then enable the start button
 scene.executeWhenReady(() => {
   $('loading').hidden = true;
-  $('go').disabled = false; $('go').textContent = 'Play alone'; $('rushBtn').disabled = $('freeBtn').disabled = false;
+  $('go').disabled = false; $('go').textContent = 'Play alone'; $('rushBtn').disabled = false;
   for (const id of ['hostBtn', 'joinBtn']) $(id).disabled = false;
   drawBots();
 });
@@ -3832,7 +3832,7 @@ window.__cata = {
   takeItem, dropItem, giveItem, enterGame, get campPack() { return campPack; },
   // monsters, blood and the boss rush (tests)
   botShoot, botBlow, canHurt, get ffMode() { return ffMode; }, setFF: m => { ffMode = m; },
-  spawnMonster, blood, get rush() { return rush; }, get shots() { return shots; }, startFree: () => { freeWanted = true; startRound(); }, get freeMode() { return freeMode; }, startRush: () => { rushWanted = true; startRound(); }, startRound, bossScale,
+  spawnMonster, blood, get rush() { return rush; }, get shots() { return shots; }, startRush: () => { rushWanted = true; startRound(); }, startRound, bossScale,
 };
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

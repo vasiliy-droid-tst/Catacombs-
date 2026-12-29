@@ -17,7 +17,7 @@
 //
 // It runs on the host like the rest of the dead; guests pose it from the snapshot (state, attack, poise, phase).
 import { Color3 } from '../vendor/babylon.js';
-import { cellOf, cellCenter, DIRS, lineOfSight } from './map.js';
+import { wayOn, lineOfSight } from './map.js';
 import { moveBody, settle } from './physics.js';
 
 const angleDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -185,10 +185,7 @@ export function updateBoss(sk, dt, world, target) {
     let want = face;
     if (!(sees && dist < 9)) {
       const flow = world.flowFor(p);
-      const { c, r } = cellOf(sk.x, sk.z);
-      let best = null, bestD = flow[r]?.[c] ?? Infinity;
-      for (const d of DIRS) { const v = flow[r + d.dr]?.[c + d.dc]; if (v !== undefined && v < bestD) { bestD = v; best = d; } }
-      if (best) { const cc = cellCenter(c + best.dc, r + best.dr); want = Math.atan2(cc.x - sk.x, cc.z - sk.z); }
+      const next = wayOn(level, flow, sk.x, sk.z); if (next) want = Math.atan2(next.x - sk.x, next.z - sk.z);
     } else if (dist > 4.5 && dist < 7.5 && sk.cd > 0) want = face + 0.6 * Math.sin(sk.t * 0.7);
     turn(want);
     if (dist > 3.2 || !sees) {

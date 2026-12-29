@@ -19,9 +19,9 @@ export const FLOOR_NAMES = { surface: 'The old graveyard', first: 'The old catac
   burrow: 'Rock and soil', grotto: 'The drowned caves', hall: 'The Gilded Hall', rush: 'The Proving Ground' };
 // monsters that the map characters can't spell (the newer kinds, and armoured versions of the old) are listed apart:
 // spawns: [{ c, r, kind, armored, yaw }]
-const ARMOURABLE = new Set(['skeleton', 'zombie', 'goblin', 'orc', 'brute', 'bandit', 'bowman', 'archer', 'ghoul']);
+export const ARMOURABLE = new Set(['skeleton', 'zombie', 'goblin', 'orc', 'brute', 'bandit', 'bowman', 'archer', 'ghoul']);
 // war bands and gangs: who marches together (the dead and the beasts are scattered about, each on its own)
-function band(rand, depth, men, mage) {
+export function band(rand, depth, men, mage) {
   const ri = (a, b) => a + Math.floor(rand() * (b - a + 1)), out = [];
   if (men) { for (let i = ri(1, depth > 5 ? 3 : 2); i > 0; i--) out.push('bandit'); out.push('bowman'); if (mage) out.push('sorcerer'); else out.push('bandit'); }
   else { for (let i = ri(2, 3); i > 0; i--) out.push('goblin'); out.push('orc'); if (depth >= 5 && rand() < 0.5) out.push('orc'); if (depth >= 3 && rand() < 0.12 + depth * 0.05) out.push('brute'); }

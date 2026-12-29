@@ -42,6 +42,11 @@ class Kit {
   }
 }
 const MAKE = {
+  tomb: k => {      // a stone coffin: a plinth, panelled sides, a heavy lid with somebody asleep on it
+    k.box(0, 0.06, 0, 1.36, 0.12, 2.56, STONE); k.box(0, 0.46, 0, 1.08, 0.7, 2.26, STONE); k.box(0, 0.88, 0, 1.24, 0.14, 2.44, STONE); k.box(0, 0.98, 0, 1.06, 0.07, 2.26, STONE);
+    for (const e of [-1, 1]) for (const z of [-0.72, 0, 0.72]) k.box(e * 0.55, 0.46, z, 0.04, 0.46, 0.5, [0.27, 0.26, 0.24]);
+    k.ball(0, 1.06, -0.78, 0.13, STONE, { sy: 0.9 }); k.box(0, 1.05, -0.02, 0.42, 0.13, 1.2, STONE); k.box(0, 1.03, 0.82, 0.3, 0.1, 0.5, STONE); k.box(0, 1.13, -0.05, 0.05, 0.03, 0.95, [0.27, 0.26, 0.24]); k.box(0, 1.13, -0.34, 0.24, 0.03, 0.05, [0.27, 0.26, 0.24]);
+  },
   barrel: k => k.barrel(0, 0, 0),
   crate: k => k.crate(0, 0, 0, 0.74, (k.rand() - 0.5) * 0.3),
   stack: k => { k.crate(0, 0, 0, 0.82); k.crate(0.03, 0.82, 0.02, 0.62, (k.rand() - 0.5) * 0.7); },
@@ -107,13 +112,13 @@ function bars(k, hx) { const n = Math.round(hx * 2 / 0.19); for (let i = 0; i <=
 
 export function* buildProps(scene, level, zone, M, matsOf) {
   mats(scene);
-  const patches = new Map(), rand = rng(977 + zone); let n = 0;
+  const patches = new Map(), rand = rng(977 + zone);
   for (const p of level.world.props) {
     if (p.zone !== zone || !MAKE[p.t]) continue;
     const id = Math.floor(p.x / PATCH) + ',' + Math.floor(p.z / PATCH); if (!patches.has(id)) patches.set(id, new Kit(scene, rand));
     const k = patches.get(id), y = heightAt(level, p.x, p.z), s = p.t === 'bonepillar' ? 1 : Math.abs(p.s);
     k.m = Matrix.Scaling(s, s, s).multiply(Matrix.RotationY(p.yaw)).multiply(Matrix.Translation(p.x, y, p.z));
-    if (++n % 3 === 0) yield;
+    yield;
     MAKE[p.t](k, p, p.t === 'bonepillar' ? ceilAt(level, Math.floor(p.x / CELL), Math.floor(p.z / CELL), y) - y : 0);
   }
   const meshes = [];

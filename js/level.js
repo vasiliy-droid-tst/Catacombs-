@@ -797,6 +797,13 @@ export function boneMeshes(scene, x, y, z, rand, count, spread = 0.25) {
   return out;
 }
 
+// a lamp that starts dark. A new light normally goes round every object in the scene, checking each against every other
+// light; while a floor goes up beside you (scene.quietLights, land.js) nothing needs it yet, so it is made unseen
+function lamp(name, pos, scene) {
+  if (!scene.quietLights) return new PointLight(name, pos, scene);
+  const all = scene.meshes; scene.meshes = [];
+  try { const l = new PointLight(name, pos, scene); l.setEnabled(false); return l; } finally { scene.meshes = all; }
+}
 export function makeTorch(scene, t, M, i) {
   const root = new TransformNode('torch' + i, scene);
   const y = t.h + 1.9;
@@ -812,7 +819,7 @@ export function makeTorch(scene, t, M, i) {
   stick.parent = root; stick.position.set(0, 0.08, 0.31); stick.rotation.x = 0.25; stick.material = M.wood;
   for (const m of [plate, arm, cup, stick]) m.isPickable = false;
   const flamePos = Vector3.TransformCoordinates(new Vector3(0, 0.33, 0.36), root.computeWorldMatrix(true));
-  const light = new PointLight('torchLight' + i, flamePos.add(new Vector3(t.nrm.x * 0.25, 0, t.nrm.z * 0.25)), scene);
+  const light = lamp('torchLight' + i, flamePos.add(new Vector3(t.nrm.x * 0.25, 0, t.nrm.z * 0.25)), scene);
   light.diffuse = new Color3(1, 0.58, 0.26);
   light.specular = new Color3(0.4, 0.25, 0.1);
   light.intensity = 1.5;
@@ -823,7 +830,7 @@ export function makeTorch(scene, t, M, i) {
 
 // a room's own light: a colour hanging in the air (candles, mushrooms, crystals, cold fire), or a fire in a brazier
 export function makeGlow(scene, level, q, i) {
-  const y = heightAt(level, q.x, q.z), pos = new Vector3(q.x, y + q.y, q.z), light = new PointLight('roomLight' + i, pos, scene);
+  const y = heightAt(level, q.x, q.z), pos = new Vector3(q.x, y + q.y, q.z), light = lamp('roomLight' + i, pos, scene);
   light.diffuse = new Color3(...q.color); light.specular = light.diffuse.scale(0.35); light.intensity = q.k; light.range = q.range || 12;
   const out = { light, pos, base: q.k, seed: i * 9.7, glow: true };
   if (q.flicker) out.flame = makeFlame(scene, new Vector3(q.x, y + 1.05, q.z), 2);

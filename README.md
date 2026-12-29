@@ -208,13 +208,14 @@ shells, rifle and pistol rounds, rations, torches, bandages and tonics. Everythi
 slow down (at 40 kg you are down to 70% speed, and can carry no more). Your last outfit is remembered. A weapon left
 at camp cannot be used below, and its ammo counts only if you packed it.
 
-**Floors.** Floor 1 is above ground: **the old graveyard**, a walled yard at night under the moon, with crooked
+**Floors.** Floor 1 is above ground: **the old graveyard**, a walled hilltop at night under the moon, with crooked
 headstones, crosses, stone sarcophagi, dead trees and broken walls. Lamps burn at the gate and on the walls; the dead
-wander among the graves and bats circle overhead. The way down is inside the mausoleum at the far end.
+wander among the graves and bats circle overhead. The way down is inside the domed mausoleum at the top of the path.
 
 **One connected world.** The floors down to the next Gilded Hall lie side by side in one map, each deeper than the last, joined by
-square stairwells you really walk: down round the walls, and back up whenever you like. Nothing loads on the way: the next floor is
-built while you are on the stairs. What you killed stays dead and what you emptied stays empty when you come back. Only past a great
+stairs you really walk, down and back up whenever you like. The first five have no squares at all: bending tunnels, round rooms,
+a deep shaft with a spiral stair. From floor 6 on the rooms are square and the stairs run round square wells. Nothing loads on the way: the next floor is
+built while you walk towards it. What you killed stays dead and what you emptied stays empty when you come back. Only past a great
 foe do you leave for the next five floors.
 
 **Rooms.** Every room has its own kind, its own walls and its own light: painted chapels with pews and an altar, ossuaries walled with
@@ -554,8 +555,9 @@ On a phone, use the browser's **Add to Home screen** to install it like an app.
 index.html, style.css  page, HUD and menus
 js/main.js       scene, player, crossbow, HUD, game loop
 js/map.js        the level grid (one character per 3 m cell), heights, pathfinding, line of sight
-js/free.js       the test level without squares: one smooth shape (distance to the walls, floor and roof height everywhere), its plan, monsters and loot
-js/freemesh.js   builds the rock, walls, water, pillars and props of that level
+js/free.js       floors without squares: one smooth shape (distance to the walls, floor and roof height everywhere)
+js/freeplan.js   floors 1 to 5: graveyard, old catacombs, burial tunnels, crypts, Gilded Hall; monsters, loot, furniture (no Babylon)
+js/freemesh.js   builds the rock, walls, stairs, water, pillars and graves of those floors
 js/physics.js    grid collision for the player and skeletons (no Babylon: can run on a co-op host)
 js/zones.js      hit-zone damage rules (no Babylon)
 js/rig.js        the players' skeleton: mixes the recorded movements, builds the bending skin
@@ -572,7 +574,7 @@ js/brain.js      the optional leader of the bots and the monsters: a local AI mo
 js/items.js      everything you can carry: weights, values, the Pack, hunger and torch rules, loot tables
 js/floors.js     builds the graveyard and each floor below the old catacombs from the expedition's seed: rooms, tunnels, stairs, the dead, loot
 js/rooms.js      the kinds of rooms: their walls, height, light and what stands in them (no Babylon)
-js/world.js      lays five floors out as one map with stairwells between (no Babylon)
+js/world.js      lays floors 6 and deeper out, five at a time, as one map with stairwells between (no Babylon)
 js/land.js       builds the floor ahead a few milliseconds a frame, and takes down the ones you left
 js/props.js      models of the things in the rooms: barrels, bookcases, altars, bars, crystals, mushrooms
 js/texgen.js     the rooms' stone, fresco, bone, marble and wood pictures; js/texwork.js works them out in the background
