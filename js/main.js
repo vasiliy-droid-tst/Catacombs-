@@ -2794,6 +2794,7 @@ function netTick() {
   } else net.send({ t: 'p', p: me });
 }
 
+const _upM = new Matrix();
 function render(dt, cmd) {
   time += dt;
   const bob = Math.sin(player.bob) * 0.035, sway = Math.cos(player.bob * 0.5) * 0.02;
@@ -2808,6 +2809,8 @@ function render(dt, cmd) {
     camera.position.set(player.x + Math.cos(input.yaw) * lo + Math.sin(input.yaw) * ef, eyeH - lo * lo * (myEyes().lean[0] + (myEyes().lean[1] - myEyes().lean[0]) * player.crouchK), player.z - Math.sin(input.yaw) * lo + Math.cos(input.yaw) * ef);
     camera.rotation.set(input.pitch + shake, input.yaw + shake * 0.5, player.dead ? 0.6 : sway * 0.3 - (player.lean || 0) * LEAN.roll);
   }
+  // (the engine works out which way is up only when the roll changes: standing still, an old one stayed and the view tilted as you looked round)
+  Matrix.RotationYawPitchRollToRef(camera.rotation.y, camera.rotation.x, camera.rotation.z, _upM); Vector3.TransformNormalFromFloatsToRef(0, 1, 0, _upM, camera.upVector);
   // held items: sway with steps, kick back when firing, hide the bolt while reloading
   const swapDip = player.swap > 0 ? Math.sin(player.swap / 0.3 * Math.PI) * 0.25 : 0;
   held.position.set(sway * 0.6, bob * 0.5 - player.recoil * 0.02 - swapDip, -player.recoil * 0.08);
