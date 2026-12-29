@@ -235,6 +235,19 @@ On PC the game plays fullscreen with the keyboard locked (Chrome and Edge), so C
 forward) reaches the game instead of closing the tab. Turn it off in the pause menu. Other browsers ask before
 closing or reloading the tab mid-game, and browser shortcuts like Ctrl+S or Ctrl+D are blocked while you play.
 
+### Duels
+From behind (third person) you can fight one foe at a time, up close:
+
+- **Lock on** (**Z** or the middle mouse button; LOCK on the phone): the camera stays on the nearest foe before you, marked with an orange
+  arrow, and you circle round it. Shots without aiming go at it. Flick the view sideways for the next foe; press again to let go. When it
+  falls, the next one close by is taken.
+- **Hop**: locked on, jump with a direction: left or right hops sideways, back flips backwards. Blows and arrows miss you in the air. It
+  costs a little stamina. What bursts from the ground still hurts.
+- **Flurry**: hop at the very moment a blow comes down, and that foe slows to a crawl for about two seconds (the great foes a little
+  less). Strike: you dash up to it and hit twice as fast. In co-op only that foe slows down, not your partners.
+- **Whirl**: hold the attack until you are ready, then let go: a blow all round you, at up to eight foes. It takes about a quarter of
+  your stamina.
+
 ### Climbing
 Walk against a rock wall, a cliff or the wall of a stair shaft and keep pushing: after a moment you take hold of it.
 
@@ -345,6 +358,9 @@ switches either way by hand.
 | Torch away / light it | T | TORCH (tap) |
 | Fire bolts / plain bolts | Mouse wheel while aiming the crossbow, or B | BOLT |
 | Sword: slash / stab | Mouse wheel while holding the shield up, or B | SLASH |
+| Lock on to a foe | Z or middle mouse button | LOCK |
+| Hop out of the way (locked on) | Space + A, D or S | JUMP + stick left, right or back |
+| Whirl | hold the attack, let go | hold SWING, let go |
 | First / third person | V | 3RD / 1ST |
 | Map on / off | Tab or M | MAP button |
 | Open / take / go down the stairs | F | USE |
@@ -657,6 +673,7 @@ js/bossfx.js     what they throw at you: marks that burst (water, fire, rock), w
 js/blood.js      sprays, splats, wounds and pools
 js/ragdoll.js    ragdolls for the fallen (points and sticks), and kicking them
 js/level.js      builds walls (brick, rough earth, wet cave rock), niches, ribs, timber, the graveyard, water, cliffs, decor and torches from the grid
+js/duel.js       lock-on, hops, flurry, whirl: the numbers and rules
 js/climb.js      climbing: what can be climbed, stamina, rock shelves
 js/outside.js    the night outside the ledge: sky, moon, mountains, valley
 js/textures.js   procedural stone, rock, earth, cave rock, grass, gravel, ripple, bone, flame, cobweb, wood, leather, metal and cloth textures

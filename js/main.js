@@ -15,6 +15,7 @@ import { makeFreeWorld } from './freeplan.js';
 import { grow, boss as bossOf } from './danger.js';
 import { bossFx } from './bossfx.js';
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
+import { DUEL, pickFoe, blowFalls, ROUND } from './duel.js';
 import { CLIMB, canClimb, climbStep, surface, floorUnder, addShelves } from './climb.js';
 import { armourMats } from './armour-model.js';
 import { SLOTS, ARMOUR, wornCode, wornOf, armourCut, armourSlow, hasPower, armoured, rollArmour } from './armour.js';
@@ -572,7 +573,7 @@ function applyModelScale() {
 // first or third person (V, or the VIEW button on the phone); remembered on each device
 let view3 = localStorage.getItem('cata.view2') !== '1';      // (from behind, unless you chose otherwise)
 function setView(v) {
-  view3 = !!v; localStorage.setItem('cata.view2', view3 ? '3' : '1'); input.anyRun = view3;
+  view3 = !!v; localStorage.setItem('cata.view2', view3 ? '3' : '1'); input.anyRun = view3; if (player && !view3) player.lock = null;
   selfAv?.setLayer(view3 ? MAIN_LAYER : SELF_LAYER);
   // the torch light leaves the camera and follows your body
   torchLight.parent = view3 ? null : camera;
@@ -584,7 +585,7 @@ function setView(v) {
   $('tView').textContent = view3 ? '1ST' : '3RD'; $('view3Box').checked = view3;
   document.body.classList.toggle('view3', view3);
 }
-let camDist = TP.dist; const camAt = new Vector3(0, -999, 0);
+let camDist = TP.dist; const camAt = new Vector3(0, -999, 0); let lockK = 0;
 // in third person your back is turned to your own torch: a soft light from the camera lights only your body
 const selfFill = new PointLight('selfFill', new Vector3(0.4, 0.5, 0), scene);
 selfFill.parent = camera; selfFill.diffuse = new Color3(0.85, 0.7, 0.55); selfFill.specular = new Color3(0.15, 0.12, 0.1);
@@ -884,7 +885,7 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   automap.reset(); automap.loot = loot;
   // everyone at the foot of the stairs, facing into the floor
   const sp = spawnFor(myId);
-  Object.assign(player, { x: sp.x, z: sp.z, h: heightAt(level, sp.x, sp.z), vx: 0, vz: 0, vy: 0, mantle: null, climb: null, stam: 1, letGo: 0, slickT: 0, push: 0 });
+  Object.assign(player, { x: sp.x, z: sp.z, h: heightAt(level, sp.x, sp.z), vx: 0, vz: 0, vy: 0, mantle: null, climb: null, stam: 1, letGo: 0, slickT: 0, push: 0, lock: null, dodge: null, dash: null, flurry: null, charge: 0, whirl: false });
   const st = built.stairs.find(q => !q.down);
   input.yaw = st ? Math.atan2(st.nx, st.nz) : part.f.yaw ?? Math.PI / 2; input.pitch = 0.05; player.face = input.yaw;
   land.tick(0, player.x, player.z, 0);
@@ -1532,7 +1533,8 @@ function eyePos() { const f = eyeFwd(player.crouchK || 0); return new Vector3(pl
 function shotFrom(dir, range) {
   const cam = camera.globalPosition;
   if (!view3) return { origin: cam.clone(), dir };
-  const eye = eyePos();
+  const eye = eyePos(), L = player.lock;
+  if (L && !player.aiming) { const d = new Vector3(L.x, L.h + chestOf(L), L.z).subtract(eye); return { origin: eye, dir: d.normalize() }; }
   const skip = Math.max(0, Vector3.Dot(eye.subtract(cam), dir));
   const o = cam.add(dir.scale(skip));
   const hit = scene.pickWithRay(new Ray(o, dir, range), shotPred);
@@ -1599,10 +1601,12 @@ function swingSword() {
   // too late for a perfect block
   if (player.blocking) { player.blocking = false; player.noPerfect = true; }
   player.swingKind = strokeOf(player.weapon, player.swordMode);
-  player.swing = attackOf(player.weapon, player.swingKind).time; player.swung = false; stats.swings++; player.swingT = time;
+  player.whirl = false; player.swing = attackOf(player.weapon, player.swingKind).time; player.swung = false; stats.swings++; player.swingT = time;
   sound.swing();
   if (net) net.send({ t: 'swing', id: myId, k: player.swingKind === 'stab' ? 1 : 0 });
 }
+// how high above its feet the middle of a foe is
+const chestOf = f => f.kind === 'spider' ? 0.45 : f.kind === 'bat' ? 0.2 : 1.1 * (f.st?.scale || 1);
 const angleOf = d => Math.atan2(Math.sin(d), Math.cos(d));
 // third person: which way a blow goes that you strike towards `yaw`: at the nearest foe within reach, not too far off that way
 function strikeAt(yaw) {
@@ -1615,10 +1619,64 @@ function strikeAt(yaw) {
   }
   return best ?? yaw;
 }
+// ------------------------------------------------------------------ duels (the rules: duel.js)
+const foesOf = () => [...skeletons.filter(k => !k.body.dead && k.state !== 'dormant'), ...[...remotes.values()].filter(r => !r.dead && canHurt(myId, r.id))];
+const seesFoe = f => lineOfSight(level, player.x, player.z, f.x, f.z);
+function toggleLock() {
+  if (player.dead) return; if (!view3) { logLine('Lock on: only seen from behind (V)'); return; }
+  player.lock = player.lock ? null : pickFoe(player, foesOf(), input.yaw, seesFoe); player.blindT = 0; player.flick = 0;
+  if (player.lock) sound.draw?.(); else input.yaw = player.camYaw ?? input.yaw;
+}
+// a hop to the side or a flip backwards; false: not now
+function hop(cmd, lx, lz) {
+  const H = DUEL.hop; if (!player.lock || !player.grounded || player.climb || stats.t < (player.hopT || 0) || player.stam < H.cost || player.winded) return false;
+  const back = cmd.forward < -0.4 && Math.abs(cmd.strafe) < 0.75, side = Math.abs(cmd.strafe) > 0.4; if (!back && !side) return false;
+  // (measured from the foe, so that hopping sideways goes round it)
+  const s = Math.sign(cmd.strafe), dx = back ? -lx : lz * s, dz = back ? -lz : -lx * s, v = back ? H.back : H.side;
+  player.dodge = { t: 0, dx: dx * v, dz: dz * v, back, past: new Set(skeletons.filter(k => k.state === 'strike' && k.struck).map(k => k.id)) };
+  player.vy = H.up; player.grounded = false; player.stam -= H.cost; player.restT = stats.t + 0.4; player.swing = 0; player.charge = 0; player.whirl = false; sound.jump(); return true;
+}
+function duelTick(dt, cmd) {
+  const L = player.lock, f = player.flurry;
+  if (L) {
+    const d = Math.hypot(L.x - player.x, L.z - player.z); player.blindT = seesFoe(L) ? 0 : (player.blindT || 0) + dt;
+    if (L.body ? L.body.dead : L.dead || !remotes.has(L.id)) { player.lock = pickFoe(player, foesOf().filter(k => Math.hypot(k.x - player.x, k.z - player.z) < 8), input.yaw, seesFoe); }
+    else if (d > DUEL.lose || player.blindT > DUEL.blind || !view3 || L.body && !skeletons.includes(L)) player.lock = null;
+  }
+  const h = player.dodge;
+  if (h) {
+    h.t += dt;
+    if (!h.won) { const sk = skeletons.find(k => !h.past.has(k.id) && blowFalls(k, h.from ||= { x: player.x, z: player.z, h: player.h })); if (sk) { h.won = true; startFlurry(sk); } }
+    if (h.t >= DUEL.hop.time && player.grounded || h.t > 1.2) { player.dodge = null; player.hopT = stats.t + DUEL.hop.wait; }
+  }
+  if (f) {
+    f.t -= dt; if (f.t <= 0 || f.sk.body.dead) { player.flurry = null; player.dash = null; document.body.classList.remove('flurry'); }
+    else if (cmd.firePressed && !player.dodge && isMelee(player.weapon) && Math.hypot(f.sk.x - player.x, f.sk.z - player.z) > DUEL.flurry.stop + 0.2) player.dash = { t: 0 };
+  }
+}
+function startFlurry(sk) {
+  const F = DUEL.flurry; player.flurry = { sk, t: sk.boss ? F.boss : F.time }; player.lock = sk; slowFoe(sk); if (isGuest()) net.send({ t: 'slow', sk: sk.id });
+  sound.block(true); document.body.classList.add('flurry'); logLine(player.flurried ? 'Flurry!' : 'Just in time: strike!'); player.flurried = true;
+}
+function slowFoe(sk) { sk.slowT = sk.boss ? DUEL.flurry.boss : DUEL.flurry.time; }
+// a blow held back: let go, and you whirl round
+function chargeTick(dt, cmd) {
+  const W = DUEL.whirl, can = view3 && isMelee(player.weapon) && player.weapon !== 'fist' && !player.climb && !player.blocking && !player.dodge && !player.flurry && player.swap <= 0 && !player.winded && player.stam > 0.02;
+  if (can && cmd.fire && player.swing <= 0) { player.charge = (player.charge || 0) + dt; if (player.charge > W.hold) { player.stam = Math.max(0, player.stam - W.drain * dt); player.restT = stats.t + 0.4; } return; }
+  const full = player.charge > W.hold; player.charge = 0;
+  if (full && can && !cmd.fire && player.stam >= W.cost * 0.5) { player.stam = Math.max(0, player.stam - W.cost); player.restT = stats.t + 0.6; swingSword(); player.whirl = player.swing > 0; }
+}
 // third person: leave the camera alone for a moment and it swings round behind you as you run (not when you run towards it)
 function followCam(dt, mx, mz, ml) {
   if (Math.abs(input.yaw - (player.camYaw ?? 9)) > 1e-4 || Math.abs(input.pitch - (player.camPitch ?? 9)) > 1e-4) player.lookT = stats.t;
-  if (stats.t - (player.lookT ?? 0) > TP.wait && !player.aiming && !player.blocking && player.swing <= 0) {
+  const L = player.lock;
+  if (L && !player.aiming) {
+    // it keeps the foe in view, over your shoulder; a flick to the side goes on to the next one
+    player.flick = (player.flick || 0) * Math.max(0, 1 - dt * 5) + (player.camYaw === undefined ? 0 : angleOf(input.yaw - player.camYaw));
+    if (Math.abs(player.flick) > 0.45) { const next = pickFoe(player, foesOf(), input.yaw, seesFoe, L, Math.sign(player.flick)); player.flick = 0; if (next) { player.lock = next; sound.draw?.(); } }
+    const d = Math.hypot(L.x - player.x, L.z - player.z), k = Math.min(1, dt * 7), tilt = Math.max(-0.35, Math.min(0.6, Math.atan2(player.h + TP.height - L.h - chestOf(L), Math.max(d, 1.5)) * 0.6 + 0.12));
+    input.yaw = (player.camYaw ?? input.yaw) + angleOf(Math.atan2(L.x - player.x, L.z - player.z) - (player.camYaw ?? input.yaw)) * k; input.pitch = (player.camPitch ?? input.pitch) + (tilt - (player.camPitch ?? input.pitch)) * k;
+  } else if (stats.t - (player.lookT ?? 0) > TP.wait && !player.aiming && !player.blocking && player.swing <= 0) {
     if (ml > 0.3 && !player.climb) input.yaw += Math.sin(Math.atan2(mx, mz) - input.yaw) * TP.swing * Math.min(1, Math.hypot(player.vx, player.vz) / P.run) * dt;
   }
   player.camYaw = input.yaw; player.camPitch = input.pitch;
@@ -1627,14 +1685,25 @@ function followCam(dt, mx, mz, ml) {
 function swordBlow() {
   // third person: the blade sweeps the way your body faces, from your eye
   const origin = view3 ? eyePos() : camera.globalPosition.clone();
-  const look = (x, y, z) => view3 ? new Vector3(x * Math.cos(player.face) + z * Math.sin(player.face), y, z * Math.cos(player.face) - x * Math.sin(player.face)).normalize() : camera.getDirection(new Vector3(x, y, z)).normalize();
+  // (and down, or up, at the foe before you: a goblin is only waist high)
+  let tip = 0;
+  if (view3 && !player.whirl) {
+    const away = k => Math.hypot(k.x - player.x, k.z - player.z);
+    const near = foesOf().filter(k => away(k) < 3.6 && Math.abs(angleOf(Math.atan2(k.x - player.x, k.z - player.z) - player.face)) < 0.5).sort((a, b) => away(a) - away(b))[0];
+    if (near) tip = Math.max(-0.5, Math.min(1.1, Math.atan2(origin.y - near.h - chestOf(near), Math.max(0.5, away(near)))));
+  }
+  const look = (x, y0, z0) => {
+    if (!view3) return camera.getDirection(new Vector3(x, y0, z0)).normalize();
+    const y = y0 * Math.cos(tip) - z0 * Math.sin(tip), z = z0 * Math.cos(tip) + y0 * Math.sin(tip);
+    return new Vector3(x * Math.cos(player.face) + z * Math.sin(player.face), y, z * Math.cos(player.face) - x * Math.sin(player.face)).normalize();
+  };
   const fwd = look(0, 0, 1);
   const pred = shotPred;
   let wallHit = null;
   const SW = attackOf(player.weapon, player.swingKind), item = WEAPON_ITEM[player.weapon], struck = new Set();
   // straight ahead first, then a little either side, then low (for crawlers); a stab: only along the point. A greatsword goes
   // on through to the next
-  const fan = SW.fan;
+  const fan = player.whirl ? ROUND : SW.fan, most = player.whirl ? DUEL.whirl.most : SW.most || 1;
   for (const [dy, dp] of fan) {
     const d = look(Math.sin(dy), -Math.sin(dp), Math.cos(dy) * Math.cos(dp));
     const pick = scene.pickWithRay(new Ray(origin, d, SW.reach), pred);
@@ -1645,7 +1714,7 @@ function swordBlow() {
       if (struck.has('p' + pid)) continue; struck.add('p' + pid);
       pvpHit(pid, SW.w, [[zone, SW.dmg]], fwd, pt);
       player.shake = Math.max(player.shake, 0.08);
-      if (struck.size < (SW.most || 1)) continue;
+      if (struck.size < most) continue;
       break;
     }
     if (pick.pickedMesh.metadata.pick === 'zone') {
@@ -1656,7 +1725,7 @@ function swordBlow() {
         net.send({ t: 'hit', w: SW.w, sk: sk.id, zone, dir: [fwd.x, fwd.y, fwd.z], pt: [pt.x, pt.y, pt.z] });
       } else authHit(myId, sk, zone, fwd, pt, SW.dmg, { w: SW.w });
       player.shake = Math.max(player.shake, 0.08);
-      if (struck.size < (SW.most || 1)) continue;
+      if (struck.size < most) continue;
       break;
     }
     if (dy === 0 && dp === 0) wallHit = pt;
@@ -1948,6 +2017,7 @@ function flushEvents() {
     if (e.type === 'hurtPlayer') {
       const p = e.target || player;
       if (p.dead) continue;
+      if (!e.unblockable && (p.dodge || e.from?.slowT > 0 && !e.missile)) continue;      // hopped out of the way; and a blow that missed so narrowly is spent
       e.dmg = Math.max(1, Math.round(e.dmg * D().dmg * (e.from?.power || 1)));        // the difficulty, and how deep it lives
       e.dmg = armoured(p.worn, e.dmg, { fire: e.fire || e.from?.kind === 'ember', lava: e.from?.kind === 'lava' });
       const blk = e.unblockable ? null : shieldBlocks(p, e.at || e.from);
@@ -2380,6 +2450,7 @@ input.onKey = code => {
     else if (code === 'Swap') cycleWeapon(1);
     else if (code === 'KeyT' || code === 'Torch') toggleTorch();
     else if (code === 'KeyV' || code === 'View') setView(!view3);
+    else if (code === 'KeyZ' || code === 'Lock') toggleLock();
     else if (code === 'KeyB' || code === 'Bolt') { if (isMelee(player.weapon)) cycleSword(); else cycleBolt(); }
     else if (code === 'Enter' || code === 'NumpadEnter') openChat();
     else if (code === 'KeyF') interact();
@@ -2457,7 +2528,7 @@ $('perfBox').onchange = e => perf.toggle(e.target.checked);
 $('zonesBox').onchange = e => { showZones = e.target.checked; showHitboxes(skeletons, showZones); };
 canvas.addEventListener('click', () => { if (state === 'playing' && !TOUCH && !input.locked) input.lock(); });
 if (TOUCH) {
-  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload'), bolt: $('tBolt'), jump: $('tJump'), view: $('tView') });
+  input.attachTouch({ stickZone: $('stickZone'), lookZone: $('lookZone'), stickBase: $('stickBase'), stickKnob: $('stickKnob'), fire: $('tFire'), lock: $('tLock'), block: $('tBlock'), swap: $('tSwap'), leanL: $('tLeanL'), leanR: $('tLeanR'), crouch: $('tCrouch'), torch: $('tTorch'), reload: $('tReload'), bolt: $('tBolt'), jump: $('tJump'), view: $('tView') });
 }
 addEventListener('resize', () => engine.resize());
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
@@ -2510,11 +2581,18 @@ function tick(dt) {
     // (from behind you see the weight of the body: it gathers speed, and stops sooner than it starts)
     const k = Math.min(1, (view3 ? ml > 0.15 ? TP.accel : TP.stop : P.accel) * dt);
     player.vx += (mx * speed - player.vx) * k; player.vz += (mz * speed - player.vz) * k;
+    if (player.charge > DUEL.whirl.hold) { player.vx *= 1 - 0.5 * k; player.vz *= 1 - 0.5 * k; }
+    if (player.dodge) { player.vx = player.dodge.dx; player.vz = player.dodge.dz; if (player.dodge.t > DUEL.hop.time * 0.8 && player.grounded) player.vx = player.vz = 0; }
+    else if (player.dash) {
+      const f = player.flurry?.sk, dx = f ? f.x - player.x : 0, dz = f ? f.z - player.z : 0, d = Math.hypot(dx, dz); player.dash.t += dt;
+      if (!f || d < DUEL.flurry.stop * (f.st?.scale || 1) || player.dash.t > 0.5) player.dash = null; else { player.vx = dx / d * DUEL.flurry.dash; player.vz = dz / d * DUEL.flurry.dash; }
+    }
     const wasX = player.x, wasZ = player.z;
     if (player.mantle) climbTick(dt);
     else if (player.climb) wallTick(cmd, dt, mx, mz);
     else {
-      if (cmd.jump && player.grounded) { player.vy = JUMP.v; player.grounded = false; sound.jump(); }
+      if (cmd.jump && player.lock && hop(cmd, ...(l => [l[0] / l[2], l[1] / l[2]])([player.lock.x - player.x, player.lock.z - player.z, Math.hypot(player.lock.x - player.x, player.lock.z - player.z) || 1]))) { /* hopped */ }
+      else if (cmd.jump && player.grounded) { player.vy = JUMP.v; player.grounded = false; sound.jump(); }
       moveBody(level, player, player.vx * dt, player.vz * dt, [...skeletons, ...remotes.values()]);
       const impact = stand(dt);
       if (impact > 4) { sound.land(); player.shake = 0.2; }
@@ -2539,13 +2617,17 @@ function tick(dt) {
       const melee = isMelee(player.weapon), way = ml > 0.15 ? Math.atan2(mx, mz) : player.face;
       if (cmd.firePressed && melee && player.swing <= 0) player.strikeYaw = strikeAt(player.blocking ? input.yaw : way);
       const look = player.aiming || player.blocking && player.swing <= 0 || !melee && (cmd.firePressed || cmd.fire || time - (player.firedT ?? -9) < 0.6);
-      const want = melee && (cmd.firePressed || player.swing > 0) ? player.strikeYaw ?? way : look ? input.yaw : way;
-      if (cmd.firePressed && melee) player.face = want;
+      const L = player.lock, foe = L && !player.aiming ? Math.atan2(L.x - player.x, L.z - player.z) : null;
+      if (foe !== null && cmd.firePressed) player.strikeYaw = foe;
+      const want = foe !== null && !player.running ? foe : melee && (cmd.firePressed || player.swing > 0) ? player.strikeYaw ?? way : look ? input.yaw : way;
+      if (player.whirl && player.swing > 0) player.face += Math.PI * 2 * dt / attackOf(player.weapon, player.swingKind).time * 1.0;
+      else if (cmd.firePressed && melee) player.face = want;
       else player.face += Math.max(-TP.turn * dt, Math.min(TP.turn * dt, angleOf(want - player.face)));
       followCam(dt, mx, mz, ml);
     }
     player.yaw = player.face;
-    if (cmd.firePressed && !player.climb) attack();
+    duelTick(dt, cmd); chargeTick(dt, cmd);
+    if (cmd.firePressed && !player.climb && !player.dodge) attack();
     // leaning: slide the eye sideways, but never into a wall
     player.lean += (cmd.lean - player.lean) * Math.min(1, dt * 10);
     let off = player.lean * LEAN.dist;
@@ -2553,10 +2635,10 @@ function tick(dt) {
     for (let i = 0; i < 6 && Math.abs(off) > 0.01 && blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h); i++) off *= 0.6;
     if (Math.abs(off) <= 0.01 || blocked(level, player.x + lx * off, player.z + lz * off, 0.14, player.h)) off = 0;
     player.leanOff += (off - player.leanOff) * Math.min(1, dt * 14);
-  } else { player.lean = 0; player.leanOff = 0; player.crouch = false; player.mantle = null; player.climb = null; }
+  } else { player.lean = 0; player.leanOff = 0; player.crouch = false; player.mantle = null; player.climb = null; player.lock = player.dodge = player.dash = null; player.charge = 0; if (player.flurry) { player.flurry = null; document.body.classList.remove('flurry'); } }
   // sword swing: the blow lands part-way through
   if (player.swing > 0) {
-    player.swing = Math.max(0, player.swing - dt);
+    player.swing = Math.max(0, player.swing - dt * (player.flurry ? DUEL.flurry.fast : 1));
     const A = attackOf(player.weapon, player.swingKind);
     if (!player.swung && 1 - player.swing / A.time >= A.hitAt) { player.swung = true; if (!player.dead) swordBlow(); }
   }
@@ -2576,7 +2658,8 @@ function tick(dt) {
   for (const sk of skeletons) {
     const before = Math.floor(sk.phase / Math.PI);
     if (isGuest()) puppetSkeleton(sk, dt, skSnaps.get(sk.id), level);
-    else updateSkeleton(sk, dt, w);
+    else updateSkeleton(sk, sk.slowT > 0 ? dt * DUEL.flurry.slow : dt, w);
+    if (sk.slowT > 0) sk.slowT -= dt;
     if (Math.floor(sk.phase / Math.PI) !== before && !sk.body.dead) { if (sk.kind === 'brute') sound.stomp(sk); else sound.shuffle(sk); }
   }
   kickTick(dt);
@@ -2618,11 +2701,11 @@ const bodyYaw = () => view3 ? player.face : input.yaw + input.free.x;
 const bodyPitch = () => view3 ? (player.aiming || time - (player.firedT ?? -9) < 1.4 ? input.pitch : 0) : input.pitch + input.free.y;
 function netTick() {
   if (!net || ++netT % 3) return;
-  const w = WEAPONS.indexOf(player.weapon) + (hasShield() ? 0 : 16), blk = player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, cr = player.climb ? 2 : player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2), wc = wornCode(player.worn);
+  const w = WEAPONS.indexOf(player.weapon) + (hasShield() ? 0 : 16), blk = player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, cr = player.climb ? 2 : player.dodge ? 3 : player.crouch ? 1 : 0, tc = player.torch ? 1 : 0, ln = +(player.leanOff || 0).toFixed(2), wc = wornCode(player.worn);
   const me = [myId, +player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(2), +bodyYaw().toFixed(3), +bodyPitch().toFixed(3), w, blk, cr, tc, ln, wc];   // partners see where the weapon points
   if (isHost()) {
     const pl = allPlayers().map(p => p === player ? [...me.slice(0, 6), Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), w, blk, cr, tc, ln, wc]
-      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), (p.w || 0) + (p.noShield ? 16 : 0), p.blk || 0, p.climb ? 2 : p.crouch ? 1 : 0, p.torch === false ? 0 : 1, p.lean || 0, wornCode(p.worn)]);
+      : [p.id, p.x, p.z, p.h, p.yaw, p.pitch, Math.round(p.hp), p.dead ? 1 : 0, +(p.revive || 0).toFixed(2), (p.w || 0) + (p.noShield ? 16 : 0), p.blk || 0, p.climb ? 2 : p.dodge ? 3 : p.crouch ? 1 : 0, p.torch === false ? 0 : 1, p.lean || 0, wornCode(p.worn)]);
     net.send({ t: 's', sk: skeletons.map(snapSkeleton), pl });
   } else net.send({ t: 'p', p: me });
 }
@@ -2720,7 +2803,7 @@ function render(dt, cmd) {
     selfAv.root.setEnabled(true);
     selfAv.root.scaling.setAll(BODY);
     selfAv.update({ x: player.x, z: player.z, h: player.h, yaw: bodyYaw(), pitch: bodyPitch(), w: WEAPONS.indexOf(player.weapon), noShield: !hasShield(),
-      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, climb: !!player.climb, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz), vx: player.vx, vz: player.vz }, dt, time, true);
+      blk: player.blocking ? 1 : player.aiming ? 2 : player.shieldAside ? 3 : 0, firedT: player.firedT, crouch: player.crouch ? 1 : 0, climb: !!player.climb, dodge: !!player.dodge, charge: player.charge > 0.2, torch: player.torch, lean: player.leanOff || 0, swingT: player.swingT, swingKind: player.swingKind, dead: player.dead, speed: Math.hypot(player.vx, player.vz), vx: player.vx, vz: player.vz }, dt, time, true);
     // too close (backed against a wall): step out of the camera's way rather than fill the screen
     if (view3 && camDist < TP.near && !mirrored) selfAv.root.setEnabled(false);
   } else selfAv.root.setEnabled(false);
@@ -2729,6 +2812,9 @@ function render(dt, cmd) {
     selfAv.flameAt.computeWorldMatrix(true);
     torchLight.position.copyFrom(selfAv.flameAt.getAbsolutePosition());
   }
+  { const el = $('lock'), L = view3 && !player.dead ? player.lock : null; let on = false;
+    if (L) { const q = Vector3.Project(new Vector3(L.x, L.h + 2.05 * (L.st?.scale || 1), L.z), Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight())), z = engine.getHardwareScalingLevel(); on = q.z > 0 && q.z < 1; if (on) el.style.transform = `translate(${q.x * z}px, ${q.y * z}px) translate(-50%, -100%)`; }
+    el.hidden = !on; $('tLock').classList.toggle('down', !!L); }
   syncWounds();
   // revive prompt: you are next to a downed partner
   let rev = null;
@@ -2788,7 +2874,8 @@ function placeCamera3(dt, ak, shake) {
   const yaw = input.yaw, pitch = input.pitch;
   const f = new Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
   const r = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-  const side = (TP.side + (TP.aimSide - TP.side) * ak) * (player.dead ? 0 : 1);
+  lockK += ((player.lock && !player.aiming ? 1 : 0) - lockK) * Math.min(1, dt * 5);
+  const side = (TP.side + 0.75 * lockK * (1 - ak) + (TP.aimSide - TP.side) * ak) * (player.dead ? 0 : 1);
   const sideRoom = side > 0 ? camRoom(piv, r, side) : 0;
   const shoulder = piv.add(r.scale(sideRoom));
   const want = player.dead ? TP.dist + 0.6 : TP.dist + (TP.aimDist - TP.dist) * ak;
@@ -3405,7 +3492,7 @@ function onHostMessage(m, from) {
   const rp = remotes.get(from);
   if (m.t === 'p' && rp) {
     const wasUp = rp.blk;
-    let tc, wc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1, rp.lean = 0, wc = 0] = m.p; dressRemote(rp, wc); rp.climb = rp.crouch === 2; if (rp.climb) rp.crouch = 0; rp.torch = tc !== 0; rp.noShield = rp.w >= 16; rp.w %= 16;      // (16 and up: no shield)
+    let tc, wc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1, rp.lean = 0, wc = 0] = m.p; dressRemote(rp, wc); rp.climb = rp.crouch === 2; rp.dodge = rp.crouch === 3; if (rp.crouch > 1) rp.crouch = 0; rp.torch = tc !== 0; rp.noShield = rp.w >= 16; rp.w %= 16;      // (16 and up: no shield)
     if (rp.blk === 1 && wasUp !== 1) rp.blkSince = stats.t;
   }
   else if (m.t === 'look' && rp) { relook(rp, lookOf(m.look)); net.send({ t: 'roster', roster: roster() }); }
@@ -3417,6 +3504,7 @@ function onHostMessage(m, from) {
     authHit(from, sk, m.zone, new Vector3(...m.dir), new Vector3(...m.pt), DMG[m.w] || BOLT.dmg, { w: DMG[m.w] ? m.w : 'bow' });
   } else if (m.t === 'bolt') { stickBolt(new Vector3(...m.p), new Vector3(...m.d)); net.send(m, from); }
   else if (m.t === 'fbolt') { launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end); net.send(m, from); }
+  else if (m.t === 'slow' && rp) { const sk = skeletons.find(k => k.id === m.sk); if (sk && !sk.body.dead && Math.hypot(sk.x - rp.x, sk.z - rp.z) < 9 && !(stats.t < (rp.slowT || 0))) { rp.slowT = stats.t + 1; slowFoe(sk); } }
   else if (m.t === 'take' && rp && exped()) {
     const l = loot.find(q => q.id === m.id);
     if (l && ITEMS[m.item] && Math.hypot(l.x - rp.x, l.z - rp.z) < 4) { const arm = l.kind === 'arm' ? 1 : 0, [k, u] = lootTake(l, m.item, Math.min(+m.n || 0, 999)); if (k) net.sendTo(from, { t: 'got', item: m.item, n: k, u, arm }); }
@@ -3516,7 +3604,7 @@ function onGuestMessage(m) {
         continue;
       }
       const rp = remotes.get(id); if (!rp) continue;
-      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w: w % 16, noShield: w >= 16, blk, crouch: crouch === 1 ? 1 : 0, climb: crouch === 2, torch: tc !== 0, lean }); dressRemote(rp, wc);
+      Object.assign(rp, { x, z, h, yaw, pitch, hp, dead: !!dead, revive: rev, w: w % 16, noShield: w >= 16, blk, crouch: crouch === 1 ? 1 : 0, climb: crouch === 2, dodge: crouch === 3, torch: tc !== 0, lean }); dressRemote(rp, wc);
     }
   }
   else if (m.t === 'ev') {
@@ -3593,7 +3681,7 @@ window.__cata = { fx,
   scene, engine, get player() { return player; }, get skeletons() { return skeletons; }, get state() { return state; }, level, input,
   begin, fire, tick: (n = 1) => { for (let i = 0; i < n; i++) tick(DT); }, setState, newGame, wake: sk => wake(sk, world()),
   hit: (sk, zone, dmg, dir = new Vector3(0, 0, 1)) => authHit(myId, sk, zone, dir, new Vector3(sk.x, sk.h + 1.2, sk.z), dmg),
-  rollArmour, get climb() { return player.climb; }, canClimb: (x, z) => canClimb(level, player, x, z), makeAvatar: (id, look, worn) => createAvatar(scene, M, id, 'test', $('hud'), { look, ground: groundAt, worn }), putOn, takeOff,
+  rollArmour, get climb() { return player.climb; }, toggleLock, canClimb: (x, z) => canClimb(level, player, x, z), makeAvatar: (id, look, worn) => createAvatar(scene, M, id, 'test', $('hud'), { look, ground: groundAt, worn }), putOn, takeOff,
   aimDir: (x, y, z) => aimDir(x, y, z), get aimPivot() { return aimPivot; },
   draw: (dt = 1 / 30) => { render(dt); camera.computeWorldMatrix(true); }, setView, get view3() { return view3; },
   get fireBolts() { return fireBolts.map(f => ({ state: f.state, light: +f.light.intensity.toFixed(2), t: +f.t.toFixed(2) })); },

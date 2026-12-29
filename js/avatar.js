@@ -704,6 +704,16 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       const down = target.down ?? target.dead;
       // running round a bend: lean into it
       a.bank = lerp(a.bank || 0, down || speed < 2 ? 0 : Math.max(-0.22, Math.min(0.22, a.turn * Math.min(6, speed) * 0.014)), Math.min(1, dt * 7)); root.rotation.z = -a.bank;
+      // hopping out of the way: backwards it is a flip over the hands, sideways a lean into the hop
+      const lead = a.lx === undefined ? 0 : ((a.cur.x - a.lx) * syaw + (a.cur.z - a.lz) * cyaw) / Math.max(dt, 1e-3), across = a.lx === undefined ? 0 : ((a.cur.x - a.lx) * cyaw - (a.cur.z - a.lz) * syaw) / Math.max(dt, 1e-3);
+      a.lx = a.cur.x; a.lz = a.cur.z;
+      if (target.dodge && !a.hop && !down) a.hop = { t: 0, flip: 0 }; else if (!target.dodge && a.hop && a.hop.t > 0.45 || down) a.hop = null;
+      root.rotation.x = 0;
+      if (a.hop) {
+        const o = a.hop; o.t += dt; if (o.t < 0.2 && lead < -2.2 && Math.abs(lead) > Math.abs(across)) o.flip = 1;
+        if (o.flip) { const q = Math.min(1, o.t / 0.42), th = -Math.PI * 2 * q * q * (3 - 2 * q), c = 0.95 * root.scaling.y; root.rotation.x = th; root.position.set(a.cur.x - syaw * c * Math.sin(th), a.cur.h + c * (1 - Math.cos(th)), a.cur.z - cyaw * c * Math.sin(th)); }
+        else root.rotation.z += -Math.max(-1, Math.min(1, across / 5)) * 0.3 * Math.sin(Math.min(1, o.t / 0.42) * Math.PI);
+      }
       const sw = target.w !== 0 && target.w !== 7 && !!target.w;
       const onRock = !!target.climb && !down; setWeapon(onRock ? 8 : target.w || 0, onRock || !!target.noShield);
       setTorch(target.torch !== false && !onRock);

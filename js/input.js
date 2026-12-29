@@ -53,6 +53,7 @@ export class Input {
     canvas.addEventListener('mousedown', e => {
       if (this.locked && e.button === 0) { this.fireHeld = true; this.firePressed = true; }
       if (this.locked && e.button === 2) this.blockHeld = true;
+      if (this.locked && e.button === 1) { e.preventDefault(); this.onKey?.('Lock'); }
     });
     addEventListener('mouseup', e => { if (e.button === 0) this.fireHeld = false; if (e.button === 2) this.blockHeld = false; });
     addEventListener('wheel', e => {
@@ -141,6 +142,7 @@ export class Input {
     ui.crouch.addEventListener('pointerdown', e => { stop(e); this.touchCrouch = !this.touchCrouch; ui.crouch.classList.toggle('down', this.touchCrouch); });
     // torch: a tap puts it away or lights it again
     if (ui.torch) ui.torch.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Torch'); });
+    if (ui.lock) ui.lock.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Lock'); });
     if (ui.bolt) ui.bolt.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Bolt'); });
     if (ui.view) ui.view.addEventListener('pointerdown', e => { stop(e); this.onKey?.('View'); });
     if (ui.reload) ui.reload.addEventListener('pointerdown', e => { stop(e); this.onKey?.('Reload'); });
