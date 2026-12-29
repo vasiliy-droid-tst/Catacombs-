@@ -13,6 +13,7 @@ import { Land } from './land.js';
 import { makeWorld, partAt, stretchOf } from './world.js';
 import { makeFreeWorld } from './freeplan.js';
 import { grow, boss as bossOf } from './danger.js';
+import { bossFx } from './bossfx.js';
 import { makeFloor, themeOf, isBossFloor } from './floors.js';
 import { ITEMS, Pack, PACK, TORCH_BURN, HUNGER, OUTFIT, WEAPON_ITEM, loadSpeed, rollLoot, weightOf, valueOf } from './items.js';
 import { buildContainer } from './loot.js';
@@ -26,7 +27,7 @@ import { Input, isTouchDevice } from './input.js';
 import { Sound } from './audio.js';
 import { Automap } from './automap.js';
 import { Net } from './net.js';
-import { createAvatar, COLORS } from './avatar.js';
+import { createAvatar, COLORS, lookOf } from './avatar.js';
 import { makeBot, botTick, parseOrder, ACK, BOT_NAMES, ORDERS } from './bots.js';
 import { Brain } from './brain.js';
 import { Tactics, WITS } from './tactics.js';
@@ -770,7 +771,7 @@ const modelK = 0.85;
 // these are its eye's height and how far it sits ahead of the body's middle (model units), measured from the model
 const AV_FIT = 0.905, BODY = modelK * AV_FIT;
 // (lean: how far the head dips at a full peek, in metres, standing and crouched; it grows with the square of the peek)
-const EYES = { m: { stand: 1.787, crouch: 1.344, fwd: 0.146, cfwd: 0.37, lean: [0.28, 0.22] }, f: { stand: 1.71, crouch: 1.27, fwd: 0.138, cfwd: 0.347, lean: [0.28, 0.22] } };
+const EYES = { m: { stand: 1.787, crouch: 1.344, fwd: 0.146, cfwd: 0.37, lean: [0.28, 0.22] }, f: { stand: 1.71, crouch: 1.27, fwd: 0.138, cfwd: 0.347, lean: [0.28, 0.22] }, d: { stand: 1.438, crouch: 1.1, fwd: 0.13, cfwd: 0.365, lean: [0.24, 0.18] } };
 const myEyes = () => EYES[myLook] || EYES.m;
 function applyModelScale() {
   for (const sk of skeletons || []) sk.root.scaling.setAll((sk.st.scale || 1) * modelK);
@@ -914,7 +915,7 @@ const stoneChips = chips(new Color4(0.5, 0.45, 0.4, 1), 10);
 const sparks = chips(new Color4(1, 0.82, 0.4, 1), 14);                  // a blow glancing off plate
 // blood: sprays, splats on the floor, wounds on the body, pools under the dead (not for skeletons: they chip)
 const blood = new Blood(scene, () => level);
-const bigOnes = { brute: 1.5, orc: 1.2, bloater: 1.6, knight: 1.4 };
+const bigOnes = { brute: 1.5, orc: 1.2, bloater: 1.6, knight: 1.4, drowned: 1.5, ember: 1.6 };
 function fleshFx(sk, pt, n, dir = null, w = null) {
   if (BONES.has(sk.kind)) { boneChips(pt, n); return; }
   const kind = BLEEDS[sk.kind] || 'blood', k = bigOnes[sk.kind] || 1;
@@ -983,7 +984,7 @@ let reveal = true;      // others shown on the map and named through walls (the 
 // co-op: net is null when playing alone. The host simulates; guests follow the host's snapshots.
 let net = null, myId = 0;
 let myName = localStorage.getItem('cata.name') || '';
-let myLook = localStorage.getItem('cata.look') === 'f' ? 'f' : 'm';   // character: 'm' man, 'f' woman
+let myLook = lookOf(localStorage.getItem('cata.look'));   // character: 'm' man, 'f' woman, 'd' dwarf
 const remotes = new Map();     // id -> remote player { id, name, x, z, h, yaw, pitch, hp, dead, r, solid, avatar }
 // bots (see the bots section): the AI commander, how many, how well they play
 const brain = new Brain();
@@ -1121,8 +1122,8 @@ function raiseNext(near) {
   if (!making) {
     const a = [...awake.values()].find(q => q.queue.length); if (!a) return false;
     let b = 0, bd = 1e9; a.queue.forEach((k, i) => { const c = cellCenter(k.c, k.r), d = Math.hypot(c.x - near.x, c.z - near.z); if (d < bd) { bd = d; b = i; } });
-    const [k] = a.queue.splice(b, 1), c = cellCenter(k.c, k.r), deep = land.world.zones[Math.floor(k.id / 1000)]?.depth || 1, opts = { armored: k.armored, yaw: k.yaw, ...(k.kind === 'knight' ? bossOf(deep) : grow(deep)) };
-    if (k.kind === 'knight') opts.hpScale = bossScale();
+    const [k] = a.queue.splice(b, 1), c = cellCenter(k.c, k.r), deep = land.world.zones[Math.floor(k.id / 1000)]?.depth || 1, opts = { armored: k.armored, yaw: k.yaw, ...(GREAT.has(k.kind) ? bossOf(deep) : grow(deep)) };
+    if (GREAT.has(k.kind)) opts.hpScale = bossScale();
     making = { k, it: skeletonSteps(scene, M, c.x, c.z, heightAt(level, c.x, c.z), k.id, glow, k.kind, opts) };
   }
   const r = making.it.next(); if (!r.done) return true;
@@ -1221,6 +1222,7 @@ function kickTick(dt) {
 // (raised by a necromancer, or the next foe of the boss rush). The host makes them and tells everyone; ids keep
 // counting up so every screen agrees.
 let nextSkId = 90001;
+const GREAT = new Set(['knight', 'drowned', 'ember']);
 // a great foe is tougher with more of you: each extra person adds 70% (a bot 35%)
 function bossScale() {
   const ps = allPlayers(), humans = ps.filter(p => !p.bot).length, bts = ps.length - humans;
@@ -1266,6 +1268,7 @@ function bossDown(sk) {
   logLine(`${sk.label} has fallen!`);
   setTimeout(() => sound.win(), 900);
   bossGone = 4;
+  if (!isGuest()) for (const s of skeletons) if (s.raisedBy === sk.id && !s.body.dead) { s.body.dead = true; killSkeleton(s, { cause: 'body' }, new Vector3(0, 0, 0), world()); }     // those he called fall with him
   if (rush) { rush.cleared = Math.max(rush.cleared, rush.round); if (isHost()) rush.wait = 7; }
   else if (!sk.raisedBy) logLine('The way down is open');
 }
@@ -1293,7 +1296,7 @@ function bossBarTick(dt) {
 // The Proving Ground: one great foe after another, each round quicker, harder hitting and tougher. Between
 // rounds the fallen get up and a sack of supplies lands. The host runs the count; guests are told.
 const RUSH_KIT = { crossbow: 1, sword: 1, shotgun: 1, pumpgun: 1, ak74: 1, pistol: 1, bolt: 60, fire: 12, shell: 24, round: 120, pammo: 48, ration: 2, torch: 3, bandage: 6, tonic: 3 };
-const RUSH_FOES = ['knight'];             // more great foes join this list as they are made
+const RUSH_FOES = [...GREAT];             // in turn
 const rushWire = () => rush ? { round: rush.round, wait: rush.wait, cleared: rush.cleared } : null;
 function rushTick(dt) {
   if (!rush || !isHost() || stats.over) return;
@@ -2208,8 +2211,8 @@ function flushEvents() {
     } else {
       // everything else: sounds and sights on every screen; the host also acts on the ones that need it
       const w = { k: e.type, sk: e.sk.id };
-      for (const f of ['o', 'v', 'x', 'z', 'spots', 'act', 'dmg', 'target']) if (e[f] !== undefined) w[f] = e[f];
-      if (e.type === 'raise') for (const [x, z] of e.spots) spawnMonster('skeleton', x, z, { raisedBy: e.sk.id, rise: true, yaw: Math.random() * 6.28, hp: e.sk.tough || 1, power: e.sk.power || 1 });
+      for (const f of ['o', 'v', 'x', 'z', 'spots', 'act', 'dmg', 'target', 'style']) if (e[f] !== undefined) w[f] = e[f];
+      if (e.type === 'raise') for (const [x, z] of e.spots) spawnMonster(e.kind || 'skeleton', x, z, { raisedBy: e.sk.id, rise: true, yaw: Math.random() * 6.28, ...(e.sk.boss ? grow(rushMode ? 4 + rush.round : depthOf(e.sk)) : { hp: e.sk.tough || 1, power: e.sk.power || 1 }) });
       if (e.type === 'burst') { burst(e.sk); continue; }
       playSkEvent(e.type, e.sk, w);
       out.push(w);
@@ -2246,11 +2249,14 @@ function playSkEvent(type, sk, e = {}) {
   else if (type === 'raise') { sound.chant(sk); for (const [x, z] of e.spots || []) { const h = heightAt(level, x, z); for (let i = 0; i < 3; i++) stoneChips(new Vector3(x, h + 0.1, z), 10); } }
   else if (type === 'quake') { sound.quake(sk); addRing(e.x, e.z, e.dmg || 24, sk); shakeNear(e.x, e.z, 0.5); }
   else if (type === 'bossSlam') { sound.quake(sk); const h = heightAt(level, e.x, e.z); stoneChips(new Vector3(e.x, h + 0.1, e.z), 30); shakeNear(e.x, e.z, 0.3); }
-  else if (type === 'bossWind') { if (e.act === 'overhead' || e.act === 'quake') sound.grunt(sk); else sound.windup(sk); }
+  else if (type === 'bossWind') { if (e.act === 'overhead' || e.act === 'quake' || e.act === 'charge') sound.grunt(sk); else if (e.act === 'spout' || e.act === 'call') { sound.gurgle(sk); if (e.act === 'call') sound.chant(sk); } else if (e.act === 'rain' || e.act === 'breath') sound.roar(sk); else sound.windup(sk); }
   else if (type === 'bossJump') sound.grunt(sk);
-  else if (type === 'bossWake') { sound.bossRoar(sk); bossAnnounce(sk); }
-  else if (type === 'bossRoar') { sound.bossRoar(sk); logLine(`${sk.label}'s blade bursts into flame!`); shakeNear(sk.x, sk.z, 0.35); }
+  else if (type === 'bossWake') { if (sk.kind !== 'knight') fx.warm(); sound.bossRoar(sk); bossAnnounce(sk); }
+  else if (type === 'bossRoar') { sound.bossRoar(sk); logLine(sk.kind === 'drowned' ? `${sk.label} calls the deep up after him!` : sk.kind === 'ember' ? 'The Ember Lord burns white hot!' : `${sk.label}'s blade bursts into flame!`); shakeNear(sk.x, sk.z, 0.35); }
   else if (type === 'bossBroken') { sound.clang(sk); sound.grunt(sk); logLine('Its guard is broken — strike now!'); showBanner('Guard broken!', 'broken', 1.6); }
+  else if (type === 'marks') fx.marks(sk, e.style, e.spots, e.dmg);
+  else if (type === 'tide') fx.tide(sk, e.x, e.z, e.spots, e.dmg);
+  else if (type === 'breathe') fx.breathe(sk);
   else if (type === 'burstFx') burstFx(sk);
 }
 function shakeNear(x, z, k) { const d = Math.hypot(player.x - x, player.z - z); if (d < 14) player.shake = Math.max(player.shake, k * (1 - d / 14)); }
@@ -2285,7 +2291,7 @@ function endShot(s, i) {
   s.mesh.dispose(); s.light?.dispose(); shots.splice(i, 1);
   if (s.light) resyncLights?.();
 }
-function clearShots() { for (let i = shots.length - 1; i >= 0; i--) endShot(shots[i], i); for (const r of rings.splice(0)) r.mesh.dispose(); for (const w of wards.splice(0)) if (!w.mesh.isDisposed()) w.mesh.dispose(); }
+function clearShots() { fx.clear(); for (let i = shots.length - 1; i >= 0; i--) endShot(shots[i], i); for (const r of rings.splice(0)) r.mesh.dispose(); for (const w of wards.splice(0)) if (!w.mesh.isDisposed()) w.mesh.dispose(); }
 function shotsTick(dt) {
   wardsTick(dt);
   const host = !isGuest();
@@ -2357,6 +2363,7 @@ function orbBurst(s) { orbPuff(new Vector3(s.x, s.y, s.z), 24); sound.fizz?.(s);
 // ------------------------------------------------------------------ the knight's shockwave
 // a ring of broken stone rolling out from where it landed; it hurts anyone on the ground as it passes (jump it)
 const rings = [];
+const fx = bossFx({ scene, level: () => level, isGuest: () => isGuest(), players: () => allPlayers(), hurt: e => { events.push(e); flushEvents(); }, sound, shake: (x, z, k) => shakeNear(x, z, k), chips, now: () => stats.t });
 let ringMat = null;
 function addRing(x, z, dmg, sk) {
   if (!ringMat) { ringMat = new StandardMaterial('ringMat', scene); ringMat.emissiveColor = new Color3(1, 0.62, 0.2); ringMat.diffuseColor = new Color3(0.4, 0.3, 0.2); ringMat.alpha = 0.85; }
@@ -2815,7 +2822,7 @@ function tick(dt) {
   kickTick(dt);
   perf.lap('monsters');
   supplyTick(dt, !!cmd.sprint && Math.hypot(player.vx, player.vz) > P.walk + 0.3);
-  shotsTick(dt); ringsTick(dt); lavaTick();
+  shotsTick(dt); ringsTick(dt); fx.tick(dt); lavaTick();
   if (isHost()) { reviveTick(dt); dmTick(dt); rushTick(dt); if (exped()) dropsTick(); flushEvents(); }
   perf.lap('rules');
   debris.update(dt);
@@ -3262,7 +3269,7 @@ function addBot() {
   const id = freeId(); if (id == null) return null;
   const taken = new Set(bots().map(b => b.name));
   const name = BOT_NAMES.find(n => !taken.has(n)) || 'Bot ' + id;
-  const rp = makeRemote(id, name, BOT_NAMES.indexOf(name) % 2 ? 'f' : 'm');
+  const rp = makeRemote(id, name, ['m', 'f', 'd'][Math.max(0, BOT_NAMES.indexOf(name)) % 3]);
   rp.isBot = true;
   makeBot(rp, botSkill);
   rp.bot.slot = bots().length;
@@ -3315,6 +3322,7 @@ $('botSkill').onchange = e => { botSkill = e.target.value; localStorage.setItem(
 
 // what the bots do with their hands (bots.js decides when)
 const botCtx = {
+  flee: (x, z) => fx.flee(x, z),
   level, P, SWORD, STAB, BOLT, flowFor,
   players: () => allPlayers(), skeletons: () => skeletons, dm: () => dm, now: () => time, statsT: () => stats.t,
   others: b => { const o = skeletons.slice(); for (const p of allPlayers()) if (p !== b) o.push(p); return o; },
@@ -3638,7 +3646,7 @@ function onHostMessage(m, from) {
     let tc; [, rp.x, rp.z, rp.h, rp.yaw, rp.pitch, rp.w = 0, rp.blk = 0, rp.crouch = 0, tc = 1, rp.lean = 0] = m.p; rp.torch = tc !== 0;
     if (rp.blk === 1 && wasUp !== 1) rp.blkSince = stats.t;
   }
-  else if (m.t === 'look' && rp) { relook(rp, m.look === 'f' ? 'f' : 'm'); net.send({ t: 'roster', roster: roster() }); }
+  else if (m.t === 'look' && rp) { relook(rp, lookOf(m.look)); net.send({ t: 'roster', roster: roster() }); }
   else if (m.t === 'swing') { if (rp) { rp.swingT = time; rp.swingKind = m.k ? 'stab' : 'slash'; sound.swing(); } net.send(m, from); }
   else if (m.t === 'fire') { const loud = m.w === 'gun' || m.w === 'rifle' || m.w === 'pistol'; if (rp) rp.firedT = time; if (loud && rp) rp.litT = stats.t + TORCH.blastShow; wakeNear(m.x, m.z, loud ? 6 : 4); if (m.w === 'gun') sound.boom({ x: m.x, z: m.z }); else if (m.w === 'rifle') sound.rifle({ x: m.x, z: m.z }); else if (m.w === 'pistol') sound.pistol({ x: m.x, z: m.z }); else sound.twang({ x: m.x, z: m.z }); net.send(m, from); }
   else if (m.t === 'blast' && Array.isArray(m.list)) {
@@ -3799,8 +3807,7 @@ $('nameIn').value = myName;
 // character choice: remembered on this device, shown to partners in co-op
 function setLook(look) {
   myLook = look; localStorage.setItem('cata.look', look);
-  $('lookM').classList.toggle('on', look === 'm'); $('lookF').classList.toggle('on', look === 'f');
-  $('lookM').setAttribute('aria-pressed', look === 'm'); $('lookF').setAttribute('aria-pressed', look === 'f');
+  for (const [b, l] of [['lookM', 'm'], ['lookF', 'f'], ['lookD', 'd']]) { $(b).classList.toggle('on', look === l); $(b).setAttribute('aria-pressed', look === l); }
   makeSelf();
   if (net) { if (isHost()) net.send({ t: 'roster', roster: roster() }); else net.send({ t: 'look', look }); }
 }
@@ -3813,7 +3820,7 @@ $('ctlTouch').onclick = () => { if (TOUCH) return; localStorage.setItem('cata.co
 if (TOUCH && !localStorage.getItem('cata.controls')) addEventListener('pointermove', e => {
   if (e.pointerType === 'mouse' && state === 'menu' && (e.movementX || e.movementY)) { localStorage.setItem('cata.controls', 'mouse'); location.reload(); }
 });
-$('lookF').onclick = () => setLook('f');
+$('lookF').onclick = () => setLook('f'); $('lookD').onclick = () => setLook('d');
 setLook(myLook);
 $('hostBtn').onclick = hostGame;
 $('joinBtn').onclick = joinGame;
@@ -3824,7 +3831,7 @@ $('enterBtn').onclick = () => { $('enterBtn').hidden = true; enterGame(); };
 $('leaveBtn').onclick = () => { if (net) net.close(); net = null; myId = 0; clearRemotes(); showLobby(false); syncBots(); newGame(); };
 
 // test / debug hook
-window.__cata = {
+window.__cata = { fx,
   scene, engine, get player() { return player; }, get skeletons() { return skeletons; }, get state() { return state; }, level, input,
   begin, fire, tick: (n = 1) => { for (let i = 0; i < n; i++) tick(DT); }, setState, newGame, wake: sk => wake(sk, world()),
   hit: (sk, zone, dmg, dir = new Vector3(0, 0, 1)) => authHit(myId, sk, zone, dir, new Vector3(sk.x, sk.h + 1.2, sk.z), dmg),

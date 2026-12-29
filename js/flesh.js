@@ -27,7 +27,9 @@ export function bodyMat(scene, kind, n = 0) {
   const key = kind + n; if (mats.has(key)) return mats.get(key);
   if (n) { const c = bodyMat(scene, kind).clone('body-' + key); c.diffuseColor = new Color3(...SHADE[n]); mats.set(key, c); return c; }
   const m = new StandardMaterial('body-' + kind, scene); m.diffuseTexture = new Texture('img/body-' + kind + '.webp', scene); m.diffuseTexture.anisotropicFilteringLevel = 4;
-  m.specularColor = new Color3(0.09, 0.09, 0.08); m.specularPower = 22; m.maxSimultaneousLights = 10; mats.set(key, m); return m;
+  m.specularColor = new Color3(0.09, 0.09, 0.08); m.specularPower = 22; m.maxSimultaneousLights = 10; mats.set(key, m);
+  if (kind === 'ember') { m.emissiveTexture = new Texture('img/glow-ember.webp', scene); m.emissiveColor = new Color3(0, 0, 0); }      // (fire under its skin)
+  return m;
 }
 // where a joint sits in its parent's frame when the arms hang (the joints of a creature are made from this)
 const PAR = { hips: null, torso: 'hips', chest: 'torso', neck: 'chest', head: 'neck', jaw: 'head', clavL: 'chest', armL: 'clavL', foreL: 'armL', wristL: 'foreL', clavR: 'chest', armR: 'clavR', foreR: 'armR', wristR: 'foreR', hipL: 'hips', kneeL: 'hipL', ankleL: 'kneeL', toeL: 'ankleL', hipR: 'hips', kneeR: 'hipR', ankleR: 'kneeR', toeR: 'ankleR' };

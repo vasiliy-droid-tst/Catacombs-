@@ -12,7 +12,7 @@ import { TRIMS, swing } from './trims.js';
 import { bodyMesh, bodyOf, measure, bodyMat, ORDER, ARM_OUT, boneParent } from './flesh.js';
 import { buildSkin, boneUp } from './rig.js';
 import { moveHumanoid, NODE } from './moves.js';
-import { updateBoss, animateBoss, bossHit, bossDying } from './boss.js';
+import { updateBoss, animateBoss, bossHit, bossDying, rouse } from './boss.js';
 import { bake, smooth } from './shapes.js';
 import { Ragdoll, samplePoints } from './ragdoll.js';
 
@@ -47,13 +47,15 @@ const STATS = {
   // stands at the edge; it never leaves the water
   lurker:   { walk: 3.4, turn: 4.5, windup: 0.55, recover: 1.1, stagger: 0.25, radius: 0.38, wakeDist: 7, swims: true, lunge: { range: 2.8, cd: 2.2 } },
   knight:   { walk: 2.3, turn: 3.2, windup: 0.7, recover: 0.8, stagger: 0, radius: 0.62, scale: 1.55, wakeDist: 16, boss: true, chip: 0.35 },
+  drowned:  { walk: 2.1, turn: 2.9, windup: 0.7, recover: 0.8, stagger: 0, radius: 0.66, scale: 1.62, wakeDist: 16, boss: true, chip: 0.35 },
+  ember:    { walk: 2.4, turn: 3.0, windup: 0.7, recover: 0.8, stagger: 0, radius: 0.7, scale: 1.72, wakeDist: 16, boss: true, chip: 0.35 },
 };
 const SHAPE = {   // shoulder width, hip width, hitbox bulk (before scaling)
   skeleton: [0.22, 0.1, 1], zombie: [0.25, 0.12, 1.2], goblin: [0.22, 0.11, 1.15], orc: [0.265, 0.125, 1.2], bandit: [0.215, 0.1, 1.15], bowman: [0.21, 0.1, 1.12], sorcerer: [0.21, 0.1, 1.2], brute: [0.28, 0.13, 1.25],
-  ghoul: [0.21, 0.1, 1.05], archer: [0.22, 0.1, 1], bloater: [0.3, 0.14, 1.7], necro: [0.2, 0.1, 1.2], knight: [0.27, 0.12, 1.45],
+  ghoul: [0.21, 0.1, 1.05], archer: [0.22, 0.1, 1], bloater: [0.3, 0.14, 1.7], necro: [0.2, 0.1, 1.2], knight: [0.27, 0.12, 1.45], drowned: [0.28, 0.12, 1.5], ember: [0.3, 0.12, 1.55],
 };
 export const BONES = new Set(['skeleton', 'archer']);       // these fall apart into a heap; the rest bleed and topple
-export const BLEEDS = { zombie: 'blood', goblin: 'blood', brute: 'blood', orc: 'blood', bandit: 'blood', bowman: 'blood', sorcerer: 'blood', ghoul: 'blood', bloater: 'bile', necro: 'blood', spider: 'ichor', knight: 'blood', bat: 'blood', lurker: 'blood' };
+export const BLEEDS = { zombie: 'blood', goblin: 'blood', brute: 'blood', orc: 'blood', bandit: 'blood', bowman: 'blood', sorcerer: 'blood', ghoul: 'blood', bloater: 'bile', necro: 'blood', spider: 'ichor', knight: 'blood', drowned: 'ichor', ember: 'blood', bat: 'blood', lurker: 'blood' };
 export { SK, STATS };
 
 let eyeMat = null, hitMat = null, bladeMat = null;
@@ -225,10 +227,10 @@ function buildWalker(scene, M, sk, glow, kind, bulk) {
     TRIMS[kind](scene, M, gear, glow, P);
   }
   if (sk.armored) { P.head = P.face; addArmor(scene, M, gear); }
-  sk.bow = gear.bow; sk.orb = gear.orb; sk.plates = gear.plates;
+  sk.bow = gear.bow; sk.orb = gear.orb; sk.plates = gear.plates; if (gear.blade) { sk.blade = gear.blade; sk.bladeMesh = gear.bladeMesh; }
   // melted together in the pose the body was made in: arms held out
   if (!bony) for (const [s, x] of [['L', -1], ['R', 1]]) Quaternion.RotationAxisToRef(new Vector3(0, 0, 1), x * ARM_OUT, N['shoulder' + s].rotationQuaternion);
-  const joints = [...ORDER.map(b => N[NODE[b]]), ...(bony ? [] : [N.gripL, N.gripR])], skip = new Set([...(sk.plates ? Object.values(sk.plates) : []), ...(sk.bow ? [sk.bow.grip] : [])]);
+  const joints = [...ORDER.map(b => N[NODE[b]]), ...(bony ? [] : [N.gripL, N.gripR])], skip = new Set([...(sk.plates ? Object.values(sk.plates) : []), ...(sk.bow ? [sk.bow.grip] : []), ...(sk.blade ? [sk.blade] : [])]);
   const sideOf = j => j === N.elbowL || j === N.kneeL ? 'L' : 'R';
   const weigh = (m, own, x, y, z) => {
     const h = m.metadata?.hang; if (h) return swing(N, h, x, y);
@@ -244,7 +246,7 @@ function buildWalker(scene, M, sk, glow, kind, bulk) {
   for (const s of 'LR') N['shoulder' + s].rotationQuaternion.set(0, 0, 0, 1);
   bake(root, scene);
   zones(scene, sk, bulk, up);
-  moveHumanoid(sk, 0, abilities(sk.body));
+  if (sk.boss) animateBoss(sk, 0, 0, null); else moveHumanoid(sk, 0, abilities(sk.body));
 }
 function zones(scene, sk, b, trunk) {
   const N = sk.nodes;
@@ -741,6 +743,7 @@ export function surfaces(sk, dt, level, surf) {
 export function wake(sk, world) {
   if (sk.state === 'idle' && !sk.body.dead) { sk.state = 'chase'; sk.lost = 0; return; }   // heard something
   if (sk.state !== 'dormant' || sk.body.dead) return;
+  if (sk.boss) { rouse(sk, world); return; }
   sk.state = 'rising';
   sk.wake = 0.6;
   world.events.push({ type: 'wake', sk });
@@ -892,7 +895,7 @@ export function killSkeleton(sk, res, dir, world) {
 // ------------------------------------------------------------------ guests: follow the host's snapshots
 
 export const STATES = ['dormant', 'rising', 'chase', 'windup', 'strike', 'recover', 'stagger', 'idle', 'leap', 'broken', 'roar', 'spin', 'jump'];
-export const ACTS = ['melee', 'leap', 'shoot', 'cast', 'raise', 'burst', 'sweep', 'overhead', 'thrust', 'combo', 'quake', 'spin', 'back', 'fire', 'ward', 'blink'];
+export const ACTS = ['melee', 'leap', 'shoot', 'cast', 'raise', 'burst', 'sweep', 'overhead', 'thrust', 'combo', 'quake', 'spin', 'back', 'fire', 'ward', 'blink', 'spout', 'call', 'breath', 'charge', 'rain'];
 
 // [id, x, z, h, yaw, state, t2, dead, act, aux (spider: surface, knight: poise), hop, flags (knight: 1 = second phase)]
 export function snapSkeleton(sk) {

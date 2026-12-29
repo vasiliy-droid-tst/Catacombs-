@@ -210,7 +210,9 @@ def one(name):
     N2 = normals(P2); lo, hi = P2[A].min(0), P2[A].max(0)
     sk = Image.open(MH + 'pack/skins/' + K['skin']).convert('RGB').resize((S, S), Image.LANCZOS)
     im = K['paint'](Pt(spread(P, R), wmap), np.asarray(sk, float) / 255, spread(N, R)); fn = ROOT + f'img/body-{name}.webp'
-    Image.fromarray((np.clip(im, 0, 1) * 255).astype('u1')).save(fn, quality=82, method=6); print(name, os.path.getsize(fn) // 1024, 'KB', flush=True)
+    Image.fromarray((np.clip(im, 0, 1) * 255).astype('u1')).save(fn, quality=82, method=6)
+    if 'glow' in K: Image.fromarray((np.clip(K['glow'](Pt(spread(P, R), wmap)), 0, 1) * 255).astype('u1')).resize((512, 512), Image.LANCZOS).save(ROOT + f'img/glow-{name}.webp', quality=80, method=6)      # what shines on it
+    print(name, os.path.getsize(fn) // 1024, 'KB', flush=True)
     json.dump({'lo': lo.round(5).tolist(), 'sz': (hi - lo).round(5).tolist(), 'p': pack(np.round((P2[A] - lo) / (hi - lo) * 65535), '<u2'), 'm': pack(np.round(N2[A] * 127), 'i1'), 'eye': eye, 'j': {b: G[b].round(4).tolist() for b in BONES}}, open(CACHE + name + '.json', 'w'))
 def hero(name):                           # the players: the body from the neck to the wrists and down (the head is in heads.js, the hands are gloves)
     K = KINDS[name]; P, G, _ = shape(K); sh = tuple(abs(G['armR'][:2])); pt = Pt(P, W, sh); N = normals(P); _, _, R = common(); wmap = spread(W, R)
@@ -220,7 +222,9 @@ def hero(name):                           # the players: the body from the neck 
     if 'fix' in K: P2 = K['fix'](P2, pt)
     q = Pt(P2, W, sh); keep = K['keep'](q) & ~((q.foot > .5) & (P2[:, 1] < .022));      # (the feet are boots, made in avatar.js)
     T0 = T2[keep[TP].all(1)]; imp = np.ones(len(P2)) + 1.5 * pt.arm + 1.0 * pt.foot + 1.2 * (pt.y > 1.35)
-    tr = np.array(thin(P2, K['tris'], imp, T0)); N2 = normals(P2)
+    tr = np.array(thin(P2, K['tris'], imp, T0))
+    if 'squash' in K: K['squash'](P2)
+    N2 = normals(P2)
     key, pts, idx = {}, [], [[], []]; tint = K['tint'](pt) > 0
     for t in tr.tolist():
         l = idx[0 if sum(tint[a] for a, _ in t) >= 2 else 1]

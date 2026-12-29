@@ -97,7 +97,7 @@ function dig(seed, first, go) {
   const N = settle(w, S, solids, rand, [SLOTS[0].E.x, SLOTS[0].E.z]), { at } = N;
   const whole = [...low.flatMap(l => l.rooms), { x: HALL.x, z: HALL.z, R: HALL.R }].every(N.reach);
   const floors = specs.map((d, i) => ({ depth: first + i, theme: d.theme, name: d.names, lift: d.E.h, start: [d.E.x, d.E.z], yaw: d.yaw, ...caveFolk(at, low[i], hearts[i], first - 1 + i, S) }));
-  floors.push({ depth: first + 4, theme: 'hall', name: plan.hall, lift: HALL.h, start: [HALL.ante.x, HALL.ante.z], yaw: Math.PI / 2, arena: { c: Math.floor(HALL.x), r: Math.floor(HALL.z) }, ...hallFolk(at, first + 3) });
+  floors.push({ depth: first + 4, theme: 'hall', name: plan.hall, lift: HALL.h, start: [HALL.ante.x, HALL.ante.z], yaw: Math.PI / 2, arena: { c: Math.floor(HALL.x), r: Math.floor(HALL.z) }, ...hallFolk(at, first + 3, plan.hot) });
   stretch(w, S, rand, floors, [[SHAFT.top, SHAFT.low, SHAFT.x + 1, SHAFT.z + 11, 126, 85], [-14, -20, 208, 90, 207, 125], [-23, -28, 128, 195, 100, 195.6], [-29.5, HALL.h, 18, 200, 34, 237.4]]);
   const down = { x: HALL.x + 22.4, z: HALL.z, nx: -1, nz: 0, down: true, zone: 9 };
   return Object.assign(w, { whole, rooms: low.flatMap(l => l.rooms.map(o => ({ zone: l.zone, kind: o.kind, x: o.x, z: o.z, R: o.R, h: o.h, heart: !!o.heart }))), tries: go + 1, rows: N.g.map(r => r.join('')), extra: { free: S, solids, shut: N.shut, zone: N.zone, stairs: [{ c: Math.floor(down.x), r: Math.floor(HALL.z), down: true }] }, down });
@@ -212,6 +212,6 @@ function caveFolk(at, l, heart, depth, S) {
   const [x, z] = o.kind === 'rift' ? P(-2.6, 0.6) : o.kind === 'lake' ? [o.x - 0.9, o.z + 0.4] : o.kind === 'pit' || o.kind === 'bonepit' ? P(-1.2, -2.2) : o.kind === 'fire' ? [o.x - 0.8, o.z - 0.5] : o.kind === 'icelake' ? P(-2, 1) : o.kind === 'square' ? P(0, 1.6) : P(-4, -4), c = lay(x, z, 'chest', depth, o.kind === 'rift' ? 'cache' : 'chest'); if (c) { c.zone = l.zone; f.loot.push(c); }
   return f;
 }
-function hallFolk({ lay }, deep) {
-  const A = HALL.ante; return { monsters: [{ c: Math.floor(HALL.x), r: Math.floor(HALL.z) - 1, kind: 'knight', yaw: -Math.PI / 2, boss: true }], loot: [lay(A.x - 2, A.z - 4, 'chest', deep, 'cache'), lay(A.x + 2.4, A.z - 4, 'remains', deep), lay(A.x - 2, A.z + 4.6, 'urn', deep), lay(A.x + 2, A.z + 4.6, 'urn', deep)].map(q => q && { ...q, zone: 9 }) };
+function hallFolk({ lay }, deep, hot) {
+  const A = HALL.ante; return { monsters: [{ c: Math.floor(HALL.x), r: Math.floor(HALL.z) - 1, kind: hot ? 'ember' : 'drowned', yaw: -Math.PI / 2, boss: true }], loot: [lay(A.x - 2, A.z - 4, 'chest', deep, 'cache'), lay(A.x + 2.4, A.z - 4, 'remains', deep), lay(A.x - 2, A.z + 4.6, 'urn', deep), lay(A.x + 2, A.z + 4.6, 'urn', deep)].map(q => q && { ...q, zone: 9 }) };
 }

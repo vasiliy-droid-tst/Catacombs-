@@ -3,7 +3,7 @@
 // N: up (the upper body), face (the head, measured so that the eyes are at (0.037, 0.104, 0.1)), gripL / gripR (measured
 // down the forearm: the palm is at y -0.33), waist (scaled so that this body's waist is 0.17 x 0.13), cap (so that the
 // skull is 0.1 x 0.105 x 0.112 about it), staff (upright in the left hand), eyeAt (where the eyes are, on the head).
-import { MeshBuilder } from '../vendor/babylon.js';
+import { MeshBuilder, StandardMaterial, Color3, TransformNode } from '../vendor/babylon.js';
 import { V, deform, limb, tube, curve, smooth, lathe, loft, bladeSection } from './shapes.js';
 import { zombieMats, goblinMats } from './models.js';
 import { bestMats, buildArcherGear } from './bestiary.js';
@@ -103,6 +103,51 @@ export const TRIMS = {
     for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; part(st, tube(scene, 'sClaw', curve(V(Math.cos(a) * 0.02, 0.97, Math.sin(a) * 0.02), V(Math.cos(a) * 0.12, 1.07, Math.sin(a) * 0.12), V(Math.cos(a) * 0.03, 1.21, Math.sin(a) * 0.03), 6), t => 0.0125 * (1 - t * 0.6), 5), null, G.brass); }
     const orb = keep(part(st, ball(scene, 0.095, 10), V(0, 1.085, 0), H.fire)); if (glow) glow.addIncludedOnlyMesh(orb); sk.orb = orb;
   },
+  // the Drowned King: a crown grown over with coral, a beard of weed, a rotten mantle, shells for pauldrons, and the trident
+  drowned(scene, M, sk, glow, N) {
+    const D = bossMats(scene), H = humanMats(scene); eyes(scene, sk, glow, D.cyan, 0.024);
+    const band = part(N.cap, torus(scene, 0.212, 0.026, 30), V(0, 0.03, 0.002), D.oldGold); band.scaling.set(1, 1.5, 1.12); part(N.cap, torus(scene, 0.218, 0.01, 30), V(0, 0.05, 0.002), D.bronze).scaling.z = 1.12;
+    for (let i = 0; i < 9; i++) {
+      const a = i / 9 * Math.PI * 2, s = Math.sin(a), c = Math.cos(a) * 1.12, h = 0.13 + 0.06 * hash(i * 5) + (i % 3 === 0 ? 0.06 : 0), base = V(s * 0.107, 0.035, c * 0.107), tip = V(s * (0.14 + 0.02 * hash(i)), 0.035 + h, c * (0.14 + 0.02 * hash(i + 3)));
+      part(N.cap, tube(scene, 'coral', curve(base, V(s * 0.145, 0.05 + h * 0.4, c * 0.145), tip, 6), t => 0.0125 * (1 - t * 0.65), 6), null, D.coral);
+      for (const [f, side] of [[0.45, 1], [0.7, -1]]) { const m = Vector3Lerp(base, tip, f), o = V(m.x + (c * side + s) * 0.032, m.y + 0.05, m.z + (-s * side + c) * 0.032); part(N.cap, tube(scene, 'twig', [V(m.x * 1.06, m.y, m.z * 1.06), o], t => 0.0075 * (1 - t * 0.6), 5), null, D.coral); part(N.cap, ball(scene, 0.012, 5), o, D.coral); }
+    }
+    for (let i = 0; i < 15; i++) { const u = i / 14 * 2 - 1, x = u * 0.062, l = 0.2 + 0.12 * hash(i * 7) - 0.1 * u * u, z = 0.078 - 0.03 * u * u; part(N.jaw, tube(scene, 'weed', curve(V(x, -0.03, z), V(x * 1.5, -0.03 - l * 0.5, z + 0.07), V(x * 1.25 + 0.03 * Math.sin(i * 2.4), -0.03 - l, z + 0.035), 7), t => 0.0095 * (1 - t * 0.75) + 0.0015, 5), null, i % 3 ? D.weed : D.weedL); }
+    for (let i = 0; i < 16; i++) { const a = 1.25 + i / 15 * 3.8, p = V(Math.sin(a) * 0.1, 0.02, Math.cos(a) * 0.108); part(N.cap, tube(scene, 'lock', curve(p, V(p.x * 1.55, -0.13, p.z * 1.5 - 0.01), V(p.x * 1.5 + 0.02 * Math.sin(i), -0.28 - 0.1 * hash(i), p.z * 1.4 - 0.03), 6), t => 0.013 * (1 - t * 0.6), 5), null, i % 4 ? D.weed : D.weedL); }
+    const mantle = part(N.up, lathe(scene, 'dMantle', 0.26, t => 0.1 + 0.235 * Math.sqrt(t), { tess: 34 }), V(0, 0.505, -0.02), D.robe); deform(mantle, (x, y, z) => { const a = Math.atan2(x, z), f = smooth(0.35, 0.9, Math.cos(a)); return [x * 1.06, (y < -0.06 ? -0.06 - (0.05 + ragged(a * 3, 0.05)) : y) + f * 0.05, z * (0.76 - 0.1 * f)]; });
+    for (const sx of [-1, 1]) for (let i = 0; i < 2; i++) { const s = part(N.up, half(scene, 0.25 - i * 0.05, 18), V(sx * (0.265 + i * 0.045), 0.565 - i * 0.075, 0), i ? D.shell2 : D.shell); s.rotation.z = -sx * (0.5 + i * 0.3); s.scaling.set(1, 0.62, 1.1); deform(s, (x, y, z) => { const a = Math.atan2(x, z), r = Math.hypot(x, z); return [x * (1 + 0.06 * Math.cos(a * 14)), y + 0.008 * Math.cos(a * 14) * r / 0.12, z * (1 + 0.06 * Math.cos(a * 14))]; }); }
+    part(N.waist, torus(scene, 0.362, 0.05, 28), V(0, 0.055, 0), D.bronze).scaling.set(1, 1.3, 0.78); part(N.waist, ball(scene, 0.095, 12), V(0, 0.055, 0.152), D.shell).scaling.set(1, 1, 0.45);
+    const skirt = hang(part(N.waist, lathe(scene, 'dSkirt', 0.62, t => 0.186 + 0.085 * t, { tess: 40, steps: 14, round: 0 }), V(0, -0.25, 0), D.robe), 0.98, 0.42);
+    deform(skirt, (x, y, z) => { const a = Math.atan2(x, z), slit = Math.exp(-((Math.sin(a) / 0.35) ** 2)) * smooth(0.25, -0.2, y) * (Math.cos(a) > 0 ? 1 : 0.2), r = 1 + 0.05 * Math.sin(a * 8) * smooth(0.25, -0.2, y); return [x * r, y < -0.12 ? y + ragged(a * 3, 0.07) + slit * 0.3 : y, z * 0.8 * r]; });
+    for (const s of 'LR') part(N['grip' + s], torus(scene, 0.12, 0.018, 16), V(0, -0.21, 0), D.oldGold).metadata = { fore: 1 };
+    // the trident, along +y in its own joint like the knight's sword
+    const bl = weapon(sk, N), hot = twin(D.steel, 'dHead' + sk.id); sk.bladeMesh = { material: hot };
+    part(bl, tube(scene, 'dShaft', [V(0, -0.72, 0), V(0.004, -0.2, 0.003), V(-0.004, 0.4, 0), V(0, 1.18, 0)], t => 0.021 + 0.002 * Math.sin(t * 40), 9), null, D.bronze); part(bl, cone(scene, 0.16, 0.05, 8), V(0, -0.79, 0), D.bronze).rotation.x = Math.PI;
+    for (const y of [-0.3, 0.32, 1.12]) part(bl, torus(scene, 0.052, 0.018, 14), V(0, y, 0), D.oldGold); for (let i = 0; i < 9; i++) part(bl, torus(scene, 0.046, 0.012, 10), V(0, -0.14 + i * 0.034, 0), D.weed);
+    part(bl, tube(scene, 'dFork', curve(V(-0.17, 1.4, 0), V(0, 0.98, 0), V(0.17, 1.4, 0), 14), 0.021, 8), null, hot);
+    for (const x of [-0.17, 0, 0.17]) { const y0 = x ? 1.36 : 1.15, y1 = x ? 1.66 : 1.82; part(bl, tube(scene, 'dTine', [V(x, y0, 0), V(x, y1 - 0.12, 0), V(x, y1, 0)], t => t < 0.75 ? 0.019 : 0.019 * (1 - t) / 0.25 + 0.001, 7), null, hot); for (const s of [-1, 1]) part(bl, cone(scene, 0.11, 0.03, 5), V(x + s * 0.026, y1 - 0.13, 0), hot).rotation.z = Math.PI - s * 0.45; }
+    part(bl, ball(scene, 0.075, 12), V(0, 1.2, 0), D.pearl);
+  },
+  // the Ember Lord: horns, tusks, spikes of slag through his shoulders, chains, and a hammer with a heart of fire
+  ember(scene, M, sk, glow, N) {
+    const D = bossMats(scene); eyes(scene, sk, glow, D.fire, 0.026);
+    for (const sx of [-1, 1]) {
+      part(N.cap, tube(scene, 'horn', [...curve(V(sx * 0.07, 0.03, 0.03), V(sx * 0.2, 0.07, -0.02), V(sx * 0.255, 0.16, 0.05), 7), ...curve(V(sx * 0.26, 0.175, 0.06), V(sx * 0.28, 0.27, 0.13), V(sx * 0.2, 0.35, 0.21), 7)], t => 0.042 * (1 - t) ** 0.8 + 0.003 + 0.0025 * Math.sin(t * 70) * (1 - t), 10), null, D.horn);
+      part(N.cap, tube(scene, 'horn2', curve(V(sx * 0.045, 0.085, 0.05), V(sx * 0.075, 0.16, 0.05), V(sx * 0.06, 0.2, 0.11), 6), t => 0.017 * (1 - t) + 0.002, 7), null, D.horn);
+      part(N.jaw, tube(scene, 'tusk', curve(V(sx * 0.034, -0.012, 0.085), V(sx * 0.052, 0.0, 0.125), V(sx * 0.046, 0.055, 0.12), 6), t => 0.0105 * (1 - t) + 0.001, 6), null, D.tusk);
+      for (let i = 0; i < 5; i++) { const x = sx * (0.16 + i * 0.045), y = 0.6 - i * i * 0.006, l = 0.13 + 0.09 * hash(i * 3 + (sx > 0 ? 7 : 0)); const c = part(N.up, cone(scene, l, 0.07, 5), V(x, y, -0.06 + 0.05 * hash(i + 4)), D.slag); c.rotation.set(-0.35, i, -sx * (0.25 + i * 0.2)); }
+      const p = part(N.up, half(scene, 0.27, 7), V(sx * 0.3, 0.535, 0.005), D.iron); p.rotation.z = -sx * 0.6; p.scaling.set(1, 0.66, 1.1); for (let i = 0; i < 3; i++) part(p, cone(scene, 0.1, 0.045, 5), V(sx * 0.045, 0.125, -0.07 + i * 0.07), D.iron).rotation.z = -sx * 0.35;
+    }
+    for (let i = 0; i < 6; i++) { const c = part(N.up, cone(scene, 0.12 + 0.05 * hash(i), 0.055, 5), V(0, 0.5 - i * 0.085, -0.155 + 0.012 * i), D.slag); c.rotation.x = -1.35; }
+    part(N.waist, torus(scene, 0.366, 0.06, 28), V(0, 0.05, 0), D.iron).scaling.set(1, 1.3, 0.78); const skull = part(N.waist, ball(scene, 0.1, 12), V(0, 0.045, 0.16), D.tusk); skull.scaling.set(0.85, 1, 0.7); for (const sx of [-1, 1]) part(skull, ball(scene, 0.026, 6), V(sx * 0.022, 0.005, 0.043), M.dark);
+    for (const s of [1, -1]) { const m = part(N.waist, MeshBuilder.CreateGround('eFlap', { width: 0.24, height: 0.52, subdivisionsX: 8, subdivisionsY: 10 }, scene), V(0, -0.2, s > 0 ? 0.168 : -0.148), D.hide); deform(m, (x, y, z) => [x * s * (1 - 0.3 * smooth(0.1, -0.26, z)), z < -0.16 ? z - ragged(x * 30, 0.05) : z, s * (0.014 * Math.cos(x * 40) - x * x * 1.8 + 0.03 * smooth(0.2, -0.05, z))]); hang(m, 0.98, 0.5, 0.95); }
+    for (let i = 0; i < 20; i++) { const u = i / 19, a = u * Math.PI * 2, l = part(N.up, torus(scene, 0.05, 0.013, 8), V(Math.sin(a) * 0.235, 0.33 + Math.sin(a) * 0.2, 0.012 + Math.cos(a) * 0.182), D.iron); l.rotation.set(i % 2 ? 0 : 1.57, a, 0.8); l.scaling.z = 1.3; }
+    const bl = weapon(sk, N), hot = twin(D.iron, 'eHead' + sk.id); sk.bladeMesh = { material: hot };
+    part(bl, cyl(scene, 1.62, 0.05, 0.044, 10), V(0, 0.25, 0), D.haft); for (let i = 0; i < 9; i++) part(bl, torus(scene, 0.055, 0.014, 10), V(0, -0.17 + i * 0.036, 0), D.hide); part(bl, ball(scene, 0.085, 8), V(0, -0.58, 0), D.iron);
+    // the head: a block of black iron, its faces belled and spiked, bands about it, and what burns inside showing between them
+    part(bl, box(scene, 0.17, 0.25, 0.17), V(0, 1.13, 0), hot); for (const s of [-1, 1]) { const f = part(bl, cyl(scene, 0.15, s > 0 ? 0.36 : 0.26, s > 0 ? 0.26 : 0.36, 8), V(0, 1.13, s * 0.165), D.iron); f.rotation.x = Math.PI / 2; const e = part(bl, cyl(scene, 0.035, 0.32, 0.32, 8), V(0, 1.13, s * 0.25), hot); e.rotation.x = Math.PI / 2; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.785, k = part(bl, cone(scene, 0.07, 0.055, 4), V(Math.cos(a) * 0.09, 1.13 + Math.sin(a) * 0.09, s * 0.295), D.iron); k.rotation.x = s * Math.PI / 2; } }
+    for (const y of [1.02, 1.24]) part(bl, box(scene, 0.2, 0.035, 0.24), V(0, y, 0), D.iron); part(bl, cone(scene, 0.2, 0.09, 6), V(0, 1.35, 0), D.iron);
+  },
   necro(scene, M, sk, glow, N) {
     const S = bestMats(scene); eyes(scene, sk, glow, S.nEye, 0.019); robe(scene, N, S.robe, S.robe, null, true); part(N.waist, torus(scene, 0.362, 0.034, 24), V(0, 0.06, 0), S.robeTrim).scaling.z = 0.78; hang(part(N.hips, box(scene, 0.06, 0.42, 0.012), V(0.06, -0.16, 0.175), S.robeTrim), 0.98, 0.5);
     const mantle = part(N.up, lathe(scene, 'nMantle', 0.24, t => 0.09 + 0.19 * Math.sqrt(t), { tess: 24 }), V(0, 0.5, -0.005), S.robe); deform(mantle, (x, y, z) => [x * 1.05, y < -0.08 ? -0.08 - (0.03 + ragged(Math.atan2(x, z) * 4, 0.025)) : y, z * 0.78]);
@@ -114,6 +159,26 @@ export const TRIMS = {
     const orb = keep(part(st, ball(scene, 0.09, 10), V(0, 1.19, 0), S.orb)); if (glow) glow.addIncludedOnlyMesh(orb); sk.orb = orb;
   },
 };
+const Vector3Lerp = (a, b, t) => V(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+function weapon(sk, N) { const bl = new TransformNode('bWeapon', N.gripR.getScene()); bl.parent = N.gripR; bl.position.set(0, -0.335, 0.02); bl.rotation.x = -Math.PI / 2; sk.blade = bl; return bl; }
+// a copy of a material that shares its pictures (clone() copies those too, and the drawn ones come out empty)
+function twin(m, name) { const q = new StandardMaterial(name, m.getScene()); q.diffuseColor = m.diffuseColor.clone(); q.specularColor = m.specularColor.clone(); q.specularPower = m.specularPower; q.diffuseTexture = m.diffuseTexture; q.bumpTexture = m.bumpTexture; q.maxSimultaneousLights = m.maxSimultaneousLights; return q; }
+// what the two great foes wear
+let BO = null;
+function bossMats(scene) {
+  if (BO) return BO;
+  const G = gearMats(scene), as = (m, n, c, sp, pw) => { const q = twin(m, n); q.diffuseColor = Color3.FromArray(c); q.specularColor = Color3.FromArray(sp); if (pw) q.specularPower = pw; return q; };
+  const plain = (n, c, sp = 0.1, pw = 20) => { const m = new StandardMaterial(n, scene); m.diffuseColor = Color3.FromArray(c); m.specularColor = new Color3(sp, sp, sp); m.specularPower = pw; m.maxSimultaneousLights = 10; return m; };
+  const shine = (n, c) => { const m = new StandardMaterial(n, scene); m.emissiveColor = Color3.FromArray(c); m.diffuseColor = Color3.Black(); m.disableLighting = true; return m; };
+  BO = {
+    bronze: as(G.brass, 'boBronze', [0.16, 0.32, 0.26], [0.35, 0.45, 0.38], 30), oldGold: as(G.brass, 'boGold', [0.66, 0.5, 0.2], [0.8, 0.65, 0.35], 40), steel: as(G.steel, 'boSteel', [0.42, 0.6, 0.58], [0.7, 0.85, 0.85], 50),
+    robe: as(bestMats(scene).robe, 'boRobe', [0.07, 0.17, 0.18], [0.1, 0.14, 0.14], 24), coral: plain('boCoral', [0.6, 0.2, 0.16], 0.12), weed: plain('boWeed', [0.05, 0.095, 0.035], 0.35, 40), weedL: plain('boWeedL', [0.11, 0.16, 0.05], 0.3, 40),
+    shell: plain('boShell', [0.46, 0.4, 0.36], 0.3, 40), shell2: plain('boShell2', [0.3, 0.28, 0.28], 0.3, 40), pearl: shine('boPearl', [0.3, 0.8, 0.85]), cyan: shine('boCyan', [0.4, 1, 1]),
+    iron: as(G.iron, 'boIron', [0.085, 0.08, 0.085], [0.22, 0.2, 0.19], 24), horn: plain('boHorn', [0.16, 0.12, 0.1], 0.35, 30), tusk: plain('boTusk', [0.72, 0.64, 0.48], 0.25, 24), slag: plain('boSlag', [0.12, 0.1, 0.1], 0.2, 14), hide: as(G.dleather, 'boHide', [0.13, 0.05, 0.035], [0.08, 0.06, 0.05], 14), haft: as(G.wood, 'boHaft', [0.12, 0.08, 0.06], [0.08, 0.07, 0.06], 14), fire: shine('boFire', [1, 0.62, 0.15]),
+  };
+  for (const m of [BO.robe, BO.hide]) m.backFaceCulling = false;
+  return BO;
+}
 // a belt with a flap of fur before and behind
 function loin(scene, N, G, w) {
   part(N.waist, torus(scene, 0.348, 0.032, 24), V(0, 0.05, 0), G.club).scaling.z = 0.765;

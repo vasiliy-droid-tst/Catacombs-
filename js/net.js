@@ -48,7 +48,7 @@ export class Net {
           conn.gid = id;
           this.conns.set(id, conn);
           conn.on('data', msg => {
-            if (msg.t === 'hello') this.onJoin?.(id, String(msg.name || 'Guest').slice(0, 16), msg.look === 'f' ? 'f' : 'm');
+            if (msg.t === 'hello') this.onJoin?.(id, String(msg.name || 'Guest').slice(0, 16), msg.look === 'f' || msg.look === 'd' ? msg.look : 'm');
             else this.onMessage?.(msg, id);
           });
           conn.on('close', () => { this.conns.delete(id); this.onLeave?.(id); });

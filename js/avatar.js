@@ -1,4 +1,4 @@
-// A player as others see them (and as you see yourself in a mirror): a hooded adventurer, man or woman, sculpted
+// A player as others see them (and as you see yourself in a mirror): a hooded adventurer, man or woman, or a helmed dwarf, sculpted
 // rather than boxy: a real face (heads.js), a shaped body in tunic and jerkin, a cloak that lies on the shoulders and
 // swings, gloved hands, boots. A torch and crossbow, a shotgun, or a sword and shield; the weapon not in hand is carried.
 // It moves like a person: breathes, shifts its weight, carries its weapon low until it aims or shoots, runs with
@@ -12,6 +12,9 @@ import { HEADS } from './heads.js';
 import { HERO, HERO_BONES, HERO_ARM } from './hero-body.js';
 import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildShotgun, buildPump, buildPumpSlide, PUMPG, buildRifle, buildMag, RIFLEG, buildPistol, buildPistolSlide, buildPistolMag, PISTOLG, buildFist, XBOW } from './gear.js';
 
+export const LOOKS = ['m', 'f', 'd'], lookOf = v => LOOKS.includes(v) ? v : 'm';      // man, woman, dwarf
+// their build: legs (times a man's), whole size, where the hips are, half the hips' and the shoulders' width, how deep the back is
+const GEO = { m: { leg: 1, size: 1, hx: 0.095, sh: 0.225, back: -0.15, pace: 1 }, f: { leg: 1, size: 0.96, hx: 0.088, sh: 0.185, back: -0.135, pace: 1 }, d: { leg: 0.7, size: 0.92, hx: 0.115, sh: 0.262, back: -0.2, pace: 0.72 } };
 export const COLORS = ['#3fb6a8', '#e6a03c', '#9a7ff0', '#e0607a', '#6cbf45', '#4f8fe6', '#d9cc4a', '#d9d4c8'];   // up to 8 players
 
 const CLOTH = 14, PER_M = 1 / (CLOTH * 0.1);      // the weave repeats every 10 cm; PER_M: texture units a metre
@@ -78,6 +81,17 @@ function surfaceZ(mesh) {
   };
 }
 
+// the dwarf's iron: plates seen from both sides, and mail (rings drawn on a small picture)
+let steelB = null, mailM = null;
+let ironM = null; const ironMat = (S, scene) => ironM ||= (() => { const m = S.steel.clone('avIron'); m.diffuseColor = new Color3(0.27, 0.28, 0.30); m.specularColor = new Color3(0.42, 0.42, 0.44); m.specularPower = 40; return m; })();
+const steel2 = (S, scene) => steelB ||= (() => { const m = ironMat(S, scene).clone('avSteel2'); m.backFaceCulling = false; m.twoSidedLighting = true; return m; })();
+function mailMat(S, scene) {
+  if (mailM) return mailM;
+  const n = 32, px = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = 0.2; for (const [cx, cy] of [[8, 8], [24, 24], [8, 40], [40, 8], [24, -8], [-8, 24]]) { const d = Math.abs(Math.hypot(x - cx, y - cy) - 8.5); v = Math.max(v, 1 - d / 3.2); } const k = (y * n + x) * 4; px[k] = px[k + 1] = 120 * v; px[k + 2] = 128 * v; px[k + 3] = 255; }
+  const t = RawTexture.CreateRGBATexture(px, n, n, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE); t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE; t.uScale = t.vScale = 52;
+  mailM = new StandardMaterial('avMail', scene); mailM.diffuseTexture = t; mailM.specularColor = new Color3(0.4, 0.4, 0.42); mailM.backFaceCulling = false; mailM.twoSidedLighting = true; mailM.maxSimultaneousLights = 10; return mailM;
+}
 let shadeM = null;
 function shadeMat(scene) {
   if (shadeM) return shadeM;
@@ -150,7 +164,7 @@ function headMats(scene, look) {
 
 export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm', ground = null } = {}) {
   const S = sharedMats(scene);
-  const F = look === 'f';   // woman: slimmer build, long braided hair, a belted tunic-dress
+  const F = look === 'f', DW = look === 'd', GE = GEO[look], LK = GE.leg, HY = 0.93 - 0.835 * (1 - LK), DY = 0.93 - HY;   // woman: slimmer build, long braided hair, a belted tunic-dress. Dwarf: short legs, broad, a coat of scales, a helmet, a great beard
   const col = Color3.FromHexString(COLORS[id % COLORS.length]);
   const cloth = new StandardMaterial('cloak' + id + (self ? 's' : ''), scene);
   cloth.diffuseColor = col.scale(0.55 * 1.25); cloth.specularColor = new Color3(0.04, 0.04, 0.04); cloth.maxSimultaneousLights = 10;
@@ -164,7 +178,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
 
   const root = new TransformNode('avatar' + id, scene);
   const body = new TransformNode('abody', scene); body.parent = root;
-  if (F) body.scaling.set(0.94, 0.96, 0.94);
+  if (F) body.scaling.set(0.94, 0.96, 0.94); else if (DW) body.scaling.setAll(GE.size);
   const mk = (m, mat, parent, pos, rot) => {
     m.parent = parent; m.material = mat; m.isPickable = false;
     if (pos) m.position.copyFrom(pos); if (rot) m.rotation.copyFrom(rot);
@@ -223,17 +237,18 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
 
   // ---- hips and legs: trousers, knees, tall boots with a turned-down cuff, shaped feet on soles that roll at the
   // ankle; a skirt hangs from the hips (his tunic's, her long dress's) and the legs push it about as they walk
-  const hips = node('ahips', body, V(0, 0.93, 0));
-  mk(lathe(scene, 'abelt', F ? 0.034 : 0.044, t => (F ? 0.168 : 0.19) + 0.003 * Math.sin(Math.PI * t), { tess: 28, steps: 3, round: 0.02 }), S.leather, hips, V(0, 0.075, 0)).scaling.z = 0.7;
-  mk(box('abuckle', F ? 0.04 : 0.06, F ? 0.035 : 0.05, 0.02), S.brass, hips, V(0, 0.075, F ? 0.12 : 0.136));
-  mk(box('apouch', 0.09, 0.1, 0.05), S.dleather, hips, V(0.175, 0.0, 0.07)).rotation.y = -0.6;
-  mk(ball('apouchflap', 0.09, 8), S.leather, hips, V(0.18, 0.04, 0.085)).scaling.set(1, 0.3, 0.65);
-  const legs = {}, bs = F ? 0.88 : 1;    // her boots are smaller
+  const hips = node('ahips', body, V(0, HY, 0));
+  mk(lathe(scene, 'abelt', F ? 0.034 : DW ? 0.075 : 0.044, t => (F ? 0.168 : DW ? 0.238 : 0.19) + 0.003 * Math.sin(Math.PI * t), { tess: 28, steps: 3, round: 0.02 }), S.leather, hips, V(0, 0.075, DW ? 0.034 : 0)).scaling.z = DW ? 0.77 : 0.7;
+  mk(box('abuckle', F ? 0.04 : DW ? 0.11 : 0.06, F ? 0.035 : DW ? 0.095 : 0.05, 0.02), S.brass, hips, V(0, 0.075, F ? 0.12 : DW ? 0.218 : 0.136));
+  if (DW) { mk(box('abuckle2', 0.066, 0.052, 0.012), S.steel, hips, V(0, 0.075, 0.227)); for (const x of [-0.13, -0.085, 0.085, 0.13]) mk(ball('astud', 0.022, 6), S.brass, hips, V(x, 0.075, 0.034 + 0.186 * Math.sqrt(1 - (x / 0.238) ** 2))); }
+  mk(box('apouch', 0.09, 0.1, 0.05), S.dleather, hips, V(DW ? 0.222 : 0.175, 0.0, DW ? 0.1 : 0.07)).rotation.y = -0.6;
+  mk(ball('apouchflap', 0.09, 8), S.leather, hips, V(DW ? 0.227 : 0.18, 0.04, DW ? 0.115 : 0.085)).scaling.set(1, 0.3, 0.65);
+  const legs = {}, bs = F ? 0.88 : DW ? 1.1 : 1;    // her boots are smaller
   for (const [side, sx] of [['L', -1], ['R', 1]]) {
-    const hip = node('ahip' + side, hips, V(sx * (F ? 0.088 : 0.095), -0.06, 0));
-    const knee = node('aknee' + side, hip, V(0, -0.43, 0));
+    const hip = node('ahip' + side, hips, V(sx * GE.hx, -0.06, 0));
+    const knee = node('aknee' + side, hip, V(0, -0.43 * LK, 0));
     // the foot rolls at the ankle: heel and toe, a sole under it
-    const ankle = node('aankle' + side, knee, V(0, -0.405, 0)); ankle.scaling.setAll(bs);
+    const ankle = node('aankle' + side, knee, V(0, -0.405 * LK, 0)); ankle.scaling.setAll(bs);
     const toe = node('atoe' + side, ankle, V(0, -0.045, 0.1));
     const FT = [[-0.058, 0.046, 0.044, -0.012], [-0.048, 0.07, 0.066, -0.016], [0.0, 0.078, 0.066, -0.022], [0.06, 0.086, 0.054, -0.03], [0.11, 0.088, 0.044, -0.036], [0.15, 0.077, 0.036, -0.04], [0.175, 0.056, 0.028, -0.043], [0.19, 0.03, 0.018, -0.045]];
     mk(loft(scene, 'afoot', FT.map(([t, w, h, cy]) => ({ t, c: [0, cy], pts: sqr(w, h, 0.6) }))), S.leather, ankle).metadata = { soft: 'foot' + side };
@@ -242,7 +257,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   }
   // the skirt: a ring of cloth from the hips, flaring to the hem with folds; rebuilt each frame (drawSkirt) so the
   // legs push it forward and back, it parts and lifts a little as they stride, and its hem lags behind turns
-  const SK = F ? { len: 0.46, r0: 0.18, r1: 0.232, top: 0.07 } : { len: 0.36, r0: 0.188, r1: 0.22, top: 0.07 };
+  const SK = F ? { len: 0.46, r0: 0.18, r1: 0.232, top: 0.07 } : DW ? { len: 0.27, r0: 0.232, r1: 0.275, top: 0.07 } : { len: 0.36, r0: 0.188, r1: 0.22, top: 0.07 };
   const skirt = grid('askirt', tunic, hips, 13, 45, F ? 1.5 : 1.3, SK.len);
   const skBase = [], skShade = [];
   for (let r = 0; r < skirt.rows; r++) {
@@ -250,7 +265,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     for (let c = 0; c < skirt.cols; c++) {
       const a = Math.PI + (c / (skirt.cols - 1)) * Math.PI * 2, fold = 1 + Math.pow(t, 0.7) * (F ? 1.35 : 1.1) * (0.07 * Math.sin(a * 9 + 0.6 * Math.sin(a * 2)) + 0.03 * Math.sin(a * 5 + 1));
       skShade.push(fold - 1);
-      skBase.push([Math.sin(a) * rad * fold, y, Math.cos(a) * rad * fold * 0.86]);
+      skBase.push([Math.sin(a) * rad * fold, y, Math.cos(a) * rad * fold * 0.86 + (DW ? 0.02 : 0)]);
     }
   }
   { const one = skShade.flatMap((f, i) => { const g = (0.84 + 0.22 * smooth(-0.09, 0.09, f)) * (1 - 0.35 * smooth(0.9, 1, Math.floor(i / skirt.cols) / (skirt.rows - 1))); return [g, g, g, 1]; }); skirt.m.setVerticesData('color', [...one, ...one]); }
@@ -259,7 +274,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const turnBy = (q, x, y, z, o) => { const a = 2 * (q.y * z - q.z * y), b = 2 * (q.z * x - q.x * z), c = 2 * (q.x * y - q.y * x); o[0] = x + q.w * a + q.y * c - q.z * b; o[1] = y + q.w * b + q.z * a - q.x * c; o[2] = z + q.w * c + q.x * b - q.y * a; return o; };
   const skW = skBase.map(([x, y, z]) => { const s = smooth(-0.1, 0.1, x), f = smooth(-0.15, 0.02, z), v = smooth(0.06, -0.2 + 0.09 * f, y); return [v * (1 - s), v * s, f, smooth(0.07, -0.4, y)]; });
   const drawSkirt = (qL, qR, sway = 0) => {
-    const { pos, cols, rows } = skirt, n = rows * cols, hx = F ? 0.088 : 0.095, L = [0, 0, 0], R = [0, 0, 0], pl = pitchOf(qL), pr = pitchOf(qR);
+    const { pos, cols, rows } = skirt, n = rows * cols, hx = GE.hx, L = [0, 0, 0], R = [0, 0, 0], pl = pitchOf(qL), pr = pitchOf(qR);
     // (pitch below 0: the thigh is up in front) how much the front and the back follow
     const fr = p => 1 - 0.45 * smooth(0.05, 0.5, p), bk = p => 1 - 0.5 * smooth(-0.1, -0.7, p), fl = fr(pl), bl = bk(pl), f2 = fr(pr), b2 = bk(pr);
     for (let i = 0; i < n; i++) {
@@ -315,23 +330,23 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       return [x + Math.sin(p) * out, 0.607 + 0.028 * back + sr * rr * dn, z - Math.cos(p) * out]; }).metadata = { soft: 'mantle' };
   } else {
     // the strap of the quiver: over the left shoulder, across the chest to the right hip, lying on the jerkin
-    { const f1 = heroSkin.map(surfaceZ), f = (x, y) => Math.max(0.05, f1[0](x, y + 1.01), f1[1](x, y + 1.01)), pts = [];
+    { const f1 = heroSkin.map(surfaceZ), f = (x, y) => Math.max(0.05, f1[0](x, y + 1.01 - DY), f1[1](x, y + 1.01 - DY)), pts = [];
       for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push([0.125 - 0.255 * t, 0.09 + 0.445 * t]); }
       const m = drape('astrap', S.dleather, torso, 5, 17, (v, u) => { const i = Math.min(15, Math.floor(u * 16)), k = u * 16 - i, A = pts[i], B = pts[i + 1], w = (v - 0.5) * 0.04, x = A[0] + (B[0] - A[0]) * k + w * 0.87, y = A[1] + (B[1] - A[1]) * k + w * 0.5; return [x, y, f(x, y) + 0.003 + 0.004 * Math.sin(v * Math.PI)]; }); m.metadata = null; }
     // the cloth of the hood bunched round the neck
-    for (const [ry, rr, dy, sq] of [[0.092, 0.022, 0.0, 1], [0.081, 0.018, 0.026, 1.2]]) drape('acollar', cloth, torso, 9, 33, (v, u) => {
+    for (const [ry, rr, dy, sq] of DW ? [[0.125, 0.034, -0.02, 1], [0.112, 0.026, 0.014, 1.2]] : [[0.092, 0.022, 0.0, 1], [0.081, 0.018, 0.026, 1.2]]) drape('acollar', cloth, torso, 9, 33, (v, u) => {
       const a = u * Math.PI * 2, q = v * Math.PI * 2, r2 = rr * (1 + 0.18 * Math.sin(a * 5 + dy * 90) + 0.1 * Math.sin(a * 9)), R = ry + Math.cos(q) * r2;
       return [Math.sin(a) * R, 0.628 + dy - 0.022 * Math.cos(a) + Math.sin(q) * r2 * sq, Math.cos(a) * R * 0.95 - 0.004]; }).metadata = { soft: 'mantle' };
-    mk(ball('aclasp', 0.04, 8), S.brass, torso, V(0, 0.588, 0.112)).scaling.z = 0.5;
+    if (DW) for (const x of [-0.115, 0.115]) mk(ball('aclasp', 0.05, 8), S.brass, torso, V(x, 0.545, 0.125)).scaling.z = 0.5; else mk(ball('aclasp', 0.04, 8), S.brass, torso, V(0, 0.588, 0.112)).scaling.z = 0.5;
   }
   // cloak: one piece of cloth from the neck over the shoulders to the calves, open in front (its edges run from the
   // clasps back past the arms). The part on the shoulders stays on them; below that it hangs from the cape node and is
   // bent along its length by three hinges (cape, capeSegs), so it swings and trails; and it lies over the arms wherever
   // they go (drawCloak, each frame, in the upper spine's frame).
-  const cw = F ? 0.84 : 1, HANG = F ? 0.5 : 0.49;           // hers is narrower; below HANG it swings
-  const cape = node('acape', up, V(0, HANG, F ? -0.135 : -0.15));
+  const cw = F ? 0.84 : DW ? 1.12 : 1, HANG = F ? 0.5 : 0.49;           // hers is narrower; below HANG it swings
+  const cape = node('acape', up, V(0, HANG, GE.back));
   const capeSegs = [cape, node('acapeseg', cape), node('acapeseg', cape)];
-  const CL = { len: F ? 1.16 : 1.2, rows: 21, cols: 33 };
+  const CL = { len: F ? 1.16 : DW ? 0.93 : 1.2, rows: 21, cols: 33 };
   const cloak = (() => {
     const n = CL.rows * CL.cols, idx = [], uv = [], col2 = [], rest = [], lift = F ? 0.024 : 0.02;
     // down the cloth (metres): half-width, depth, height; and how far round from the back its edges reach
@@ -339,7 +354,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     const ED = [[0, 2.35], [0.1, 2.28], [0.18, 2.12], [0.28, 1.86], [0.42, 1.62], [0.7, 1.5], [1.2, 1.42]];
     for (let r = 0; r < CL.rows; r++) {
       const q = r / (CL.rows - 1), sv = CL.len * (0.62 * q + 0.38 * q * q), t = sv / CL.len, g = 1 - 0.45 * smooth(0.88, 1, t);      // closer rows on the shoulders
-      const W = keys(SH, sv, 1) * cw + 0.022 * smooth(0.06, 0.16, sv), D = keys(SH, sv, 2) * (F ? 0.96 : 1) + (F ? 0.05 * smooth(0.35, 0.8, t) : 0), Y = keys(SH, sv, 3) + lift, E = keys(ED, sv, 1);
+      const W = keys(SH, sv, 1) * cw + 0.022 * smooth(0.06, 0.16, sv), D = keys(SH, sv, 2) * (F ? 0.96 : DW ? 1.3 : 1) + (F ? 0.05 * smooth(0.35, 0.8, t) : 0), Y = keys(SH, sv, 3) + lift, E = keys(ED, sv, 1);
       for (let c = 0; c < CL.cols; c++) {
         const e = c / (CL.cols - 1) * 2 - 1, ph = e * E, ae = Math.abs(e);
         // folds: fine ones gathered at the neck fan out over the shoulders and deepen to the hem; the edges hang quieter
@@ -396,12 +411,12 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const armLines = () => {
     for (const n of [root, body, hips, torso, chestN, up, arms.L.clav, arms.L.mount, arms.L.sh, arms.L.el, arms.R.clav, arms.R.mount, arms.R.sh, arms.R.el]) n.computeWorldMatrix(true);
     const im = up.getWorldMatrix().clone().invert(), at = (p, n) => Vector3.TransformCoordinates(Vector3.TransformCoordinates(p, n.getWorldMatrix()), im), O = Vector3.Zero(), out = [];
-    for (const A of [arms.L, arms.R]) { const s0 = at(O, A.sh), e0 = at(O, A.el), h0 = at(V(0, -0.27, 0), A.el); out.push([s0, e0, F ? 0.084 : 0.108], [e0, h0, F ? 0.066 : 0.078]); }
+    for (const A of [arms.L, arms.R]) { const s0 = at(O, A.sh), e0 = at(O, A.el), h0 = at(V(0, -0.27, 0), A.el); out.push([s0, e0, F ? 0.084 : DW ? 0.128 : 0.108], [e0, h0, F ? 0.066 : DW ? 0.092 : 0.078]); }
     return out;
   };
 
   // quiver of bolts on the back
-  const load = node('aload', up, V(0, 0.56, F ? -0.135 : -0.15));
+  const load = node('aload', up, V(0, 0.56, GE.back));
   const quiver = node('aquiver', load, V(0.09, -0.22, -0.075)); quiver.rotation.z = -0.35;   // hung over the cloak (not inside it), moving with it
   mk(lathe(scene, 'aquivc', 0.42, t => 0.045 - 0.006 * t, { tess: 10, round: 0.1 }), S.leather, quiver);
   mk(torus('aqband', 0.095, 0.012, 10), S.brass, quiver, V(0, 0.18, 0));
@@ -420,7 +435,21 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   headPart('skin', HM.skin); headPart('eyes', HM.eyes); headPart('hair', HM.hair);
   // his hood: arches of cloth from the face back over the head, closing behind; straight down past the ears to the
   // shoulders, a sagging point behind, a leather edge round the face (hers lies on her back)
-  if (!F) {
+  if (DW) {
+    const iron = ironMat(S, scene);
+    // his helmet: an iron cap in bands of brass, a bar down the nose, plates over the cheeks, rings of mail down the neck
+    const hz = 0.024, RX = 0.139, RZ = 0.163, y0 = 0.088, H = 0.142, dome = t => Math.max(0.004, Math.sqrt(1 - (1 - t) ** 2.3)), on = (a, t, o = 1) => { const y = y0 + H * (1 - t), r = dome(t) * o; return V(Math.sin(a) * RX * r, y + (o - 1) * H * (1 - t), hz + Math.cos(a) * RZ * r); };
+    const cap = mk(lathe(scene, 'ahelm', H, t => dome(t) * RX, { tess: 28, steps: 14, round: 0.01 }), iron, head, V(0, y0 + H / 2, hz)); cap.scaling.z = RZ / RX;
+    const rim = []; for (let i = 0; i <= 32; i++) rim.push(on(i / 32 * Math.PI * 2, 1, 1.015)); mk(tube(scene, 'ahelmrim', rim, 0.0125, 8), S.brass, head);
+    for (const a of [0, Math.PI / 2]) { const band = []; for (let i = 0; i <= 24; i++) { const u = i / 12 - 1; band.push(on(a + (u > 0 ? 0 : Math.PI), Math.max(0.001, Math.abs(u)), 1.012)); } mk(tube(scene, 'ahelmband', band, 0.0095, 6), S.brass, head); }
+    mk(ball('ahelmtop', 0.04, 8), S.brass, head, V(0, y0 + H + 0.008, hz)).scaling.y = 1.3;
+    for (let i = 0; i < 12; i++) mk(ball('arivet', 0.013, 5), iron, head, on((i + 0.5) / 12 * Math.PI * 2, 0.86, 1.02));
+    mk(tube(scene, 'anasal', curve(V(0, y0 + 0.012, hz + RZ + 0.004), V(0, 0.055, hz + RZ + 0.016), V(0, 0.022, hz + RZ + 0.03), 8), t => 0.0105 + 0.004 * t, 7), iron, head).scaling.x = 1.25;
+    for (const s of [-1, 1]) { const q = drape('acheek', iron, head, 7, 7, (v, u) => { const a = s * (1.02 + 0.62 * u) , k = 1 - 0.32 * v * v; return [Math.sin(a) * (RX + 0.004 + 0.008 * Math.sin(v * 3)), y0 - 0.125 * v * (1 - 0.35 * Math.abs(u - 0.4)), hz + Math.cos(a) * (RZ + 0.004) * k]; }); q.material = steel2(S, scene); }
+    drape('amail', mailMat(S, scene), head, 9, 29, (v, u) => { const a = Math.PI + (u * 2 - 1) * 1.62, o = 1.0 + 0.16 * v + 0.05 * v * Math.sin(a * 11); return [Math.sin(a) * RX * o, y0 - 0.01 - 0.19 * v, hz + Math.cos(a) * RZ * o]; }).metadata = { soft: 'hood' };
+    // rings of brass on his plaits (heads.js has the beard)
+    for (const s of [-1, 1]) for (const [x, y, z] of [[0.0565, 0.325, 0.270]]) { const r = mk(torus('abead', 0.044, 0.012, 12), S.brass, torso, V(s * x, y, z)); r.scaling.y = 1.8; r.metadata = { soft: 'head-ring' }; }
+  } else if (!F) {
     const arch = (k, p) => {
       const b = Math.max(0, (k - 0.42) / 0.58) * Math.PI / 2, s = (1 + 0.05 * Math.min(1, k / 0.42)) * Math.max(0, Math.cos(b)) ** 0.75, z = k < 0.42 ? 0.088 - 0.118 * (k / 0.42) : -0.03 - 0.108 * Math.sin(b);
       const q = Math.abs(p), sg = Math.sign(p) || 1, W = 0.121 * s, yc = 0.035, H = 0.128;
@@ -439,12 +468,12 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   // ---- arms: leather pauldrons, sleeves, bracers and gloved hands that close round a grip
   const arms = {};
   for (const [side, sx] of [['L', -1], ['R', 1]]) {
-    const clav = node('aclav' + side, up, V(sx * 0.05, 0.5, 0)), mount = node('amount' + side, clav, V(sx * ((F ? 0.185 : 0.225) - 0.05), 0.02, 0));
+    const clav = node('aclav' + side, up, V(sx * 0.05, 0.5, 0)), mount = node('amount' + side, clav, V(sx * (GE.sh - 0.05), 0.02, 0));
     const sh = node('ashoulder' + side, mount, V(0, 0, 0));
     const el = node('aelbow' + side, sh, V(0, -0.28, 0));
     // a gloved fist closed round a grip that runs out of the palm side (+z), thumb that way: what the hand holds
     // is put on that grip (grip, below), the wrist at the end of the bracer
-    const hs = F ? 0.8 : 0.86, grip = V(-sx * 0.035 * hs, -0.225 - 0.078 * hs, 0);
+    const hs = F ? 0.8 : DW ? 1.02 : 0.86, grip = V(-sx * 0.035 * hs, -0.225 - 0.078 * hs, 0);
     buildFist(scene, gadd, el, { at: grip, axis: V(0, 0, 1), toElbow: V(0, 1, 0), right: sx > 0, r: 0.019, s: hs });
     arms[side] = { clav, mount, sh, el, grip };
   }
@@ -463,7 +492,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   buildShield(scene, gadd, shieldG, { R: 0.275, grip: false });
   // on the back: the grip the fist closes on, and the strap round the forearm below the elbow
   mk(cyl('ashgrip', 0.11, 0.028, 0.028, 10), GM.leather, elL, gripL, V(Math.PI / 2, 0, 0));
-  const strap = mk(torus('ashstrap2', F ? 0.088 : 0.108, 0.01, 14), S.dleather, elL, V(-0.01, -0.06, 0)); strap.position.x = 0;
+  const strap = mk(torus('ashstrap2', F ? 0.088 : DW ? 0.128 : 0.108, 0.01, 14), S.dleather, elL, V(-0.01, -0.06, 0)); strap.position.x = 0;
 
   // right hand: crossbow (along the arm, so it aims where the arm points) or sword
   // the gear's frame (forward +z, up +y) turned onto the forearm's (forward down the arm, -y; up out of the palm, +z),
@@ -483,7 +512,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const sword = node('asword', elR, gripR); sword.rotation.x = Math.PI / 2; sword.scaling.setAll(0.95);
   buildSword(scene, gadd, sword);
   // carried weapons: the sword in its scabbard at the left hip, the crossbow across the back
-  const sheath = node('asheath', hips, V(-0.2, 0.02, 0.02)); sheath.rotation.set(0.35, 0, 0.2);
+  const sheath = node('asheath', hips, V(DW ? -0.255 : -0.2, 0.02, 0.02)); sheath.rotation.set(0.35, 0, 0.2);
   const hilt = node('ahilt', sheath, V(0, 0.09 * 0.95, 0)); hilt.rotation.z = Math.PI; hilt.scaling.setAll(0.95);
   buildSword(scene, gadd, hilt, { blade: false });
   buildScabbard(scene, gadd, node('ascab', sheath, V(0, -0.1, 0)));
@@ -529,26 +558,26 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     m.setEnabled(false); hitboxes.push(m); return m;
   };
   hb('head', head, [0.27, 0.3, 0.3], V(0, 0.1, 0.01));
-  hb('torso', torso, [0.44, 0.64, 0.3], V(0, 0.3, 0));
+  hb('torso', torso, [DW ? 0.52 : 0.44, 0.64, DW ? 0.38 : 0.3], V(0, 0.3, 0));
   hb('torso', hips, [0.4, 0.26, 0.28], V(0, -0.03, 0));
   for (const [side, A] of [['L', arms.L], ['R', arms.R]]) {
     hb('arm' + side, A.sh, [0.14, 0.3, 0.14], V(0, -0.14, 0));
     hb('arm' + side, A.el, [0.13, 0.32, 0.13], V(0, -0.15, 0));
-    hb('leg' + side, legs[side].hip, [0.16, 0.44, 0.16], V(0, -0.21, 0));
-    hb('leg' + side, legs[side].knee, [0.14, 0.48, 0.15], V(0, -0.22, 0.01));
+    hb('leg' + side, legs[side].hip, [0.16, 0.44 * LK, 0.16], V(0, -0.21 * LK, 0));
+    hb('leg' + side, legs[side].knee, [0.14, 0.48 * LK, 0.15], V(0, -0.22 * LK, 0.01));
   }
 
   // the skin: how each vertex shares itself between the bones (x, y, z in the resting body)
   const J = [body, hips, torso, chestN, up, neck, head, arms.L.clav, arms.L.mount, shL, elL, arms.R.clav, arms.R.mount, shR, elR,
     legs.L.hip, legs.L.knee, legs.L.ankle, legs.L.toe, legs.R.hip, legs.R.knee, legs.R.ankle, legs.R.toe, eyes.L.eye, eyes.L.lid, eyes.R.eye, eyes.R.lid];
-  const bs1 = F ? 0.94 : 1, by1 = F ? 0.96 : 1, spine = Y => {       // the trunk: hips, lower spine, chest (Y in the torso's frame)
+  const bs1 = F ? 0.94 : DW ? GE.size : 1, by1 = F ? 0.96 : DW ? GE.size : 1, spine = Y => {       // the trunk: hips, lower spine, chest (Y in the torso's frame)
     const c = smooth(0.1, 0.38, Y), h = smooth(0.1, -0.06, Y); return [[hips, h], [torso, (1 - h) * (1 - c)], [chestN, (1 - h) * c]]; };
-  const lidOf = { skin: headData[look + 'skin'].w, hair: headData[look + 'hair'].w };
+  const lidOf = { ring: null, skin: headData[look + 'skin'].w, hair: headData[look + 'hair'].w };
   const HJ = { hips, torso, chest: chestN, neck, head, jaw: head }; for (const s of 'LR') Object.assign(HJ, { ['clav' + s]: arms[s].clav, ['arm' + s]: arms[s].sh, ['fore' + s]: arms[s].el, ['wrist' + s]: arms[s].el, ['hip' + s]: legs[s].hip, ['knee' + s]: legs[s].knee, ['ankle' + s]: legs[s].ankle, ['toe' + s]: legs[s].toe });
   const HB = HERO_BONES.map(b => HJ[b]), heroD = heroOf(look);
   const weigh = (m, own, x0, y0, z0, vi) => {
     if (m.metadata?.soft === 'hero') return [0, 1, 2, 3].map(q => [HB[heroD.bi[vi * 4 + q]], heroD.bw[vi * 4 + q] / 255]);
-    const x = x0 / bs1, y = y0 / by1, z = z0 / bs1, k = m.metadata?.soft, side = k?.slice(-1), Y = y - 1.01;
+    const x = x0 / bs1, y = y0 / by1 + DY, z = z0 / bs1, k = m.metadata?.soft, side = k?.slice(-1), Y = y - 1.01;
     if (k?.startsWith('head-')) {
       const E = x < 0 ? eyes.L : eyes.R, part = k.slice(5);
       if (part === 'eyes') return [[E.eye, 1]];
@@ -604,7 +633,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     setTorch(torchLit);
   };
   // the torch shows (and burns) while it's lit: in the free left hand, or with the shield's grip in the same fist
-  const ARM = { upper: 0.28, fore: 0.27 };
+  const ARM = { upper: 0.28, fore: 0.27 };      // (as long on every one of them)
   function reachL(tn) {
     for (const n of [root, body, hips, torso, chestN, up, arms.L.clav, arms.L.mount, arms.R.clav, arms.R.mount, shR, elR, gun, gunG, pmp, pmpG, rfl, rflG, tn]) n.computeWorldMatrix(true);
     const im = arms.L.mount.getWorldMatrix().clone().invert();
@@ -672,7 +701,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       // how fast they move, and which way compared with where they look (the smoothed position covers k of the way each time)
       const vx = snap ? target.vx || 0 : mx0 * k / Math.max(dt, 1e-3), vz = snap ? target.vz || 0 : mz0 * k / Math.max(dt, 1e-3);
       const speed = snap ? (target.speed || 0) : Math.hypot(vx, vz), cyaw = Math.cos(a.cur.yaw), syaw = Math.sin(a.cur.yaw);
-      a.v = lerp(a.v || 0, speed / root.scaling.y, Math.min(1, dt * 9));
+      a.v = lerp(a.v || 0, speed / root.scaling.y / GE.pace, Math.min(1, dt * 9));
       if (speed > 0.3) { const kk = Math.min(1, dt * 9); a.df = lerp(a.df ?? 1, snap && target.vx == null ? 1 : (vx * syaw + vz * cyaw) / speed, kk); a.ds = lerp(a.ds || 0, snap && target.vx == null ? 0 : (vx * cyaw - vz * syaw) / speed, kk); }
       const down = target.down ?? target.dead;
       const sw = target.w === 1;
@@ -711,7 +740,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       }
       const { q: Q, p: HP } = mix.end();
       if (ck > 0.01 && !down) for (const n of ['torso', 'chest', 'neck']) Quaternion.SlerpToRef(Q[B[n]], Quaternion.Identity(), 0.45 * ck, Q[B[n]]);     // crouching: less of a hunch
-      hips.position.set(HP.x, 0.93 + HP.y, HP.z);
+      hips.position.set(HP.x, HY + HP.y * LK, HP.z);
       a.hy = lerp(a.hy || 0, down ? 0 : Math.max(-1.05, Math.min(1.05, Math.atan2(a.ds || 0, Math.abs(a.df ?? 1)) * (a.back ? -1 : 1))) * Math.min(1, a.v / 1.2), Math.min(1, dt * 8));
       const set = (n, q) => { (n.rotationQuaternion ||= new Quaternion()).copyFrom(q); };
       if (down) {
@@ -735,14 +764,14 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         if (ground && air < 0.5) {
           const cy = Math.cos(a.cur.yaw + a.hy), sy = Math.sin(a.cur.yaw + a.hy);
           const dh = [-1, 1].map((sx, i) => {
-            const lx = sx * 0.095 + body.position.x, lz = -Math.sin(i ? hipR : hipL) * 0.85;
+            const lx = sx * GE.hx + body.position.x, lz = -Math.sin(i ? hipR : hipL) * 0.85 * LK;
             const gx = a.cur.x + (lx * cy + lz * sy) * root.scaling.x, gz = a.cur.z + (-lx * sy + lz * cy) * root.scaling.x;
             return Math.max(-0.45, Math.min(0.45, ground(gx, gz) - a.cur.h)) / root.scaling.y;
           });
           const drop = Math.min(0, dh[0], dh[1]);
           a.drop = lerp(a.drop || 0, drop, Math.min(1, dt * 12));
           a.ikL = lerp(a.ikL || 0, dh[0] - drop, Math.min(1, dt * 12)); a.ikR = lerp(a.ikR || 0, dh[1] - drop, Math.min(1, dt * 12));
-          ik[0] = legIK(knL, a.ikL); ik[1] = legIK(knR, a.ikR);
+          ik[0] = legIK(knL, a.ikL, 0.43 * LK, 0.405 * LK + 0.06); ik[1] = legIK(knR, a.ikR, 0.43 * LK, 0.405 * LK + 0.06);
         } else a.drop = lerp(a.drop || 0, 0, Math.min(1, dt * 12));
         for (const [i, sd] of ['L', 'R'].entries()) {
           const l = legs[sd], [h, n] = ik[i];

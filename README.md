@@ -107,8 +107,13 @@ spreads out from under the body. Spiders bleed green ichor, bloaters yellow bile
 
 ## The great foes
 
-Every fifth floor (5, 10, 15…) is a **Gilded Hall**: an antechamber with supplies, then a pillared arena where something waits.
-The way down stays sealed until it falls. The first of them is **the Golden Knight**: a towering knight in gilt plate with a
+Every fifth floor (5, 10, 15…) is a great foe's hall: an antechamber with supplies, then a pillared arena where something waits.
+The way down stays sealed until it falls. There are three: **the Golden Knight** on floor 5, **the Drowned King** in the halls with
+water (10, 20, 30…) and **the Ember Lord** in the halls ringed with lava (15, 25, 35…).
+
+### The Golden Knight
+
+A towering knight in gilt plate with a
 greatsword longer than you are tall. A boss bar at the top of the screen shows its health (the mark at 55% is where it
 changes) and, under it, its **poise**.
 
@@ -130,7 +135,35 @@ and ends a combo. Plate turns bolts (half damage), fire and sword cuts more than
 
 At 55% health it roars, its blade catches fire, and it fights faster, with the quake and the whirlwind added.
 It doesn't flinch and can't lose limbs. With more people it has more health (+70% for each extra player, +35% for each bot).
-It leaves a hoard of gold when it falls.
+It leaves a hoard of gold when it falls. The boss bar, the poise, the change at 55% and all this hold for the other two as well.
+
+### The Drowned King
+
+Swollen and grey, in green bronze scales and a crown grown over with coral, with a trident longer than two of you.
+
+| Attack | What to do |
+| --- | --- |
+| **Sweep** | block, parry, or step back |
+| **Thrust**: a long lunge with the trident | block, or step aside: his aim is set a moment before it comes |
+| **Tide**: he strikes the floor and a wave rolls across the hall; three of them once he is enraged | it can't be blocked: **jump over it** or step aside |
+| **Spouts**: the floor foams in circles round you, a second later water bursts up there | keep moving, stay out of the circles |
+| **Call**: drowned men climb out of the floor (up to four at a time) | they fall when he falls; don't let them surround you |
+
+Fire does little to him: he is wet through.
+
+### The Ember Lord
+
+A horned giant of cooled lava with fire in the cracks, and a great iron hammer.
+
+| Attack | What to do |
+| --- | --- |
+| **Sweep** and **combo** | block, parry, or step back |
+| **Hammer**: the floor cracks in a line before him and burns for a while; three lines once he is enraged | step to the side, not back |
+| **Breath**: a cone of fire that follows you slowly | run round him, get out of its reach (7 m), or hold up the shield |
+| **Charge**: he lowers his horns and runs | step aside at the last moment; **with a wall behind you he knocks himself silly** and his guard breaks |
+| **Falling rock** *(enraged)*: burning rocks out of the roof where the floor glows | keep moving, stay out of the circles |
+
+Fire hardly touches him; stabs into the cracks do. He walks through lava.
 
 ### Boss rush
 
@@ -139,7 +172,7 @@ Proving Ground with a fixed kit (crossbow, sword, shotgun, pump shotgun, AK-74, 
 at you one after another. Each round it is quicker, hits harder and has 30% more health. Between rounds anyone who fell gets
 back up and, from the second round on, a sack of supplies lands in the arena. No hunger or torch fuel to worry about.
 It ends when everyone is down; the end screen shows how many rounds you won and your best on this device.
-For now the Golden Knight is the only great foe, so every round is him, a little stronger.
+They come in turn: the Golden Knight, the Drowned King, the Ember Lord, then the Knight again.
 
 ## Weapons
 
@@ -232,16 +265,16 @@ Floor 2 is the old catacombs. Every floor below it is dug anew for each expediti
 | 7 | the mushroom caves | a forest of giant mushrooms |
 | 8 | the crystal rift | a cleft with water at the bottom and a rock bridge |
 | 9 | the drowned caves | a lake with an island |
-| 10 | the Drowned Hall | the Golden Knight, stronger |
+| 10 | the Drowned Hall | the Drowned King |
 | 11 | the bone caves: pale rock, walls and pillars of skulls | a pit of bones |
 | 12 | the burning deep: black rock, ember crystals, pools of lava | a lake of fire with a treasure on its island |
 | 13 | the frozen caves: ice, icicles, cold light | a frozen lake |
 | 14 | the buried city: libraries, chapels, temples, tombs | a great square with an altar on a platform |
-| 15 | the Ember Hall, a ring of lava round it | the Golden Knight, stronger again |
+| 15 | the Ember Hall, a ring of lava round it | the Ember Lord |
 | 16 and deeper | all of these places again (6 to 9 and 11 to 14), in an order of the expedition's own, a hall every fifth floor | |
 
 **Lava burns**: about 14 health a second on Normal while you stand in it, and you wade slowly, so go round or use the bridges.
-A jump over its edge is free. The dead and your bots walk round it; the Golden Knight does not mind it.
+A jump over its edge is free. The dead and your bots walk round it; the great foes do not mind it.
 
 Every fifth floor is a great foe's hall. Each new floor is larger, with more and tougher dead and fewer wall torches. The
 stairs to the next floor start in the east of each floor: just walk down. Behind each great foe is a gate marked with glowing cyan
@@ -357,11 +390,11 @@ Chosen on the start screen (in co-op the host's choice counts for everyone):
 **Deeper is harder.** On top of that, every floor is a little harder than the one above. The dead grow tougher and hit harder with
 every floor (on floor 1 they have 85% of their health and 80% of their strength, floor 4 is about even, floor 9 +25% and +16%,
 floor 14 +50% and +38%), there are more of them, their bands are larger, and new kinds join one or two at a time: goblins, spiders
-and raiders on floor 2, orc bands and archers on 3, ghouls on 4, armour from 4, brutes and bloaters on 6, necromancers on 7. The first
-Golden Knight has 1,800 health, the next (floor 10) 2,520, the one on floor 15 3,240, and each is quicker than the last.
+and raiders on floor 2, orc bands and archers on 3, ghouls on 4, armour from 4, brutes and bloaters on 6, necromancers on 7. The
+Golden Knight on floor 5 has 1,800 health, the Drowned King on floor 10 2,360, the Ember Lord on floor 15 3,375, and each is quicker than the last.
 
 Health covers every part, so limbs take longer to cut off too, and it applies to the great foes as well (the
-first Golden Knight has 5,400 health on Ultra Nightmare, before the extra for more players). The difficulty leaves armour as it is.
+Golden Knight of floor 5 has 5,400 health on Ultra Nightmare, before the extra for more players). The difficulty leaves armour as it is.
 The difficulty shows at the top right during play and on the end screen. Best records (deepest floor and treasure,
 boss-rush rounds) are kept separately for each difficulty, and the start screen shows the ones for the difficulty you pick.
 
@@ -486,7 +519,7 @@ Your choice is remembered on each device.
 
 ## Players
 
-Choose **Man** or **Woman** on the start screen (remembered on each device; partners see your choice, even if you
+Choose **Man**, **Woman** or **Dwarf** on the start screen (remembered on each device; partners see your choice, even if you
 change it in the lobby). Each player is a hooded adventurer in their colour, with jointed arms and legs that walk, a cloak, a torch
 and crossbow or a sword and shield. The weapon not in hand is carried: the sword sheathed at the hip,
 the crossbow slung on the back. Partners see each other aim, swing and raise their shields.
@@ -522,7 +555,7 @@ shoulders to the calves: it swings, streams behind a runner and lies over the ar
 
 Everyone (the dead, your partners and you) is drawn at 85% of the modelled size, so the halls feel roomier. Your eye
 sits exactly where your character's eyes are, standing, crouched or peeking, so first and third person show the same
-place: about 1.38 m up for the man and 1.31 m for the woman.
+place: about 1.38 m up for the man, 1.31 m for the woman and 1.11 m for the dwarf (who is as strong and quick as the others).
 
 ## Map
 
@@ -603,7 +636,8 @@ js/texgen.js     the rooms' stone, fresco, bone, marble and wood pictures; js/te
 js/loot.js       chest, urn, remains and dropped-sack models
 js/perf.js       the performance overlay (F3)
 js/bestiary.js   models for the spider, ghoul, archer, bloater, necromancer, bat, drowned eel, armour and the Golden Knight
-js/boss.js       the great foes' fighting: the Golden Knight's attacks, poise, guard break and second phase
+js/boss.js       the great foes' fighting: the attacks of all three, poise, guard break and second phase
+js/bossfx.js     what they throw at you: marks that burst (water, fire, rock), waves, breath of fire
 js/blood.js      sprays, splats, wounds and pools
 js/ragdoll.js    ragdolls for the fallen (points and sticks), and kicking them
 js/level.js      builds walls (brick, rough earth, wet cave rock), niches, ribs, timber, the graveyard, water, cliffs, decor and torches from the grid

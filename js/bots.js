@@ -176,6 +176,7 @@ function steer(ctx, b, dt, to, stop, run, calm) {
   }
   if (B.strafe && B.target) { const s = B.strafe * 0.7; mx += Math.cos(b.yaw) * s; mz -= Math.sin(b.yaw) * s; }
   if (B.dodge) { mx = B.dodge.x; mz = B.dodge.z; if ((B.dodge.t -= dt) <= 0) B.dodge = null; }
+  const out = ctx.flee?.(b.x, b.z); if (out) { mx = out.x; mz = out.z; run = true; }      // off the marks a great foe puts on the floor
   const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
   let speed = run && b.w === 0 && !B.target ? P.run : P.walk;
   if (b.blk === 1) speed *= 0.55; else if (b.blk === 2) speed *= 0.6;

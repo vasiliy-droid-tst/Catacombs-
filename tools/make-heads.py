@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes js/heads.js and img/*.webp: the heads of the two adventurers, from MakeHuman's free (CC0) human model.
+"""Makes js/heads.js and img/*.webp: the heads of the three adventurers, from MakeHuman's free (CC0) human model.
    make-heads.py <folder with base.obj, targets/ and pack/ (MakeHuman's system asset pack)>
 Needs numpy and Pillow. The faces are mixed from sliders below; they belong to nobody."""
 import base64, json, os, sys
@@ -21,6 +21,11 @@ FACE = {
                    'nose/nose-scale-horiz-decr': .35, 'nose/nose-point-up': .3, 'nose/nose-volume-decr': .3, 'cheek/*-cheek-bones-incr': .35, 'chin/chin-width-decr': .3, 'eyebrows/eyebrows-trans-up': .15},
               eye=(0, .772, .1), k=.1095, skin='young_caucasian_female/young_lightskinned_female_diffuse.png', tint=(1, .93, .9), hair='braid01', ramp=((.10, .03, .015), (.36, .13, .055), (.78, .38, .2)),
               brow='eyebrow010', lash='eyelashes02', eyes='green_eye.png', low=.395),
+    'd': dict(macro=[('macrodetails/caucasian-male-young', .55), ('macrodetails/caucasian-male-old', .45), ('macrodetails/universal-male-young-maxmuscle-maxweight', .55), ('macrodetails/universal-male-old-averagemuscle-averageweight', .45)],
+              mix={'head/head-square': .5, 'head/head-scale-horiz-incr': .5, 'head/head-fat-incr': .25, 'chin/chin-width-incr': .8, 'eyebrows/eyebrows-trans-down': .5, 'eyebrows/eyebrows-trans-forward': .9, 'eyebrows/eyebrows-angle-down': .3,
+                   'cheek/*-cheek-bones-incr': .8, 'cheek/*-cheek-volume-incr': .5, 'nose/nose-scale-horiz-incr': 1.1, 'nose/nose-scale-depth-incr': .8, 'nose/nose-hump-incr': .8, 'nose/nose-point-down': .3, 'nose/nose-volume-incr': .9, 'neck/neck-scale-horiz-incr': 1.0, 'eyes/*-eye-height2-decr': .3},
+              eye=(0, .800, .132), k=.122, skin='middleage_caucasian_male/middleage_lightskinned_male_diffuse.png', tint=(.98, .84, .78), hair='short02', ramp=((.16, .045, .015), (.44, .16, .05), (.80, .40, .16)),
+              brow='eyebrow012', lash='eyelashes01', eyes='blue_eye.png', low=.585),
 }
 
 def load(p):
@@ -143,6 +148,7 @@ for sex, C in FACE.items():
             Y = gp[a][1]; ph = abs(np.arctan2(gp[a][0], gp[a][2])); edge = .43 + .125 * min(1, (ph / 1.2) ** 2); t = float(sm(edge + .07, edge + .004, Y)) * float(sm(.6, .575, Y))
             if t > 0: gp2[a] = gp2[a] * (1 - t) + on_dress(np.array([gp[a][0], min(Y, .558), gp[a][2]]), -.01 + .012 * float(sm(edge - .006, edge + .008, Y))) * t
         chest = [q for q in chest if max(gp[a][1] - (.43 + .125 * min(1, (abs(np.arctan2(gp[a][0], gp[a][2])) / 1.2) ** 2)) for a, _ in q) > -.012]
+    HS = 448 if sex == 'd' else 704       # how big the hair's picture is (his great beard has its own, beside it)
     # ---- the skin's picture: head on the left, neck and chest top right, an eye bottom right
     S = 1024; atlas = Image.new('RGB', (S, S), (200, 150, 120))
     src = Image.open(MH + 'pack/skins/' + C['skin']).convert('RGB'); w0 = src.width
@@ -191,7 +197,7 @@ for sex, C in FACE.items():
     piece(eyes, MH + 'pack/eyes/low-poly/low-poly.obj', MH + 'pack/eyes/low-poly/low-poly.mhclo', (584, 600, 400, 400), eyes); eyes.normals()
     hair = Piece(); H = MH + f"pack/hair/{C['hair']}/{C['hair']}"
     fold = lambda n, d: (MH + f'pack/{d}/{n}/{n}.obj', MH + f'pack/{d}/{n}/{n}.mhclo')
-    piece(hair, H + '.obj', H + '.mhclo', (0, 0, 704, 704), hair)
+    piece(hair, H + '.obj', H + '.mhclo', (0, 0, HS, HS), hair)
     piece(hair, *fold(C['brow'], 'eyebrows'), (704, 0, 320, 320), hair)
     piece(hair, *fold(C['lash'], 'eyelashes'), (704, 330, 320, 320), hair, True)
     if sex == 'f':        # her braid, made to hang down the back, comes forward over the left shoulder instead
@@ -210,17 +216,17 @@ for sex, C in FACE.items():
         hair.p = list(P)
     hair.normals()
     # ---- hair, brows, lashes and beard in one see-through picture
-    hp = Image.open(H + '_diffuse.png').convert('RGBA').resize((704, 704), Image.LANCZOS); g = grey(hp)
-    al = np.asarray(hp)[..., 3] / 255; g = np.clip(g / max(1e-6, np.percentile(g[al > .5], 97 if sex == 'm' else 99.7)), 0, 1); r0, r1, r2 = [np.array(c) for c in C['ramp']]
+    hp = Image.open(H + '_diffuse.png').convert('RGBA').resize((HS, HS), Image.LANCZOS); g = grey(hp)
+    al = np.asarray(hp)[..., 3] / 255; g = np.clip(g / max(1e-6, np.percentile(g[al > .5], 97 if sex != 'f' else 99.7)), 0, 1); r0, r1, r2 = [np.array(c) for c in C['ramp']]
     ramp = lambda g: np.where((g < .5)[..., None], r0 + (r1 - r0) * (g * 2)[..., None], r1 + (r2 - r1) * (g * 2 - 1)[..., None])
     HA = np.zeros((S, S, 4)); HA[..., :3] = r1 * .8
-    col = ramp(g ** .8 if sex == 'm' else .2 + .5 * (g * .85) ** .7); W1 = (al > .8).astype(float); im8 = lambda a: Image.fromarray((np.clip(a, 0, 1) * 255).astype('u1')).filter(ImageFilter.GaussianBlur(9))
+    col = ramp(g ** .8 if sex != 'f' else .2 + .5 * (g * .85) ** .7); W1 = (al > .8).astype(float); im8 = lambda a: Image.fromarray((np.clip(a, 0, 1) * 255).astype('u1')).filter(ImageFilter.GaussianBlur(9))
     near = np.dstack([np.asarray(im8(col[..., c] * W1), float) for c in range(3)]) / np.maximum(1, np.asarray(im8(W1), float))[..., None]
-    HA[:704, :704, :3] = np.where((al > .8)[..., None], col, np.where((np.asarray(im8(W1)) > 3)[..., None], near, r1 * .7)); HA[:704, :704, 3] = al
-    for n, d, y, col, gain in ((C['brow'], 'eyebrows', 0, r1 * .55 if sex == 'm' else r1 * .75, 1.0), (C['lash'], 'eyelashes', 330, np.array([.05, .03, .025]), .9 if sex == 'm' else 1.0)):
+    HA[:HS, :HS, :3] = np.where((al > .8)[..., None], col, np.where((np.asarray(im8(W1)) > 3)[..., None], near, r1 * .7)); HA[:HS, :HS, 3] = al
+    for n, d, y, col, gain in ((C['brow'], 'eyebrows', 0, r1 * .55 if sex == 'm' else r1 * .75, 1.0 if sex != 'd' else 1.6), (C['lash'], 'eyelashes', 330, np.array([.05, .03, .025]), .9 if sex != 'f' else 1.0)):
         a = np.asarray(Image.open(MH + f'pack/{d}/{n}/{n}.png').convert('RGBA').resize((320, 320), Image.LANCZOS), float)[..., 3] / 255
         HA[y:y + 320, 704:, :3] = col; HA[y:y + 320, 704:, 3] = np.clip(a * gain, 0, 1)
-    if sex == 'm':
+    if sex != 'f':
         # the beard: four thin layers over the jaw, each with fewer, longer hairs than the one below. In the picture a
         # strip each; across: round the jaw, down: from bare (top) over thinning edge to full
         BW, BH, n = 1024, 80, 4
@@ -250,10 +256,43 @@ for sex, C in FACE.items():
             keys = list(P); ix = {a: i for i, a in enumerate(keys)}
             beard.add(G(np.array([P[a] for a in keys])), np.array([T[a] for a in keys]), [[(ix[a], ix[a]) for a, _ in q][::-1] for q in B], L)
         beard.normals(); o = len(hair.p)
+        if sex == 'd':
+            # his great beard: one mass of hair from ear to ear, lying on the chest and running out in locks; two long
+            # plaits before it and a moustache over it. Its picture: strands from the root (top) to the thin ends
+            w, h, x0 = 256, 704, 448; st = noise(h, w, (90, 3), 71) * .5 + noise(h, w, (150, 8), 72) * .5; st = (st - st.min()) / (st.max() - st.min()); d = np.linspace(0, 1, h)[:, None]
+            HA[:h, x0:x0 + w, :3] = ramp(np.clip(.10 + .78 * st - .12 * sm(.12, 0, d), 0, 1)); HA[:h, x0:x0 + w, 3] = np.clip((1.25 - 1.1 * sm(.80, 1, d) - st * .5) * 3, 0, 1)
+            uvb = lambda a, b: [(x0 + 4 + np.clip(a, 0, 1) * (w - 8)) / S, 1 - (4 + np.clip(b, 0, 1) * (h - 8)) / S]
+            def lay(P, UV, tag):       # a sheet of rows x columns
+                r, c = P.shape[:2]; F = [[(i * c + j, i * c + j), (i * c + j + 1, i * c + j + 1), ((i + 1) * c + j + 1, (i + 1) * c + j + 1), ((i + 1) * c + j, (i + 1) * c + j)] for i in range(r - 1) for j in range(c - 1)]
+                beard.add(P.reshape(-1, 3), UV.reshape(-1, 2), F, tag)
+            ky = lambda t, K, j: np.interp(t, [q[0] for q in K], [q[j] for q in K])
+            K = [(0, .690, .108, .110, .035), (.12, .655, .118, .150, .03), (.3, .585, .122, .190, .045), (.5, .500, .112, .226, .07), (.7, .415, .092, .246, .10), (.86, .345, .064, .250, .13), (1, .285, .030, .244, .17)]      # how far down: height, half its width, front, sides
+            R, Cn = 20, 33; P = np.zeros((R, Cn, 3)); T = np.zeros((R, Cn, 2))
+            for i in range(R):
+                t = i / (R - 1)
+                for j in range(Cn):
+                    u = j / (Cn - 1) * 2 - 1; a = u * 1.62; lock = .5 + .5 * np.cos(u * 21 + 1.5 * np.sin(t * 4 + u * 2)); n = sm(.0, .25, t)
+                    x = np.sin(a) * ky(t, K, 2) * (1 + .05 * lock * n); z = ky(t, K, 4) + (ky(t, K, 3) - ky(t, K, 4)) * max(0, np.cos(a)) ** .8 + .012 * lock * n * (1 - t * .3)
+                    P[i, j] = (x, ky(t, K, 1) - .035 * n * (1 - abs(u)) * t - .03 * t * lock + .10 * (1 - n) * abs(u) ** 2.2 , z); T[i, j] = uvb(j / (Cn - 1), t)
+            lay(P, T, 'great')
+            def rope(path, rad, plait, tag, n=26, m=9, v0=.05, v1=.8):
+                path = np.array(path, float); q = np.linspace(0, len(path) - 1, n); C3 = np.column_stack([np.interp(q, range(len(path)), path[:, c]) for c in range(3)])
+                for _ in range(3): C3[1:-1] = (C3[:-2] + 2 * C3[1:-1] + C3[2:]) / 4
+                P = np.zeros((n, m, 3)); T = np.zeros((n, m, 2))
+                for i in range(n):
+                    tg = C3[min(n - 1, i + 1)] - C3[max(0, i - 1)]; tg /= np.linalg.norm(tg); f = np.array([0, 0, 1.]); f -= tg * f.dot(tg); f /= np.linalg.norm(f); s = np.cross(tg, f); t = i / (n - 1)
+                    for j in range(m):
+                        a = j / (m - 1) * 2 * np.pi; r = np.interp(t, *rad) * (1 + (.20 * np.cos(2 * a + t * plait * 2 * np.pi) + .12 * abs(np.sin(t * plait * np.pi + a)) if plait else .08 * np.cos(4 * a)))
+                        P[i, j] = C3[i] + (f * np.cos(a) + s * np.sin(a)) * r; T[i, j] = uvb(.15 + .7 * abs(j / (m - 1) * 2 - 1), v0 + (v1 - v0) * ((t * plait) % 1 if plait else t) * (.6 if plait else 1))
+                lay(P, T, tag)
+            for s in (-1, 1):
+                rope([(s * .060, .662, .165), (s * .072, .62, .204), (s * .072, .54, .236), (s * .066, .45, .262), (s * .060, .37, .272), (s * .056, .30, .268)], ([0, .12, .8, .9, 1], [.012, .021, .017, .012, .017]), 5, 'plait%d' % s)
+                rope([(s * .004, .727, .163), (s * .028, .722, .172), (s * .056, .700, .162), (s * .078, .664, .148), (s * .088, .625, .150), (s * .086, .592, .168)], ([0, .25, .6, 1], [.010, .017, .013, .003]), 0, 'tache%d' % s, 18, 9, .05, .95)
+            beard.normals()
         hair.p += beard.p; hair.uv += beard.uv; hair.w += beard.w; hair.tri += [tuple(i + o for i in t) for t in beard.tri]; hair.nrm = np.vstack([hair.nrm, beard.nrm])
-    Image.fromarray((np.clip(HA, 0, 1) * 255).astype('u1'), 'RGBA').save(ROOT + f'img/hair-{sex}.webp', quality=86, method=6, exact=True)
+    Image.fromarray((np.clip(HA, 0, 1) * 255).astype('u1'), 'RGBA').save(ROOT + f'img/hair-{sex}.webp', quality=86, method=6, exact=True)       # (exact: keeps the colour under what is see-through)
     ge = G(np.array([er, el]))        # game's left is the model's left mirrored
     out[sex] = dict(skin=skin.pack(), eyes=eyes.pack(), hair=hair.pack(), eyeL=[round(float(x), 4) for x in G(np.array([el]))[0]], eyeR=[round(float(x), 4) for x in G(np.array([er]))[0]])
     print(sex, 'skin', len(skin.tri), 'eyes', len(eyes.tri), 'hair', len(hair.tri), 'triangles', out[sex]['eyeL'])
-open(ROOT + 'js/heads.js', 'w').write('// Made by tools/make-heads.py from MakeHuman\'s free (CC0) human model: the two adventurers\' heads.\nexport const HEADS = ' + json.dumps(out, separators=(',', ':')) + ';\n')
+open(ROOT + 'js/heads.js', 'w').write('// Made by tools/make-heads.py from MakeHuman\'s free (CC0) human model: the adventurers\' heads.\nexport const HEADS = ' + json.dumps(out, separators=(',', ':')) + ';\n')
 print(os.path.getsize(ROOT + 'js/heads.js') // 1024, 'kB', {f: os.path.getsize(ROOT + 'img/' + f) // 1024 for f in os.listdir(ROOT + 'img')})

@@ -44,6 +44,12 @@ export const KINDS = {
   // the first great foe: gilded plate that no blow can sever, a blade as long as a man is tall
   knight:   { label: 'The Golden Knight', body: 2400, hp: { head: 1e6, torso: 1e6, armL: 1e6, armR: 1e6, legL: 1e6, legR: 1e6 }, damage: 28, bite: 28, reach: 2.6, boss: true,
               plate: { bow: 0.55, fire: 0.5, sword: 0.8, stab: 1, gun: 0.6, rifle: 0.75, pistol: 0.45 } },
+  // floors 10, 20 …: swollen flesh under old bronze; wet through, so fire does little
+  drowned:  { label: 'The Drowned King', body: 2250, hp: { head: 1e6, torso: 1e6, armL: 1e6, armR: 1e6, legL: 1e6, legR: 1e6 }, damage: 28, bite: 28, reach: 2.6, boss: true,
+              plate: { bow: 0.6, fire: 0.3, sword: 0.85, stab: 1, gun: 0.6, rifle: 0.75, pistol: 0.45 } },
+  // floors 15, 25 …: a crust of cooled lava; fire does nothing much, a blade in the cracks does
+  ember:    { label: 'The Ember Lord', body: 2500, hp: { head: 1e6, torso: 1e6, armL: 1e6, armR: 1e6, legL: 1e6, legR: 1e6 }, damage: 28, bite: 28, reach: 2.6, boss: true,
+              plate: { bow: 0.55, fire: 0.12, sword: 0.8, stab: 1.05, gun: 0.6, rifle: 0.75, pistol: 0.45 } },
 };
 // armoured versions: a helmet and a breastplate that take most of a blow until they are battered off (arms and legs are bare)
 export const ARMOR = { skeleton: [45, 90], zombie: [60, 120], goblin: [30, 60], brute: [90, 180], orc: [55, 110], bandit: [45, 85], bowman: [35, 70], archer: [40, 80], ghoul: [45, 90] };

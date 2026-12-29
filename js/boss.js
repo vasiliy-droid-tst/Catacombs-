@@ -1,5 +1,7 @@
-// The Golden Knight: the first great foe, waiting at the bottom of every fifth floor (and in the boss rush).
+// The great foes, one at the bottom of every fifth floor (and in the boss rush): the Golden Knight on floor 5, the Drowned King in
+// the halls with water (10, 20 …), the Ember Lord in the halls ringed with fire (15, 25 …). KIT says what each of them does.
 //
+// The Golden Knight:
 // Its greatsword reaches about 4 m and sweeps a wide arc, so most blows cannot simply be outrun: block them, or better,
 // parry (raise the shield just as the blow lands). Every parry, and every hit, fills its poise bar; when the bar is full
 // its guard breaks and it drops to one knee for a few seconds, taking much more damage. Below 55% health it roars, its
@@ -15,9 +17,21 @@
 //   quake     (second phase) leaps onto you; the landing hurts, and a shockwave rolls out: jump over it
 //   spin      (second phase) a whirlwind moving towards you, a blow every half second
 //
+// The Drowned King (a trident of 3 m): sweeps, a long thrust, and besides
+//   overhead  brings the butt down: a wave runs from it across the hall (three of them once enraged): jump it or step aside
+//   spout     the floor foams under everyone; a second later water bursts up there: don't stand still
+//   call      drowned men climb out of the floor (they fall when he falls)
+// The Ember Lord (a hammer): sweeps, a combo, and besides
+//   overhead  the floor cracks in a line before him and burns for a while
+//   breath    a cone of fire that follows you slowly: run round him, or hold the shield up
+//   charge    lowers his horns and runs; led into a wall or a pillar he knocks himself silly (his guard breaks)
+//   rain      (enraged) burning rocks fall where the floor glows
+//
 // It runs on the host like the rest of the dead; guests pose it from the snapshot (state, attack, poise, phase).
-import { Color3 } from '../vendor/babylon.js';
-import { wayOn, lineOfSight } from './map.js';
+import { Color3, Quaternion } from '../vendor/babylon.js';
+import { wayOn, lineOfSight, isWalkable, cellOf, heightAt } from './map.js';
+import { Sampler, gait, CLIPS, B, BONES, rotX } from './rig.js';
+import { NODE } from './moves.js';
 import { moveBody, settle } from './physics.js';
 
 const angleDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -32,6 +46,55 @@ export const ATK = {
   thrust:   { wind: 0.62, strike: 0.34, at: 0.5, rec: 0.95, dmg: 1.15, arc: 0.55, reach: 2.4, chip: 0.35, parry: 40, lunge: 5.5 },
   quake:    { wind: 0.8, strike: 0.85, at: 1, rec: 1.3, dmg: 1.25, arc: 3.2, reach: 2.4, chip: 1, parry: 0, wave: 24 },
   spin:     { wind: 0.65, strike: 2.4, at: 0, rec: 1.6, dmg: 0.6, arc: 3.2, reach: 3.7, chip: 0.4, parry: 14, every: 0.45 },
+  spout:    { wind: 0.95, strike: 0.4, at: 0.5, rec: 0.7, dmg: 1.05, parry: 0, fx: true },
+  call:     { wind: 1.5, strike: 0.4, at: 0.3, rec: 1.1, dmg: 0, parry: 0, fx: true },
+  breath:   { wind: 0.95, strike: 2.3, at: 0, rec: 1.3, dmg: 0.3, arc: 0.42, reach: 7, chip: 0.25, parry: 0, every: 0.25 },
+  charge:   { wind: 1.0, strike: 1.5, at: 0, rec: 0.9, dmg: 1.5, arc: 3.2, reach: 1.35, chip: 0.6, parry: 45, speed: 9.5 },
+  rain:     { wind: 1.1, strike: 0.5, at: 0.4, rec: 1.0, dmg: 1.15, parry: 0, fx: true },
+};
+// marks on the floor: a warning (delay seconds), then the harm. style 0 water, 1 fire. spots: x, z, delay, radius, one after another (style 2: burning rock out of the roof)
+const mark = (sk, world, style, spots, dmg) => { if (spots.length) world.events.push({ type: 'marks', sk, style, spots: spots.map(v => +v.toFixed(2)), dmg: Math.round(28 * dmg * tierK(sk).dmg) }); };
+const alive = world => world.players.filter(p => !p.dead);
+const servants = (sk, world) => world.others.filter(o => o.raisedBy === sk.id && !o.body?.dead).length;
+const KIT = {
+  knight: { pick },
+  drowned: {
+    pick(sk, dist, sees, world) {
+      const r = Math.random(), p2 = sk.phase2;
+      if (sk.cd2 <= 0 && servants(sk, world) < 1 + alive(world).length) { sk.cd2 = p2 ? 20 : 26; return 'call'; }
+      if ((sk.cd3 = sk.cd3 ?? 3) <= sk.t && dist > 2.5 && r < 0.75) { sk.cd3 = sk.t + (p2 ? 5 : 7.5); return 'spout'; }
+      if (dist < 4.4) { if (p2 && r < 0.3) { sk.combo = 1; return 'sweep'; } return r < 0.6 ? 'sweep' : 'overhead'; }
+      if (dist < 8 && sees && r < 0.55) return 'thrust';
+      if (dist < 14 && sees && (sk.cd4 ?? 0) <= sk.t) { sk.cd4 = sk.t + (p2 ? 3 : 4.5); return 'overhead'; }
+      return null;
+    },
+    hit: { overhead(sk, world) { const x = sk.x + Math.sin(sk.yaw) * 1.5, z = sk.z + Math.cos(sk.yaw) * 1.5; world.events.push({ type: 'tide', sk, x, z, spots: (sk.phase2 ? [-0.5, 0, 0.5] : [0]).map(a => +(sk.yaw + a).toFixed(2)), dmg: Math.round(24 * tierK(sk).dmg) }); } },
+    spout(sk, world) {
+      const S = [];
+      for (const p of alive(world)) if (Math.hypot(p.x - sk.x, p.z - sk.z) < 26) for (let i = 0; i < (sk.phase2 ? 4 : 2); i++) { const a = Math.random() * 6.28, r = i ? 1.6 + Math.random() * 2 : 0; S.push(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, 1.05 + i * 0.35, 1.7); }
+      mark(sk, world, 0, S, ATK.spout.dmg);
+    },
+    call(sk, world) {
+      const spots = [], { level } = world, want = Math.min(4, 1 + alive(world).length) - servants(sk, world);
+      for (let i = 0; i < 20 && spots.length < want; i++) { const a = Math.random() * 6.28, r = 2.5 + Math.random() * 3, x = sk.x + Math.sin(a) * r, z = sk.z + Math.cos(a) * r, c = cellOf(x, z); if (isWalkable(level, c.c, c.r) && Math.abs(heightAt(level, x, z) - sk.h) < 0.6 && lineOfSight(level, sk.x, sk.z, x, z)) spots.push([x, z]); }
+      if (spots.length) world.events.push({ type: 'raise', sk, spots, kind: 'zombie' });
+    },
+  },
+  ember: {
+    pick(sk, dist, sees) {
+      const r = Math.random(), p2 = sk.phase2;
+      if (p2 && sk.cd2 <= 0) { sk.cd2 = 11; return 'rain'; }
+      if (sees && dist > 5 && dist < 15 && (sk.cd3 ?? 0) <= sk.t && r < 0.7) { sk.cd3 = sk.t + (p2 ? 6 : 8); return 'charge'; }
+      if (sees && dist < 7 && (sk.cd4 ?? 4) <= sk.t && r < 0.6) { sk.cd4 = sk.t + (p2 ? 7 : 9); return 'breath'; }
+      if (dist < 4.2) { if (r < (p2 ? 0.5 : 0.35)) { sk.combo = 1; return 'sweep'; } return r < 0.65 ? 'sweep' : 'overhead'; }
+      return null;
+    },
+    hit: { overhead(sk, world) { const S = [], ways = sk.phase2 ? [-0.4, 0, 0.4] : [0]; for (const a of ways) for (let i = 0; i < 4; i++) { const d = 3.6 + i * 1.9; S.push(sk.x + Math.sin(sk.yaw + a) * d, sk.z + Math.cos(sk.yaw + a) * d, 0.3 + i * 0.22, 1.15); } mark(sk, world, 1, S, 0.8); } },
+    rain(sk, world) {
+      const S = []; for (const p of alive(world)) if (Math.hypot(p.x - sk.x, p.z - sk.z) < 28) for (let i = 0; i < 4; i++) { const a = Math.random() * 6.28, r = i ? 1.8 + Math.random() * 3 : 0; S.push(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, 1.3 + i * 0.4, 1.75); }
+      mark(sk, world, 2, S, ATK.rain.dmg);
+    },
+  },
 };
 export const BOSS = { poise: 100, decay: 7, decayAfter: 3, broken: 3.6, vuln: 1.75, phase2: 0.55, roar: 2.2, wake: 2.4,
   hitPoise: { sword: 5, stab: 7, bow: 2, fire: 3, gun: 1.2, rifle: 0.8, pistol: 0.6, blast: 4 } };
@@ -45,7 +108,7 @@ function begin(sk, act, world) {
 }
 function strike(sk) {
   const a = ATK[sk.act];
-  sk.state = sk.act === 'quake' ? 'jump' : sk.act === 'spin' ? 'spin' : 'strike';
+  sk.state = sk.act === 'quake' ? 'jump' : sk.act === 'spin' || sk.act === 'breath' ? 'spin' : sk.act === 'charge' ? 'leap' : 'strike';
   sk.t2 = sk.t2max = a.strike; sk.struck = false; sk.spinHit = 0;
 }
 function recover(sk, k = 1) { sk.state = 'recover'; sk.t2 = sk.t2max = ATK[sk.act].rec * tierK(sk).rec * k; sk.combo = 0; }
@@ -77,6 +140,8 @@ function pick(sk, dist, sees) {
   return null;
 }
 
+// by the sight of you, or by a noise or a blow (skeleton.js wake)
+export function rouse(sk, world) { sk.state = 'rising'; sk.t2 = sk.t2max = BOSS.wake; world.events.push({ type: 'bossWake', sk }); }
 export function updateBoss(sk, dt, world, target) {
   const { level } = world;
   sk.t += dt;
@@ -92,7 +157,7 @@ export function updateBoss(sk, dt, world, target) {
   let moving = 0;
 
   if (sk.state === 'dormant') {
-    if (sees && dist < sk.st.wakeDist) { sk.state = 'rising'; sk.t2 = sk.t2max = BOSS.wake; world.events.push({ type: 'bossWake', sk }); }
+    if (sees && dist < sk.st.wakeDist) rouse(sk, world);
   } else if (sk.state === 'rising') {
     sk.t2 -= dt; turn(face, 0.4);
     if (sk.t2 <= 0) { sk.state = 'chase'; sk.cd = 0.6; }
@@ -107,10 +172,12 @@ export function updateBoss(sk, dt, world, target) {
     if (sk.t2 <= 0) { sk.state = 'chase'; sk.cd = 0.4; }
   } else if (sk.state === 'windup') {
     sk.t2 -= dt;
-    turn(face, sk.act === 'overhead' ? 0.7 : sk.act === 'thrust' ? 1.4 : 0.9);
+    turn(face, sk.act === 'overhead' ? 0.7 : sk.act === 'thrust' ? (sk.kind !== 'knight' && sk.t2 < 0.28 ? 0 : 1.4) : 0.9);      // (the trident's aim is set a moment before it comes: step aside)
     if (sk.act === 'quake') { sk.leapTo = { x: p.x, z: p.z }; }
     if (sk.t2 <= 0) {
       strike(sk);
+      if (sk.act === 'breath') world.events.push({ type: 'breathe', sk });
+      if (sk.act === 'charge') { sk.yaw = Math.abs(angleDiff(face, sk.yaw)) < 0.6 ? face : sk.yaw; sk.hitList = new Set(); sk.stuckT = 0; world.events.push({ type: 'bossJump', sk }); }
       if (sk.act === 'quake') { const d = Math.max(0, Math.min(9, Math.hypot(sk.leapTo.x - sk.x, sk.leapTo.z - sk.z) - 1.3)); sk.leap = { x0: sk.x, z0: sk.z, dir: Math.atan2(sk.leapTo.x - sk.x, sk.leapTo.z - sk.z), d, t: 0 }; world.events.push({ type: 'bossJump', sk }); }
     }
   } else if (sk.state === 'strike') {
@@ -137,7 +204,8 @@ export function updateBoss(sk, dt, world, target) {
       if (sk.t2 <= 0) { if (!sk.hitList?.size) world.events.push({ type: 'whiff', sk }); sk.hitList = null; }
     } else if (!sk.struck && was < sk.t2max * a.at && now >= sk.t2max * a.at) {
       sk.struck = true;
-      cleave(sk, world, a);
+      if (a.fx) KIT[sk.kind][sk.act]?.(sk, world); else cleave(sk, world, a, a.reach, sk.act === 'thrust' && sk.kind !== 'knight' ? 0.42 : a.arc, sk.kind === 'drowned' && sk.act === 'overhead' ? 0.6 : 1);     // (his wave does the rest)
+      KIT[sk.kind].hit?.[sk.act]?.(sk, world);
       if (sk.act === 'overhead') world.events.push({ type: 'bossSlam', sk, x: sk.x + Math.sin(sk.yaw) * 3.6, z: sk.z + Math.cos(sk.yaw) * 3.6 });
     }
     if (sk.t2 <= 0) {
@@ -160,6 +228,26 @@ export function updateBoss(sk, dt, world, target) {
       world.events.push({ type: 'quake', sk, x: sk.x, z: sk.z, dmg: Math.round(a.wave * T.dmg) });
       recover(sk);
     }
+  } else if (sk.state === 'leap') {
+    // the charge: straight on, bending a little after you; over whoever is in the way, and into the wall if you led it there
+    const a = ATK.charge; sk.t2 -= dt; turn(face, dist > 4 ? 0.09 : 0);
+    const x0 = sk.x, z0 = sk.z, s = a.speed * dt; moveBody(level, sk, Math.sin(sk.yaw) * s, Math.cos(sk.yaw) * s, []); moving = 1;
+    for (const q of world.players) {
+      if (q.dead || sk.hitList.has(q) || Math.hypot(q.x - sk.x, q.z - sk.z) > a.reach || Math.abs(q.h - sk.h) > 1.6) continue;
+      sk.hitList.add(q); world.events.push({ type: 'hurtPlayer', dmg: Math.round(28 * a.dmg * T.dmg), from: sk, target: q, chip: a.chip, parry: a.parry, atk: 'charge' });
+    }
+    if (sk.state === 'leap') {
+      const went = Math.hypot(sk.x - x0, sk.z - z0); sk.stuckT = went < s * 0.45 ? sk.stuckT + dt : 0;
+      if (sk.stuckT > 0.07) { world.events.push({ type: 'bossSlam', sk, x: sk.x + Math.sin(sk.yaw), z: sk.z + Math.cos(sk.yaw) }); sk.hitList = null; addPoise(sk, BOSS.poise, world); }
+      else if (sk.t2 <= 0) { sk.hitList = null; recover(sk); }
+    }
+  } else if (sk.state === 'spin' && sk.act === 'breath') {
+    const a = ATK.breath; sk.t2 -= dt; turn(face, 0.15);
+    if ((sk.spinHit -= dt) <= 0) {
+      sk.spinHit = a.every;
+      for (const q of world.players) { const d = Math.hypot(q.x - sk.x, q.z - sk.z); if (!q.dead && d < a.reach && Math.abs(angleDiff(Math.atan2(q.x - sk.x, q.z - sk.z), sk.yaw)) < a.arc + 0.35 / Math.max(0.6, d) && Math.abs(q.h - sk.h) < 1.8 && lineOfSight(level, sk.x, sk.z, q.x, q.z)) world.events.push({ type: 'hurtPlayer', dmg: Math.round(28 * a.dmg * T.dmg), from: sk, target: q, chip: a.chip, parry: 0, missile: true, atk: 'breath' }); }
+    }
+    if (sk.t2 <= 0) recover(sk);
   } else if (sk.state === 'spin') {
     const a = ATK.spin;
     sk.t2 -= dt;
@@ -193,12 +281,12 @@ export function updateBoss(sk, dt, world, target) {
       moving = moveBody(level, sk, Math.sin(sk.yaw) * sp * dt, Math.cos(sk.yaw) * sp * dt, world.others.filter(o => !o.boss && o.body)) ? 1 : 0.5;
     }
     if (sk.cd <= 0 && !p.dead && Math.abs(angleDiff(face, sk.yaw)) < 0.5) {
-      const act = pick(sk, dist, sees);
+      const act = KIT[sk.kind].pick(sk, dist, sees, world);
       if (act) begin(sk, act, world);
     }
   }
   // the second phase: at 55% it roars and its blade catches fire
-  if (!sk.phase2 && sk.body.hp < sk.body.max.body * BOSS.phase2 && sk.state !== 'broken' && sk.state !== 'jump') {
+  if (!sk.phase2 && sk.body.hp < sk.body.max.body * BOSS.phase2 && sk.state !== 'broken' && sk.state !== 'jump' && sk.state !== 'leap') {
     sk.phase2 = true; sk.state = 'roar'; sk.t2 = sk.t2max = BOSS.roar; sk.body.vuln = 0.25; sk.combo = 0; sk.hop = 0;
     world.events.push({ type: 'bossRoar', sk });
   }
@@ -219,7 +307,7 @@ export function bossParried(sk, amount, world) {
   sk.lastHit = sk.t;
   if (sk.state === 'broken' || sk.state === 'roar') return;
   if (addPoise(sk, amount || 30, world)) return;
-  if (sk.state === 'strike' || sk.state === 'windup') { sk.state = 'stagger'; sk.t2 = sk.t2max = 0.75; sk.combo = 0; sk.hitList = null; }
+  if (sk.state === 'strike' || sk.state === 'windup' || sk.state === 'leap') { sk.state = 'stagger'; sk.t2 = sk.t2max = 0.75; sk.combo = 0; sk.hitList = null; }
 }
 function addPoise(sk, n, world) {
   sk.poise = Math.min(BOSS.poise, sk.poise + n);
@@ -276,6 +364,26 @@ export function animateBoss(sk, dt, moving, level) {
     else if (st === 'spin') { shR = [1.5, 0, 1.0]; elR = -0.1; shL = [1.4, 0, -1.1]; elL = -0.1; spineY = -0.3; hipsY = 0.88; knL = knR = 0.3; blade = -0.5; }
     else if (st === 'recover') { const r = ease(k); spineX = 0.4 * (1 - r) + 0.08; headX = 0.4 * (1 - r) + Math.sin(t * 5) * 0.1 * (1 - r); shR = [0.6, 0, 0.4]; elR = -0.3; hipsY = 0.85 + 0.1 * r; }
   }
+  // the other two (bodies of flesh: flesh.js) add what is only theirs, and move by recordings where they walk
+  if (sk.rig) {
+    let legs = st === 'chase' ? 0 : 1, arms = legs, jaw = 0.06 + 0.04 * Math.sin(t * 1.7);
+    if (act === 'spout' || act === 'call' || act === 'rain') {
+      const up = st === 'windup' ? ease(Math.min(1, k * 1.5)) : st === 'strike' ? 1 - ease(k) : 0, thump = st === 'strike' ? ease(Math.min(1, k * 1.6)) : st === 'recover' ? 1 - ease(k) : 0;
+      if (st === 'windup' || st === 'strike' || st === 'recover') {
+        if (act === 'spout') { shR = [0.55 + 0.75 * up - 0.2 * thump, 0, 0.3]; elR = -0.85 - 0.35 * up - 0.2 * thump; shL = [0.3 + 0.9 * up, 0, -0.3 - 0.3 * up]; elL = -0.6; spineX = 0.08 - 0.22 * up + 0.3 * thump; headX = -0.25 * up + 0.2 * thump; hipsY = 0.95 - 0.14 * thump; knL = knR = 0.5 * thump; hipL = hipR = -0.3 * thump; }
+        else { const both = act === 'rain' ? 1 : 0; shL = [0.3 + 2.3 * up, 0, -0.5 * up - 0.1]; elL = -0.4; shR = both ? [0.55 + 2.0 * up, 0, 0.45] : [0.55, 0, 0.35]; elR = both ? -0.5 : -0.9; spineX = 0.08 - 0.32 * up + 0.25 * thump; headX = -0.5 * up + 0.2 * thump; jaw = 0.5 * up; }
+      }
+    } else if (act === 'breath') {
+      if (st === 'windup') { const r = ease(k); spineX = 0.08 - 0.42 * r; headX = -0.55 * r; shL = [-0.5 * r, 0, -0.7 * r]; shR = [0.2, 0, 0.5 + 0.4 * r]; elL = -0.8 * r; hipsY = 0.95 - 0.06 * r; knL = knR = 0.25 * r; hipL = hipR = -0.15 * r; jaw = 0.25 * r; }
+      else if (st === 'spin') { spineX = 0.42; headX = -0.12 + Math.sin(t * 17) * 0.03; spineY = Math.sin(t * 2.6) * 0.16; shL = [-0.6, 0, -0.8]; elL = -0.7; shR = [-0.1, 0, 0.9]; elR = -0.6; hipsY = 0.84; hipL = -0.75; knL = 0.85; hipR = 0.35; knR = 0.35; jaw = 0.75; }
+    } else if (act === 'charge') {
+      if (st === 'windup') { const r = ease(Math.min(1, k * 1.6)); spineX = 0.08 + 0.75 * r; headX = 0.45 * r; hipsY = 0.95 - 0.2 * r; hipL = -1.05 * r; knL = 1.1 * r; hipR = 0.25 * r + Math.max(0, Math.sin(t * 9)) * 0.35 * r; knR = 0.6 * r; shL = [-0.5 * r, 0, -0.5]; shR = [-0.3 * r, 0, 0.6]; elR = -0.5; jaw = 0.3; }
+      else if (st === 'leap') { spineX = 0.85; headX = 0.4; shL = [-0.7, 0, -0.5]; elL = -0.8; shR = [-0.5, 0, 0.6]; elR = -0.6; legs = 0; jaw = 0.4; }
+    }
+    if (st === 'roar') jaw = 0.8; else if (st === 'windup' || st === 'strike') jaw = Math.max(jaw, 0.35); else if (st === 'broken') jaw = 0.45;
+    fleshPose(sk, dt, moving, { hipsY, spineX, spineY, spineZ, headX, shL, elL, shR, elR, hipL, knL, hipR, knR, blade, legs, arms, jaw }, level);
+    return;
+  }
   // breathing under the plate; the cape doesn't move (it's sculpted), the plume sways with the head
   const breath = Math.sin(t * 1.4);
   N.spine.scaling.set(1 + breath * 0.008, 1, 1 + breath * 0.018);
@@ -286,11 +394,52 @@ export function animateBoss(sk, dt, moving, level) {
   N.shoulderR.rotation.set(-shR[0], shR[1], shR[2]); N.elbowR.rotation.x = elR;
   N.hipL.rotation.x = hipL; N.kneeL.rotation.x = knL;
   N.hipR.rotation.x = hipR; N.kneeR.rotation.x = knR;
-  if (sk.blade) sk.blade.rotation.set(-Math.PI / 2 + blade, 0, 0);
+  if (sk.blade) { if (st === 'dormant' || st === 'broken') { sk.blade.rotation.set(-Math.PI / 2 + blade, 0, 0); sk.tiltA = 2.4; } else { const a = tilt(sk); sk.tiltA = sk.tiltA == null ? a : sk.tiltA + (a - sk.tiltA) * (1 - Math.exp(-dt * (st === 'strike' ? 26 : 9))); sk.blade.rotation.set(sk.tiltA + shR[0] - elR - spineX, 0, 0); } }
   // eyes burn brighter in the wind-up; the blade glows in the second phase (and flares as a blow comes)
   for (const e of sk.eyes) e.scaling.set(1.6 * (st === 'windup' ? 1.4 : 1), 0.6, 0.6);
   if (sk.bladeMesh) {
     const glow = sk.phase2 ? 0.55 + 0.25 * Math.sin(t * 9) + (st === 'windup' || st === 'strike' || st === 'spin' ? 0.3 : 0) : (st === 'windup' ? 0.18 * k : 0);
     sk.bladeMesh.material.emissiveColor.set(1 * glow, 0.62 * glow, 0.18 * glow);
   }
+}
+
+// how the weapon is held (0 upright, π/2 level before him): the sword at the ready, the trident upright like a staff, the hammer
+// over the shoulder, until there is a use for it
+function tilt(sk) {
+  const st = sk.state, act = sk.act, rest = sk.kind === 'drowned' ? 0.1 : sk.kind === 'ember' ? -0.55 : 0.6, k = sk.t2max ? Math.min(1, Math.max(0, 1 - sk.t2 / sk.t2max)) : 0;
+  if (st === 'broken') return 1.75; if (st === 'stagger') return 0.9; if (st === 'leap') return -1.5;
+  if (st === 'spin') return act === 'breath' ? 2.1 : 1.57;
+  if (st === 'roar') return 0.1; if (st === 'jump') return -0.35;
+  if (st !== 'windup' && st !== 'strike' && st !== 'recover') return rest;
+  if (act === 'charge') return st === 'windup' ? -1.5 : rest;
+  if (act === 'breath') return st === 'windup' ? 2.1 : rest;
+  if (st === 'recover' && k > 0.55) return rest;
+  if (act === 'sweep' || act === 'back' || act === 'combo') return 1.62;
+  if (act === 'thrust' || act === 'spin') return 1.57;
+  if (act === 'overhead' || act === 'quake') return st === 'windup' ? -0.35 : 2.0;
+  return rest;
+}
+// a pose worked out above, laid over recorded walking (legs, arms: how much of the pose they take) and followed softly
+const mix = new Sampler(), Qe = (x, y, z) => Quaternion.FromEulerAngles(x, y, z);
+function fleshPose(sk, dt, moving, P, level) {
+  const N = sk.nodes, sc = sk.root.scaling.y || 1, F = sk.fp ||= { x: sk.x, z: sk.z, v: 0, ph: 0, legs: 1, arms: 1, first: true };
+  const d = Math.hypot(sk.x - F.x, sk.z - F.z), v = d > 2 || dt <= 0 ? 0 : d / dt / sc; F.x = sk.x; F.z = sk.z; F.v += (Math.min(v, 7) - F.v) * Math.min(1, dt * 9);
+  F.legs += (P.legs - F.legs) * Math.min(1, dt * 9); F.arms += (P.arms - F.arms) * Math.min(1, dt * 9);
+  const g = gait(F.v), t = sk.t; F.ph += dt * g.rate; mix.begin(); mix.add('idle', t / CLIPS.idle.t * 0.7, g.w.idle); for (const k of ['walk', 'jog', 'sprint']) mix.add(k, F.ph + CLIPS[k].off, g.w[k]); mix.end();
+  const Q = mix.q, st = sk.state, k = F.first ? 1 : 1 - Math.exp(-dt * (st === 'strike' || st === 'spin' ? 34 : 13)); F.first = false;
+  const breath = Math.sin(t * 1.4) * 0.02, over = {
+    torso: [Qe(P.spineX * 0.5, P.spineY * 0.45, P.spineZ * 0.5), F.arms], chest: [Qe(P.spineX * 0.5 + breath, P.spineY * 0.55, P.spineZ * 0.5), F.arms], neck: [Qe(P.headX * 0.4, -P.spineY * 0.25, 0), F.arms], head: [Qe(P.headX * 0.6, -P.spineY * 0.25, 0), F.arms],
+    clavL: [Qe(0, 0, 0), F.arms], clavR: [Qe(0, 0, 0), 1], armL: [Qe(-P.shL[0], P.shL[1], P.shL[2]), F.arms], foreL: [rotX(P.elL), F.arms], armR: [Qe(-P.shR[0], P.shR[1], P.shR[2]), Math.max(F.arms, 0.85)], foreR: [rotX(P.elR), Math.max(F.arms, 0.85)],
+    hips: [Qe(0, 0, 0), F.legs], hipL: [Qe(P.hipL, 0, -0.1), F.legs], kneeL: [rotX(P.knL), F.legs], ankleL: [Qe(-P.hipL - P.knL, 0, 0.1), F.legs], toeL: [Qe(0, 0, 0), F.legs], hipR: [Qe(P.hipR, 0, 0.1), F.legs], kneeR: [rotX(P.knR), F.legs], ankleR: [Qe(-P.hipR - P.knR, 0, -0.1), F.legs], toeR: [Qe(0, 0, 0), F.legs] };
+  for (const b in over) Quaternion.SlerpToRef(Q[B[b]], over[b][0], over[b][1], Q[B[b]]);
+  for (const b of BONES) { const n = N[NODE[b]]; if (!n || n.metadata?.loose) continue; const q = n.rotationQuaternion; if (k === 1) q.copyFrom(Q[B[b]]); else Quaternion.SlerpToRef(q, Q[B[b]], k, q); }
+  const y = (0.905 + mix.p.y) * (1 - F.legs) + (P.hipsY - 0.03) * F.legs, hp = N.hips.position; hp.y += (y - hp.y) * k; hp.x += (mix.p.x * (1 - F.legs) - hp.x) * k; hp.z += (mix.p.z * (1 - F.legs) - hp.z) * k;
+  if (N.jaw?.rotationQuaternion && !N.jaw.metadata?.loose) Quaternion.SlerpToRef(N.jaw.rotationQuaternion, rotX(P.jaw), k, N.jaw.rotationQuaternion);
+  // the weapon keeps its own tilt whatever the arm does (0 upright, π/2 level before him), and swings from one to the next
+  if (sk.blade) { const a = tilt(sk); F.tilt = F.tilt == null ? a : F.tilt + (a - F.tilt) * (st === 'strike' ? 1 - Math.exp(-dt * 26) : 1 - Math.exp(-dt * 9)); sk.blade.rotation.set(F.tilt + P.shR[0] * Math.max(F.arms, 0.85) - P.elR * Math.max(F.arms, 0.85) - P.spineX * F.arms, 0, 0); }
+  for (const e of sk.eyes) e.scaling.setAll((st === 'windup' ? 1.5 : 1) * (1 + Math.sin(t * 5) * 0.08));
+  // the fire in him: low while he rests, blazing when enraged or drawing breath (the weapon's head glows with it)
+  const heat = st === 'dormant' ? 0.25 : (sk.phase2 ? 1.5 : 0.8) + 0.2 * Math.sin(t * 3) + (st === 'windup' ? 0.6 : st === 'roar' ? 0.9 : st === 'broken' ? -0.5 : 0);
+  if (sk.kind === 'ember' && sk.body3?.material.emissiveTexture) sk.body3.material.emissiveTexture.level = Math.max(0.1, heat);
+  if (sk.bladeMesh) { const h = sk.kind === 'ember' ? heat : (sk.phase2 ? 0.55 + 0.25 * Math.sin(t * 6) : 0) + (st === 'windup' ? 0.35 : 0), c = sk.kind === 'ember' ? [0.75, 0.26, 0.05] : [0.1, 0.65, 0.75]; sk.bladeMesh.material.emissiveColor.set(c[0] * h, c[1] * h, c[2] * h); }
 }
