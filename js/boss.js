@@ -97,7 +97,7 @@ const KIT = {
   },
 };
 export const BOSS = { poise: 100, decay: 7, decayAfter: 3, broken: 3.6, vuln: 1.75, phase2: 0.55, roar: 2.2, wake: 2.4,
-  hitPoise: { sword: 5, stab: 7, bow: 2, fire: 3, gun: 1.2, rifle: 0.8, pistol: 0.6, blast: 4 } };
+  hitPoise: { sword: 5, stab: 7, bow: 2, fire: 3, arrow: 1.5, axe: 7, mace: 9, spear: 6, great: 11, dagger: 2.5, fist: 1, blast: 4 } };
 
 const tierK = sk => ({ spd: 1 + 0.08 * sk.tier + (sk.phase2 ? 0.2 : 0), wind: Math.max(0.68, 1 - 0.06 * sk.tier) * (sk.phase2 ? 0.86 : 1), rec: Math.max(0.6, 1 - 0.07 * sk.tier) * (sk.phase2 ? 0.85 : 1), dmg: 1 + 0.1 * sk.tier });
 

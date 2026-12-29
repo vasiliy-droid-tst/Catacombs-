@@ -100,27 +100,10 @@ export class Sound {
     this.tone(440, 300, 0.12, 0.12, { type: 'triangle', pos });
     this.noise(0.12, 1800, 0.35, { sweep: 0.3, pos });
   }
-  boom(pos = null) {
-    this.noise(0.5, 900, pos ? 0.9 : 1.4, { type: 'lowpass', decay: 3, pos });
-    this.noise(0.08, 3000, pos ? 0.4 : 0.7, { decay: 4, pos });
-    this.tone(90, 35, 0.4, pos ? 0.3 : 0.5, { type: 'sawtooth', pos });
-  }
-  // shotgun reload: the top lever and hinge, empties ringing on the stone, the action snapping shut
+  // a chest's lid
   breakOpen() { this.noise(0.06, 1500, 0.3, { q: 3, decay: 4 }); this.tone(520, 380, 0.08, 0.08, { type: 'square', delay: 0.05 }); setTimeout(() => this.noise(0.1, 700, 0.15, { decay: 3 }), 120); }
-  shellsOut(n = 2) { for (let i = 0; i < n; i++) { const d = 0.35 + i * 0.09; this.tone(2300 + i * 300, 2100, 0.06, 0.05, { type: 'triangle', delay: d }); this.tone(1800, 1700, 0.05, 0.03, { type: 'triangle', delay: d + 0.08 }); } }
-  snapShut() { this.noise(0.05, 1100, 0.6, { q: 2, decay: 5 }); this.tone(300, 180, 0.07, 0.2, { type: 'square' }); setTimeout(() => this.noise(0.04, 2600, 0.2, { decay: 5 }), 50); }
-  // pump action: the fore-end back (the empty thrown out), then forward and locked; a shell thumbed into the tube
-  rackBack() { this.noise(0.05, 1400, 0.45, { q: 3, decay: 5 }); this.tone(420, 260, 0.06, 0.12, { type: 'square' }); }
-  rackFwd() { this.noise(0.04, 1900, 0.5, { q: 3, decay: 6 }); this.tone(520, 300, 0.05, 0.14, { type: 'square' }); setTimeout(() => this.tone(2200, 2000, 0.05, 0.03, { type: 'triangle' }), 140); }
-  shellIn() { this.noise(0.04, 900, 0.22, { q: 2, decay: 5 }); this.tone(700, 500, 0.04, 0.07, { type: 'square', delay: 0.03 }); }
-  // rifle: a sharp crack with a short tail; the magazine out and in, the bolt racked, an empty click
-  rifle(pos) { this.noise(0.09, 2600, 0.85, { pos, q: 0.8, decay: 9 }); this.noise(0.2, 450, 0.45, { pos, type: 'lowpass', decay: 5 }); this.tone(160, 60, 0.08, 0.3, { type: 'square', pos }); }
-  pistol(pos) { this.noise(0.07, 2200, 0.7, { pos, q: 0.9, decay: 11 }); this.noise(0.14, 520, 0.3, { pos, type: 'lowpass', decay: 6 }); this.tone(220, 90, 0.06, 0.22, { type: 'square', pos }); }
-  magOut() { this.noise(0.04, 1300, 0.3, { q: 3, decay: 6 }); setTimeout(() => this.noise(0.08, 600, 0.2, { decay: 4 }), 260); }
-  magIn() { this.noise(0.04, 1700, 0.45, { q: 3, decay: 6 }); this.tone(600, 380, 0.05, 0.1, { type: 'square' }); }
-  charge() { this.noise(0.04, 1500, 0.4, { q: 3, decay: 6 }); setTimeout(() => { this.noise(0.04, 2100, 0.5, { q: 3, decay: 6 }); this.tone(500, 260, 0.05, 0.12, { type: 'square' }); }, 180); }
-  dryFire() { this.tone(1800, 1600, 0.03, 0.08, { type: 'square' }); }
-  reload() { this.noise(0.05, 1200, 0.15, { decay: 4 }); this.tone(900, 700, 0.04, 0.06, { type: 'square', delay: 0.06 }); }
+  // a weapon breaks: the snap, and the pieces on the stone
+  snap() { this.noise(0.05, 1500, 0.8, { q: 2, decay: 7 }); this.tone(900, 240, 0.12, 0.2, { type: 'triangle' }); for (let i = 0; i < 4; i++) this.tone(1700 + Math.random() * 900, 1500, 0.09, 0.07, { type: 'triangle', delay: 0.12 + i * 0.09 }); }
   stoneHit(pos) { this.noise(0.08, 2600, 0.55, { pos, decay: 4 }); this.noise(0.15, 500, 0.3, { pos, type: 'lowpass' }); }
   boneHit(pos, crit) {
     this.noise(0.05, crit ? 3200 : 2200, crit ? 0.9 : 0.6, { pos, q: 3, decay: 5 });

@@ -43,18 +43,18 @@ export const KINDS = {
   necro:    { label: 'Necromancer',     body: 90,  hp: { head: 40, torso: 90, armL: 22, armR: 22, legL: 25, legR: 25 }, damage: 10, bite: 6, orb: 14 },
   // the first great foe: gilded plate that no blow can sever, a blade as long as a man is tall
   knight:   { label: 'The Golden Knight', body: 2400, hp: { head: 1e6, torso: 1e6, armL: 1e6, armR: 1e6, legL: 1e6, legR: 1e6 }, damage: 28, bite: 28, reach: 2.6, boss: true,
-              plate: { bow: 0.55, fire: 0.5, sword: 0.8, stab: 1, gun: 0.6, rifle: 0.75, pistol: 0.45 } },
+              plate: { bow: 0.55, fire: 0.5, sword: 0.8, stab: 1, arrow: 0.5, axe: 0.75, mace: 0.95, spear: 0.95, great: 0.85, dagger: 0.7, fist: 0.4 } },
   // floors 10, 20 …: swollen flesh under old bronze; wet through, so fire does little
   drowned:  { label: 'The Drowned King', body: 2250, hp: { head: 1e6, torso: 1e6, armL: 1e6, armR: 1e6, legL: 1e6, legR: 1e6 }, damage: 28, bite: 28, reach: 2.6, boss: true,
-              plate: { bow: 0.6, fire: 0.3, sword: 0.85, stab: 1, gun: 0.6, rifle: 0.75, pistol: 0.45 } },
+              plate: { bow: 0.6, fire: 0.3, sword: 0.85, stab: 1, arrow: 0.5, axe: 0.75, mace: 0.95, spear: 0.95, great: 0.85, dagger: 0.7, fist: 0.4 } },
   // floors 15, 25 …: a crust of cooled lava; fire does nothing much, a blade in the cracks does
   ember:    { label: 'The Ember Lord', body: 2500, hp: { head: 1e6, torso: 1e6, armL: 1e6, armR: 1e6, legL: 1e6, legR: 1e6 }, damage: 28, bite: 28, reach: 2.6, boss: true,
-              plate: { bow: 0.55, fire: 0.12, sword: 0.8, stab: 1.05, gun: 0.6, rifle: 0.75, pistol: 0.45 } },
+              plate: { bow: 0.55, fire: 0.12, sword: 0.8, stab: 1.05, arrow: 0.5, axe: 0.75, mace: 0.95, spear: 0.95, great: 0.85, dagger: 0.7, fist: 0.4 } },
 };
 // armoured versions: a helmet and a breastplate that take most of a blow until they are battered off (arms and legs are bare)
 export const ARMOR = { skeleton: [45, 90], zombie: [60, 120], goblin: [30, 60], brute: [90, 180], orc: [55, 110], bandit: [45, 85], bowman: [35, 70], archer: [40, 80], ghoul: [45, 90] };
-// how much of a blow gets through plate, by weapon: a stab finds the gaps, a bolt glances off
-export const PIERCE = { bow: 0.3, fire: 0.25, sword: 0.4, stab: 0.75, gun: 0.45, rifle: 0.6, pistol: 0.35, blast: 0.6 };
+// how much of a blow gets through plate, by weapon: a stab finds the gaps, a mace does not care, a bolt glances off
+export const PIERCE = { bow: 0.3, fire: 0.25, sword: 0.4, stab: 0.75, arrow: 0.3, axe: 0.5, mace: 0.85, spear: 0.65, great: 0.55, dagger: 0.5, fist: 0.2, blast: 0.6 };
 
 export function newBody(kind = 'skeleton', armored = false) {
   const K = KINDS[kind] || KINDS.skeleton;
@@ -69,7 +69,7 @@ export function newBody(kind = 'skeleton', armored = false) {
   return body;
 }
 
-// returns { zone, dmg, severed, killed, cause, armor, armorBroke }. w: the weapon ('bow', 'fire', 'sword', 'stab', 'gun', 'blast')
+// returns { zone, dmg, severed, killed, cause, armor, armorBroke }. w: the weapon (see DMG in arms.js, and 'blast')
 export function applyHit(body, zone, base, w = 'sword') {
   const z = ZONES[zone];
   if (!z || body.dead || body.parts[zone].gone) return null;

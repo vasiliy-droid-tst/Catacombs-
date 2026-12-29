@@ -1,6 +1,6 @@
 // A player as others see them (and as you see yourself in a mirror): a hooded adventurer, man or woman, or a helmed dwarf, sculpted
 // rather than boxy: a real face (heads.js), a shaped body in tunic and jerkin, a cloak that lies on the shoulders and
-// swings, gloved hands, boots. A torch and crossbow, a shotgun, or a sword and shield; the weapon not in hand is carried.
+// swings, gloved hands, boots. A torch and crossbow, a sword and shield, or any of the other weapons (arms.js); the weapon not in hand is carried.
 // It moves like a person: breathes, shifts its weight, carries its weapon low until it aims or shoots, runs with
 // its arms, keeps its feet on stairs and slopes, and tucks its legs in a jump.
 import { MeshBuilder, TransformNode, StandardMaterial, Texture, RawTexture, Color3, Vector3, Quaternion, PointLight, Mesh, VertexData } from '../vendor/babylon.js';
@@ -10,7 +10,8 @@ import { V, lathe, tube, curve, bump, smooth, bake, loft } from './shapes.js';
 import { Sampler, B, CLIPS, gait, buildSkin, rotX, rotY, rotZ, mul, inv, pitchOf, bendOf } from './rig.js';
 import { HEADS } from './heads.js';
 import { HERO, HERO_BONES, HERO_ARM } from './hero-body.js';
-import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildShotgun, buildPump, buildPumpSlide, PUMPG, buildRifle, buildMag, RIFLEG, buildPistol, buildPistolSlide, buildPistolMag, PISTOLG, buildFist, XBOW } from './gear.js';
+import { WEAPONS, strokeOf, attackOf } from './arms.js';
+import { gearMats, shieldFaceMat, buildCrossbow, buildBolt, buildSword, buildScabbard, buildShield, buildTorch, buildAxe, buildMace, buildSpear, buildGreatsword, buildDagger, buildLongbow, SPEAR_LEFT, GREAT_LEFT, LBOW, buildFist, XBOW } from './gear.js';
 
 export const LOOKS = ['m', 'f', 'd'], lookOf = v => LOOKS.includes(v) ? v : 'm';      // man, woman, dwarf
 // their build: legs (times a man's), whole size, where the hips are, half the hips' and the shoulders' width, how deep the back is
@@ -520,34 +521,16 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   const slungG = node('aslungg', slung); slungG.rotation.set(Math.PI / 2, Math.PI, 0);   // lying flat on the back, its top outwards
   buildCrossbow(scene, gadd, slungG);
   mk(tube(scene, 'astring3', [V(-T.x, T.y, T.z), V(T.x, T.y, T.z)], 0.003, 4), GM.cord, slungG);
-  // double-barrelled shotgun, its pistol grip in the fist like the crossbow's
-  const gun = node('agun', elR, gripR);
-  const gunG = node('agung', gun); gunG.rotation.x = Math.PI / 2; gunG.scaling.setAll(0.9);
-  gunG.position.set(0, -0.205 * 0.9, -0.036 * -0.9);
-  buildShotgun(scene, gadd, gunG);
-  const gunFore = node('agunfore', gunG, V(0, -0.045, 0.17));   // where the left palm cups the fore-end (just under it)
-  // the pump shotgun, held the same way; the left palm on its sliding fore-end
-  const pmp = node('apump', elR, gripR);
-  const pmpG = node('apumpg', pmp); pmpG.rotation.x = Math.PI / 2; pmpG.scaling.setAll(0.9);
-  pmpG.position.set(0, -0.205 * 0.9, -0.036 * -0.9);
-  buildPump(scene, (m, k, p) => gadd(m, k === 'blued' ? 'iron' : k, p), pmpG);
-  buildPumpSlide(scene, gadd, node('apslide', pmpG, V(0, 0.004, PUMPG.slide)));
-  const pmpFore = node('apumpfore', pmpG, V(0, -0.04, PUMPG.slide));
-  // the AK-74, its pistol grip in the fist; the left palm under the handguard
-  const rfl = node('arifle', elR, gripR);
-  const rflG = node('arifleg', rfl); rflG.rotation.x = Math.PI / 2; rflG.scaling.setAll(0.9);
-  rflG.position.set(0, RIFLEG.grip.z * 0.9, -RIFLEG.grip.y * 0.9);
-  const radd = (m, k, p) => gadd(m, k === 'blued' ? 'iron' : k, p);
-  buildRifle(scene, radd, rflG);
-  buildMag(scene, radd, node('amag', rflG, RIFLEG.well.clone()));
-  const rflFore = node('arflfore', rflG, V(0, -0.035, RIFLEG.fore.z));
-  // the pistol, in the right fist only
-  const pst = node('apistol', elR, gripR);
-  const pstG = node('apistolg', pst); pstG.rotation.x = Math.PI / 2;
-  pstG.position.set(0, PISTOLG.grip.z, -PISTOLG.grip.y);
-  const padd = (m, k, p) => gadd(m, k === 'blued' ? 'iron' : k, p);
-  buildPistol(scene, padd, pstG); buildPistolSlide(scene, padd, node('apslide2', pstG, PISTOLG.slide.clone()));
-  const pm = node('apmag', pstG, PISTOLG.well.clone()); pm.rotation.x = 0.26; buildPistolMag(scene, padd, pm);
+  // the other hand weapons, gripped as the sword is; the spear and the greatsword also have a place for the left hand
+  const wpn = { 1: sword }, second = {};
+  for (const [w, name, build, left] of [[2, 'axe', buildAxe], [3, 'mace', buildMace], [4, 'spear', buildSpear, SPEAR_LEFT], [5, 'great', buildGreatsword, GREAT_LEFT], [6, 'dagger', buildDagger]]) {
+    const n = wpn[w] = node('a' + name, elR, gripR); n.rotation.x = Math.PI / 2; n.scaling.setAll(0.95); build(scene, gadd, n);
+    if (left) second[w] = node('a' + name + 'left', n, V(0, left, 0));
+  }
+  // the longbow, in the left hand, its string behind
+  const lbow = node('alongbow', elL, gripL); lbow.rotation.x = Math.PI / 2; lbow.scaling.setAll(0.95);
+  buildLongbow(scene, gadd, lbow);
+  for (const q of [-1, 1]) mk(tube(scene, 'astring4', [V(0, q * LBOW.tip.y, LBOW.tip.z), V(0, 0, LBOW.rest)], 0.003, 4), GM.cord, lbow);
 
   // hit zones for deathmatch: invisible boxes on the joints (the same zones as the undead), off unless enabled
   const hitboxes = [];
@@ -605,8 +588,8 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   };
   // (the bodies were made with the arms held out, so they are joined to the bones that way)
   for (const [q, x] of [[shL, -1], [shR, 1]]) q.rotationQuaternion = Quaternion.RotationAxis(new Vector3(0, 0, 1), x * HERO_ARM);
-  const skin = buildSkin(scene, 'av' + id + (self ? 's' : ''), root, J, new Set([torch, shield, bow, sword, sheath, slung, gun, pmp, rfl, pst, cape, load]), weigh);
-  for (const q of [shL, shR]) q.rotationQuaternion.set(0, 0, 0, 1);
+  const skin = buildSkin(scene, 'av' + id + (self ? 's' : ''), root, J, new Set([torch, shield, bow, ...Object.values(wpn), lbow, sheath, slung, cape, load]), weigh);
+  for (const q of [shL, shR]) q.rotationQuaternion = null;      // (left in place it would overrule .rotation, and the upper arms would never move)
   const meshes = bake(root, scene);       // merge per joint and material: a detailed body in a few draw calls
   meshes.push(flameAt);
 
@@ -624,18 +607,17 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   tag.className = 'nametag'; tag.textContent = name; tag.style.color = COLORS[id % COLORS.length];
   if (!self) hud.appendChild(tag);
 
-  let swordOut = null;
+  let swordOut = null, curW = null, noShield = null;
+  const twoHands = w => w === 4 || w === 5 || w === 7;
   const setSword = on => {
     if (on === swordOut) return;
     swordOut = on;
-    sword.setEnabled(on); shield.setEnabled(on); sheath.setEnabled(!on);
-    bow.setEnabled(!on); slung.setEnabled(on);
     setTorch(torchLit);
   };
   // the torch shows (and burns) while it's lit: in the free left hand, or with the shield's grip in the same fist
   const ARM = { upper: 0.28, fore: 0.27 };      // (as long on every one of them)
   function reachL(tn) {
-    for (const n of [root, body, hips, torso, chestN, up, arms.L.clav, arms.L.mount, arms.R.clav, arms.R.mount, shR, elR, gun, gunG, pmp, pmpG, rfl, rflG, tn]) n.computeWorldMatrix(true);
+    for (const n of [root, body, hips, torso, chestN, up, arms.L.clav, arms.L.mount, arms.R.clav, arms.R.mount, shR, elR, tn.parent, tn]) n.computeWorldMatrix(true);
     const im = arms.L.mount.getWorldMatrix().clone().invert();
     const t = Vector3.TransformCoordinates(tn.getAbsolutePosition(), im);
     const L1 = ARM.upper, L2 = ARM.fore, D = Math.max(0.05, Math.min(L1 + L2 - 1e-3, t.length()));
@@ -647,9 +629,9 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
   let torchLit = true, torchShown = null;
   const setTorch = lit => {
     torchLit = lit;
-    const show = lit;
+    const show = lit && !twoHands(curW);      // (both hands full: it hangs on the belt, burning)
     // with the sword out the torch is gripped in the shield hand too, standing up past the shield's edge
-    if (swordOut) torch.rotation.set(Math.PI / 2 - 0.55, 0, 0.12);   // up and out past the shield, the flame beside the head
+    if (swordOut && !noShield) torch.rotation.set(Math.PI / 2 - 0.55, 0, 0.12);   // up and out past the shield, the flame beside the head
     else torch.rotation.set(Math.PI / 2 - 0.25, 0, 0);
     if (show === torchShown) return;
     torchShown = show;
@@ -657,12 +639,14 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
     if (show) { flame.ps.start(); flame.sp.start(); } else { flame.ps.stop(); flame.sp.stop(); }
   };
   setSword(false);
-  let curW = null;
-  const setWeapon = w => {
-    if (w === curW) return;
-    curW = w;
-    setSword(w === 1);
-    bow.setEnabled(w === 0); gun.setEnabled(w === 2); pmp.setEnabled(w === 3); rfl.setEnabled(w === 4); pst.setEnabled(w === 5);
+  const setWeapon = (w, bare = false) => {
+    if (w === curW && bare === noShield) return;
+    curW = w; noShield = bare; swordOut = null;
+    const melee = w !== 0 && w !== 7;
+    setSword(melee);
+    for (const k in wpn) wpn[k].setEnabled(+k === w);
+    shield.setEnabled(melee && !twoHands(w) && !bare); sheath.setEnabled(w !== 1);
+    bow.setEnabled(w === 0); lbow.setEnabled(w === 7);
     slung.setEnabled(w !== 0);       // the crossbow goes on the back whenever it isn't in hand
   };
   setWeapon(0);
@@ -704,9 +688,9 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       a.v = lerp(a.v || 0, speed / root.scaling.y / GE.pace, Math.min(1, dt * 9));
       if (speed > 0.3) { const kk = Math.min(1, dt * 9); a.df = lerp(a.df ?? 1, snap && target.vx == null ? 1 : (vx * syaw + vz * cyaw) / speed, kk); a.ds = lerp(a.ds || 0, snap && target.vx == null ? 0 : (vx * cyaw - vz * syaw) / speed, kk); }
       const down = target.down ?? target.dead;
-      const sw = target.w === 1;
-      setWeapon(target.w || 0);
-      setTorch(target.torch !== false && target.w !== 3 && target.w !== 4);   // never a torch with the pump or rifle: they take both hands
+      const sw = target.w !== 0 && target.w !== 7 && !!target.w;
+      setWeapon(target.w || 0, !!target.noShield);
+      setTorch(target.torch !== false);
       a.crouchK = lerp(a.crouchK || 0, target.crouch && !down ? 1 : 0, Math.min(1, dt * 10));
       a.air = lerp(a.air || 0, !down && Math.abs(a.vh) > 1.3 ? 1 : 0, Math.min(1, dt * 9));
       // weapon raised while aiming or just after a shot; otherwise carried low
@@ -815,18 +799,16 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
         const Gn = mul(Gc, Q[B.neck]), look = mul(mul(rotY(glance), rotX(pitch * 0.8)), rotZ(-bend * 1.2));
         set(head, mul(inv(Gn), mul(look, Quaternion.Slerp(Quaternion.Identity(), mul(Gn, Q[B.head]), 0.35))));
         if (!sw) {
-          // crossbow / shotgun: carried low, swinging a little as they walk; raised along the look when aiming
+          // crossbow: carried low, swinging a little as they walk; raised along the look when aiming
           const carryX = -0.42 + s * 0.06 * w, carryE = -0.8 - rk * 0.25;
           shR.rotation.set(lerp(carryX, -1.5 + pitch, ak), 0, lerp(0.18, 0.12, ak)); elR.rotation.x = lerp(carryE, -0.1, ak);   // aimed along the look: pitch + is looking down, and a larger x lowers the arm
-          if (target.w === 3 || target.w === 4 || (target.w === 2 && !torchShown)) {   // the pump and the rifle always take both hands
-            // shotgun in both hands: the right elbow tucked in and the gun brought in front of the chest (the shoulder
-            // rolls the arm inwards, which leaves the forearm, and so the gun, pointing ahead), so the left hand reaches
-            // the fore-end; raised to the eye when aiming. Pitch + is looking down.
-            shR.rotation.set(lerp(-0.25 + s * 0.05 * w, -0.5, ak), 0, lerp(-0.62, -0.66, ak)); elR.rotation.x = lerp(-0.9 - rk * 0.2, -1.07 + pitch, ak);
+          if (target.w === 7) {
+            // longbow: carried low in the left hand; to shoot it is held straight out and the right hand draws to the cheek
+            const pull = ak * smooth(0.55, 1.05, time - (target.firedT ?? -99));
+            shL.rotation.set(lerp(-0.3 - s * 0.06 * w, -1.5 + pitch, ak), 0, lerp(-0.2, -0.05, ak)); elL.rotation.x = lerp(-0.45, -0.08, ak);
+            shR.rotation.set(lerp(0.1 + s * 0.3 * w, -1.25 + pitch * 0.8 + 0.1 * pull, ak), lerp(0, -0.55 + 0.5 * pull, ak), lerp(0.1, 0.35 * pull, ak)); elR.rotation.x = lerp(-0.35, -0.6 - 1.5 * pull, ak);
           }
-          const sA = s;
-          if (torchShown && (target.w < 3 || target.w === 5)) { shL.rotation.set(-0.85 - sA * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55 - breath * 0.02; }
-          else if (target.w >= 2 && target.w <= 4) reachL(target.w === 4 ? rflFore : target.w === 3 ? pmpFore : gunFore);   // both hands on the shotgun: the left one on the fore-end, wherever it points
+          else if (torchShown) { shL.rotation.set(-0.85 - s * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55 - breath * 0.02; }
           else freeArm();   // torch put away
           // reloading the crossbow (seconds since the shot): it comes down across the chest, the left hand draws the
           // string back, reaches over the shoulder to the quiver and lays a new bolt in
@@ -840,23 +822,26 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
           }
         } else {
           // sword up; a chop when they swing; the shield comes up to the face when blocking
-          const stab = target.swingKind === 'stab';
-          const st = target.swingT != null ? (time - target.swingT) / (stab ? 0.42 : 0.5) : 1;
+          const W = WEAPONS[target.w], stab = strokeOf(W, target.swingKind) === 'stab', held = wpn[target.w], big = target.w === 5 ? 1 : 0;
+          const st = target.swingT != null ? (time - target.swingT) / attackOf(W, target.swingKind).time : 1;
           if (stab) {
             // a thrust: the fist drawn back to the hip with the blade turned in line with the forearm, point forward,
             // then the arm driven straight out, and back to the guard
             const on = st >= 0 && st < 1, kk = on ? smooth(0, 0.25, st) * (1 - smooth(0.72, 1, st)) : 0;
             const thr = on ? smooth(0.32, 0.5, st) * (1 - smooth(0.68, 0.95, st)) : 0;
             shR.rotation.set(lerp(-0.9 + s * 0.08 * w, lerp(0.25, -1.4, thr), kk), 0, lerp(0.15, 0.05, kk)); elR.rotation.x = lerp(-0.6, lerp(-1.55, -0.12, thr), kk);
-            sword.rotation.x = Math.PI / 2 + kk * Math.PI / 2;
+            if (held) held.rotation.x = Math.PI / 2 + kk * Math.PI / 2;
           } else {
             const wind = st >= 0 && st < 0.3 ? Math.sin(st / 0.3 * Math.PI / 2) : 0;
             const chop = st >= 0.3 && st < 1 ? Math.sin((st - 0.3) / 0.7 * Math.PI) : 0;
-            shR.rotation.set(-0.9 - wind * 1.6 + chop * 0.9 + s * 0.08 * w, 0, 0.15 + wind * 0.2); elR.rotation.x = -0.6 + chop * 0.4;
-            sword.rotation.x = Math.PI / 2;
+            shR.rotation.set(-0.9 - wind * 1.6 + chop * 0.9 + s * 0.08 * w, 0, 0.15 + wind * 0.2 - big * (0.35 + chop * 0.4)); elR.rotation.x = -0.6 + chop * 0.4 - big * 0.2;
+            if (held) held.rotation.x = Math.PI / 2 + big * chop * 0.5;
           }
           const up = target.blk === 1 || target.blk === 3 ? 1 : 0;   // 3: held up, but swung aside for a blow
           a.blk = lerp(a.blk || 0, up, Math.min(1, dt * 14));
+          if (second[target.w]) reachL(second[target.w]);
+          else if (target.noShield) { if (torchShown) { shL.rotation.set(-0.85 - s * 0.1 * w, 0, -0.1 - air * 0.2); elL.rotation.x = -0.55 - breath * 0.02; } else freeArm(); }
+          else {
           // shield arm carried across the body (forearm level, pointing in), so the shield faces forward; up to the face to block
           shL.rotation.set(-0.35 - a.blk * 0.85 - s * 0.06 * w, 1.35 + a.blk * 0.15, -0.3); elL.rotation.x = -1.45 + a.blk * 0.15;
           // shield swung out to the left for a blow struck from behind it (blk 3), then back up
@@ -865,6 +850,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
             const ad = a.aside;
             shL.rotation.x = lerp(shL.rotation.x, -0.8, ad); shL.rotation.y = lerp(shL.rotation.y, 0.35, ad); shL.rotation.z = lerp(shL.rotation.z, -1.05, ad);
             elL.rotation.x = lerp(elL.rotation.x, -1.0, ad);
+          }
           }
         }
       }
@@ -882,7 +868,7 @@ export function createAvatar(scene, M, id, name, hud, { self = false, look = 'm'
       for (const sd of ['L', 'R']) { eyes[sd].eye.rotation.set(a.gy, a.gx, 0); eyes[sd].lid.rotation.x = shutK * 0.78 + a.gy * 0.5; }
       flameAt.computeWorldMatrix(true);
       light.position.copyFrom(flameAt.getAbsolutePosition());
-      light.intensity = !torchShown ? 0 : down ? 0.35 : 0.95 + Math.sin(time * 13 + id) * 0.08;
+      light.intensity = !torchLit ? 0 : down ? 0.35 : 0.95 + Math.sin(time * 13 + id) * 0.08;
     },
     dispose() { tag.remove(); flame.ps.dispose(); flame.sp.dispose(); light.dispose(); skin.skeleton.dispose(); root.dispose(); cloth.dispose(); tunic.dispose(); tunicP.dispose(); },
   };

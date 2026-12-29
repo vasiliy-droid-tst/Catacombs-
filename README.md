@@ -2,7 +2,7 @@
 
 A first-person expedition into torch-lit catacombs. Pack your gear at camp, go down, **collect treasure, survive and
 go deeper**: every floor is bigger, darker and more crowded with the restless dead than the one above. Food, bolts,
-shells and torches run out, so spend them carefully. Fight with a crossbow, a sword and shield, a double-barrelled or a pump shotgun, an AK-74 or a pistol:
+shells and torches run out, so spend them carefully. Fight with a crossbow, a sword and shield, and the axes, maces, spears, greatswords, daggers and longbows you find; they all wear out and break:
 **where you hit matters**: every skeleton and zombie tracks damage per body part.
 
 Runs in the browser on PC and phone, with no install needed. An experimental version set in a ruined modern town at night
@@ -89,7 +89,7 @@ around them. Kill the necromancer first: the raised dead stay, but no more come.
 | How it fights | hangs from the roof, circles, swoops | waits under deep water, rears up and lunges |
 
 **Bats** hang upside down from the ceiling (or circle above the graveyard) until you come close, then flutter
-around you out of sword reach and swoop in to bite. They are fragile: one bolt or a pistol shot or two. Clip a wing and
+around you out of sword reach and swoop in to bite. They are fragile: one bolt or arrow. Clip a wing and
 the bat drops to the floor and crawls. They live everywhere, but swarm in the rock tunnels and caves.
 **Drowned eels** lie in deep water (floor 2's lake and the drowned caves), only their pale eyes showing. Wade in or stand at
 the edge and one rears out of the water, mouth open, and lunges. They never leave the water: step back onto dry rock
@@ -97,7 +97,7 @@ and shoot. Cut off the tail and it can barely swim.
 
 **Armoured** skeletons, zombies, goblins, orcs, brutes, raiders, archers and ghouls appear from floor 4 on (more often the deeper you go).
 A helmet and breastplate soak up most of a blow and wear down as you hit them; sparks fly and the plate clangs.
-A stab (sword lunge) finds the gaps best, a shotgun blast next; bolts mostly glance off. Once a plate breaks it falls away.
+A mace beats through it best, a stab (sword lunge) or a spear next; bolts mostly glance off. Once a plate breaks it falls away.
 
 ### Blood
 
@@ -168,7 +168,7 @@ Fire hardly touches him; stabs into the cracks do. He walks through lava.
 ### Boss rush
 
 **Boss rush** on the start screen (or the *Boss rush* mode in a co-op lobby, for everyone together) drops you in the
-Proving Ground with a fixed kit (crossbow, sword, shotgun, pump shotgun, AK-74, pistol, plenty of ammunition, bandages and tonics) and sends the great foes
+Proving Ground with a fixed kit (every weapon, two shields, plenty of ammunition, bandages and tonics) and sends the great foes
 at you one after another. Each round it is quicker, hits harder and has 30% more health. Between rounds anyone who fell gets
 back up and, from the second round on, a sack of supplies lands in the arena. No hunger or torch fuel to worry about.
 It ends when everyone is down; the end screen shows how many rounds you won and your best on this device.
@@ -182,46 +182,34 @@ They come in turn: the Golden Knight, the Drowned King, the Ember Lord, then the
   walls as it passes, and burns where it lands: about 12 s in a wall, about 5 s on one of the dead (it follows them).
   It hits as hard as a plain bolt, when it gets there. Partners see your fire bolts too. Handy for lighting up a dark
   hall before you walk into it.
-- **Sword and shield** (2): 34 damage per blow, about 2.4 m reach, one swing every 0.5 s. The blade hits whatever
-  zone you aim at, so a blow to the head counts ×2.5 like a headshot.
-- **Shotgun** (3): a double barrel, one shell per barrel, each shot 8 pellets of 11 damage hitting their own zones.
-  Full damage up to 6 m, fading to 30% further out (about −75 at 3 m, −20 at 12 m). Fire both barrels (0.3 s apart),
-  then reload: press R any time a barrel is spent, or it reloads by itself when both are. The reload takes 1.5 s:
-  the gun breaks open, the empties fly out, your hand brings in two shells and it snaps shut. The boom wakes the
-  dead in a wide radius, and the flash shows where you are.
-- **Pump shotgun** (4): one long barrel over a tube of 6 shells (the same shells as the double). Each shot is
-  7 pellets of 10 damage in a tighter spread, so it reaches a little further (full damage to 7 m, range 27 m) but
-  hits a bit softer than a double blast (about −42 against −62 at 5 m). After every shot you rack the fore-end back
-  and forward on your own (about 0.6 s between shots) and the empty flies out of the port. Reload one shell at a
-  time through the bottom: press R, or it starts by itself when the tube is empty. Each shell takes 0.5 s, and a click
-  stops loading so you can shoot what's in. It always takes **both hands**: the torch goes out while it's held, and
-  it's lit again when you change weapons, so you fight in the dark with it.
-- **AK-74** (5): a rifle with a curved 30-round magazine, firing rifle rounds (packed in tens of 30 at camp, found on
-  fallen adventurers and before the great foes). Hold fire for full auto, about 10 rounds a second. Each round does
-  24 damage to the zone it hits, at full strength out to 18 m (range 45 m), and it goes through armour better
-  than buckshot. Every shot kicks the muzzle up a little and to the side, and a long burst opens the spread, so
-  short bursts land best. Aiming or crouching tames the kick. Reload with R, or it starts by itself when the
-  magazine is empty. It takes 2.2 s: the old magazine drops out, the left hand brings a new one up and rocks it
-  in, and if you ran dry, the charging handle is racked. Rounds left in the old magazine go back in your pack.
-  Like the pump, it takes **both hands**, so no torch while it's out.
-- **Pistol** (6): a light semi-automatic, held in **one hand**, so the torch stays lit in the other. One round per
-  click (up to about 7 a second if you're quick), 12 to a magazine, 18 damage a round, full strength out to 10 m
-  (range 32 m). Each shot flips the muzzle up a little. The slide locks back on the last round. Reload with R, or
-  it starts by itself when empty (1.5 s): the torch hand drops away to bring in a fresh magazine, then the slide
-  snaps forward. It uses its own pistol rounds (12 at a time at camp, also found on fallen adventurers). It's weak
-  against armour, but it's light (0.9 kg) and the only gun that lets you keep the torch.
-- **Shield**: hold right click (phone: BLOCK). It stops blows from the front: only a fifth of the damage gets through,
+- **Sword** (2): 34 damage a slash, 46 a stab, about 2.4 m reach. The blade hits whatever zone you aim at, so a blow to
+  the head counts x2.5 like a headshot.
+- **Axe** (3): 48 a blow, slower (0.7 s). Good at taking limbs off.
+- **Mace** (4): 40 a blow. Plate hardly helps against it, and it shakes the great foes most of the one-handed weapons.
+- **Spear** (5, both hands): a thrust of 42 that reaches 3.7 m, further than most of the dead can.
+- **Greatsword** (6, both hands): 66 a blow, slow (0.95 s), and one sweep cuts up to three foes.
+- **Dagger** (7): 20 a slash, 27 a stab, very quick and light. In one that has not noticed you it does **three times** the damage.
+- **Longbow** (8, both hands): 19 a shot, one every 1.15 s, and so quiet that few of the dead hear it. It shoots the
+  same bolts and arrows as the crossbow, burning ones too.
+- **Bare hands**: 9 a punch, when everything else is gone.
+- **Both hands**: with a spear, greatsword or longbow there is no shield. The torch hangs on your belt and still gives light.
+- **Picking up and equipping**: the fallen often drop what they fought with; more lies in chests and beside dead adventurers.
+  Walk up to it and press F (phone: USE); press again within 5 s to take it in hand. Or open the pack and press Equip.
+- **Wear**: every weapon wears out, a little with each blow or shot that lands, and then **breaks** (sword 120 blows, mace 110,
+  greatsword, crossbow and longbow 90, axe, spear and dagger 80). The bar under its name shows what is left; you are warned
+  near the end, and take up your next weapon by yourself. A shield stands 40 blocks; a perfect block costs it nothing.
+  In a deathmatch nothing wears out.
+- **Shield**: with a one-handed weapon, hold right click (phone: BLOCK). It stops blows from the front: only a fifth of the damage gets through,
   and you walk slower while it is up. Raise it **just before** a blow lands (within 0.3 s) for a perfect block:
   no damage, and the attacker reels back, open to a counter-blow. You can strike while holding it up: the shield
   swings aside for the blow (you are open for that moment) and comes back up after.
-- **Slash or stab**: with the shield up, turn the mouse wheel (or press B; phone: SLASH) to pick the sword stroke.
+- **Slash or stab**: with the shield up, turn the mouse wheel (or press B; phone: SLASH) to pick the stroke of a sword or dagger.
   A **slash** is a wide cut that catches what is a little to either side. A **stab** is a straight thrust: quicker,
   further and harder (46 against 34), but it only hits what is right in front of the point.
 - **Peek**: hold Q or E to lean about a metre round a corner (phone: ◁ ▷), standing or crouched. You can shoot while
   leaning; you never lean into a wall. Partners see your character lean.
-- **Aim down the sights**: hold right click with the crossbow or shotgun (phone: hold AIM). The view zooms in,
-  the weapon comes up to your eye, the look slows for fine aim, you walk slower, and the shotgun's spread
-  tightens by 40%. With the sword, right click still raises the shield.
+- **Aim**: hold right click with the crossbow or longbow (phone: hold AIM). The view zooms in, the weapon comes up to your eye,
+  the look slows for fine aim and you walk slower.
 - **Free aim**: while aiming, small mouse moves shift the weapon (and the aim dot with it) inside a little box
   round the middle of the screen; only when it reaches the edge of the box does the view turn. Shots go where
   the weapon points, not the middle of the screen. Let go and the weapon drifts back to the middle.
@@ -236,10 +224,9 @@ closing or reloading the tab mid-game, and browser shortcuts like Ctrl+S or Ctrl
 
 ## The expedition
 
-**Camp.** Before going down, choose what to carry: the crossbow, sword and shield, shotgun, pump shotgun, AK-74, pistol, bolts, fire bolts,
-shells, rifle and pistol rounds, rations, torches, bandages and tonics. Everything has a weight. Up to 28 kg you move freely; above that you
-slow down (at 40 kg you are down to 70% speed, and can carry no more). Your last outfit is remembered. A weapon left
-at camp cannot be used below, and its ammo counts only if you packed it.
+**Camp.** Before going down, choose what to carry: the crossbow, sword, dagger, shield, bolts and arrows, burning ones,
+rations, torches and bandages. The other weapons are found below. Everything has a weight. Up to 28 kg you move freely; above that you
+slow down (at 40 kg you are down to 70% speed, and can carry no more). Your last outfit is remembered.
 
 **Floors.** Floor 1 is above ground: **the old graveyard**, a walled hilltop at night under the moon, with crooked
 headstones, crosses, stone sarcophagi, dead trees and broken walls. Lamps burn at the gate and on the walls; the dead
@@ -308,8 +295,7 @@ Bots carry no packs: their weapons never run dry. A deathmatch has no packs, hun
 Press T (phone: TORCH) to put your torch away. With it out, the dead see you across a hall and track you wherever
 you go. In the dark they only make you out within about 5 m (3 m crouched). Get out of sight and a chasing enemy
 gives up after 3 s and stands looking around. Wall torches still light you up if you stand near one. Noise (a
-crossbow twang or a shotgun blast) brings searchers back, and the shotgun's flash gives you away for a moment.
-With the torch put away, you hold the shotgun in both hands.
+crossbow twang) brings searchers back.
 
 
 ## Controls
@@ -324,12 +310,12 @@ switches either way by hand.
 | Run | Shift | |
 | Look | Mouse | Drag on the right |
 | Shoot / swing | Left click | FIRE / SWING (drag it to aim) |
-| Crossbow / sword & shield / shotgun / pump shotgun / AK-74 / pistol | 1 to 6 or mouse wheel | ⇄ button |
-| Aim (crossbow, shotgun) / raise shield (sword) | Hold right click | Hold AIM / BLOCK |
+| Switch weapon | 1 to 8 or mouse wheel | ⇄ button |
+| Pick up a weapon; again: take it in hand | F | USE |
+| Aim (crossbow, longbow) / raise shield (sword) | Hold right click | Hold AIM / BLOCK |
 | Peek round a corner | Hold Q / E | Hold ◁ / ▷ |
 | Jump / climb a ledge | Space | JUMP |
 | Crouch | Hold Ctrl (or C) | CROUCH (tap on / off) |
-| Reload (the pump: a shell at a time, fire stops it; the AK-74 and pistol: a fresh magazine) | R (or fire when empty) | RELOAD |
 | Torch away / light it | T | TORCH (tap) |
 | Fire bolts / plain bolts | Mouse wheel while aiming the crossbow, or B | BOLT |
 | Sword: slash / stab | Mouse wheel while holding the shield up, or B | SLASH |

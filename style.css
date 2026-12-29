@@ -153,13 +153,9 @@ body.touch #weapon { display: none; }
 #tBlock.down { background: rgba(200,180,150,0.45); }
 #tJump { position: absolute; right: calc(30px + env(safe-area-inset-right)); bottom: calc(180px + env(safe-area-inset-bottom)); width: 56px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 11px; letter-spacing: 0.04em; padding: 0; margin: 0; }
 #tJump.down { border-color: var(--ember); color: var(--ember); }
-#tReload { position: absolute; right: calc(96px + env(safe-area-inset-right)); bottom: calc(126px + env(safe-area-inset-bottom)); width: 76px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 12px; letter-spacing: 0.05em; padding: 0; margin: 0; }
-#tReload[hidden] { display: none; }
 #tBolt { position: absolute; right: calc(96px + env(safe-area-inset-right)); bottom: calc(126px + env(safe-area-inset-bottom)); width: 76px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 12px; letter-spacing: 0.04em; padding: 0; margin: 0; }
 #tBolt[hidden] { display: none; }
 #tBolt.down { border-color: var(--ember); color: var(--ember); }
-#weapon #boltKind, #weapon #swordKind { color: var(--ember); font-weight: normal; }
-#weapon #shells { color: var(--ember); font-weight: normal; letter-spacing: 1px; margin-left: 3px; }
 #tSwap { position: absolute; right: calc(30px + env(safe-area-inset-right)); bottom: calc(126px + env(safe-area-inset-bottom)); width: 56px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 20px; padding: 0; margin: 0; }
 .lean { position: absolute; top: calc(56px + env(safe-area-inset-top)); width: 50px; height: 44px; border-radius: 10px; pointer-events: auto; touch-action: none; background: var(--panel); font-size: 18px; padding: 0; margin: 0; }
 #tLeanL { left: calc(16px + env(safe-area-inset-left)); }
@@ -335,3 +331,13 @@ body.touch #start.lobbyOn #playRow { position: static; padding: 0; background: n
 }
 /* in every window the way on (Descend, Resume, Close, Rise again) stays in sight while the rest scrolls */
 body.touch #campGo, body.touch #resume, body.touch #restart1, body.touch #bagClose, body.touch #retry, body.touch #again { position: sticky; bottom: -10px; z-index: 2; background-color: #14100c; box-shadow: 0 0 14px 8px #14100c; }
+/* how much is left in a weapon */
+#weapon span { position: relative; }
+#weapon b { color: var(--ember); font-weight: normal; }
+.wear { display: block; height: 3px; margin-top: 3px; background: rgba(255,255,255,0.14); border-radius: 2px; overflow: hidden; }
+.wear u { display: block; height: 100%; background: #b9a06a; text-decoration: none; }
+.wear.low u { background: #d2452e; }
+#tSwap span { display: block; line-height: 22px; font-size: 17px; white-space: nowrap; }
+#tSwap .wear { width: 40px; margin: 3px auto 0; }
+#tBlock[hidden] { display: none; }
+#bag li.inHand .nm { color: var(--ember); }

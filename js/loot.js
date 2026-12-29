@@ -2,7 +2,7 @@
 // before with their satchels, and packs that the dead (or a partner) dropped. Each is a small model on the floor;
 // a chest's lid stands open once it has been opened, and anything emptied goes dull.
 import { MeshBuilder, StandardMaterial, Color3, TransformNode, Mesh } from '../vendor/babylon.js';
-import { gearMats } from './gear.js';
+import { gearMats, BUILD } from './gear.js';
 import { lathe, V } from './shapes.js';
 
 let LM = null;
@@ -37,13 +37,28 @@ function kit(scene, root) {
   return { add, done };
 }
 
-export function buildContainer(scene, kind, x, h, z, yaw = 0) {
+const gleams = {};
+function gleam(scene, M, key) {
+  if (gleams[key]) return gleams[key];
+  const from = M[key] || M.iron, m = new StandardMaterial('gleam-' + key, scene);
+  m.diffuseColor = from.diffuseColor; m.specularColor = from.specularColor; m.specularPower = from.specularPower; m.diffuseTexture = from.diffuseTexture; m.bumpTexture = from.bumpTexture;
+  m.emissiveColor = from.diffuseColor.scale(0.16).add(new Color3(0.05, 0.04, 0.02)); m.maxSimultaneousLights = 10;
+  return gleams[key] = m;
+}
+export function buildContainer(scene, kind, x, h, z, yaw = 0, item = null) {
   const M = lootMats(scene), root = new TransformNode('loot-' + kind, scene);
   root.position.set(x, h, z); root.rotation.y = yaw;
   const { add, done } = kit(scene, root);
   const box = (w, hh, d) => MeshBuilder.CreateBox('lb', { width: w, height: hh, depth: d }, scene);
   let lid = null, glint = null;
-  if (kind === 'chest') {
+  if (kind === 'arm') {
+    // a weapon as it fell: flat on the floor, with a faint gleam of its own so it is seen in the dark
+    const lay = new TransformNode('arm', scene); lay.parent = root; lay.position.y = item === 'shield' ? 0.05 : 0.035;
+    if (item === 'shield') lay.rotation.x = -Math.PI / 2; else if (item === 'crossbow') lay.position.y = 0.14; else lay.rotation.set(0, 0, Math.PI / 2);
+    if (item === 'longbow') lay.rotation.set(Math.PI / 2, 0, 0);
+    if (item === 'greatsword' || item === 'sword' || item === 'dagger' || item === 'mace' || item === 'spear') lay.rotation.set(Math.PI / 2, 0, 0.06);
+    BUILD[item]?.(scene, (m, key, par) => { m.parent = par; m.material = gleam(scene, M, key); m.isPickable = false; return m; }, lay);
+  } else if (kind === 'chest') {
     add(box(0.78, 0.4, 0.48), 'wood', 0, 0.2, 0);
     for (const sx of [-0.27, 0.27]) add(box(0.05, 0.41, 0.49), 'iron', sx, 0.2, 0);
     for (const sx of [-1, 1]) add(box(0.03, 0.12, 0.2), 'iron', sx * 0.4, 0.3, 0);   // handles

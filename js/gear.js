@@ -1,7 +1,7 @@
 // What people carry, shaped like the real thing instead of boxes and sticks: a crossbow with a shaped tiller, a
 // curved steel prod bound on with cord and a horn nut; a sword with a tapered, fullered blade, a curved guard and a
 // wheel pommel; a domed round shield of painted planks with an iron boss; a torch of pitch-soaked rags bound to a
-// haft; a double-barrelled shotgun's walnut stock; and gloved hands whose fingers close round a grip.
+// haft; axe, mace, spear, greatsword, dagger and longbow; and gloved hands whose fingers close round a grip.
 // Wood grain, leather, brushed and hammered metal come from the procedural surfaces in textures.js, with normal
 // maps so torchlight picks them out.
 //
@@ -37,7 +37,6 @@ export function gearMats(scene) {
     cord: mk('gCord', 'cloth', new Color3(0.62, 0.52, 0.38), { spec: 0.03, tile: 2 }),
     pitch: mk('gPitch', 'pitch', new Color3(1, 0.95, 0.9), { spec: 0.2, power: 10, strength: 3 }),
     horn: mk('gHorn', null, new Color3(0.8, 0.74, 0.6), { spec: 0.35, power: 30 }),
-    mag: mk('gMag', null, new Color3(0.5, 0.2, 0.1), { spec: 0.25, power: 20 }),   // the rifle's rust-brown magazine
     planks: mk('gPlanks', null, new Color3(0.62, 0.6, 0.58), { spec: 0.05 }),
   };
   // embers glow in the rags whether or not a light falls on them
@@ -294,140 +293,85 @@ export function buildFist(scene, add, par, { at = Vector3.Zero(), axis = Vector3
   return { hand, wrist };
 }
 
-// ---- the shotgun's woodwork and action, in the gun's frame (barrels along +z from the breech at z 0, the eye
-// looking along the rib at y 0.05): a rounded steel action, a slim wrist swelling into a pistol grip with a cap,
-// a raised comb, and a butt dropping away to a horn plate
-export function buildGunStock(scene, add, par) {
-  const b = bin(scene);
-  const A = [[-0.127, 0.056, 0.044], [-0.121, 0.064, 0.05], [-0.01, 0.064, 0.05], [0.0, 0.058, 0.044]];
-  b.put(loft(scene, 'gAction', A.map(([t, w, h]) => ({ t, c: [0, 0.03], pts: sq(w, h, { p: 0.3 }) }))), 'steel');
-  const S = [[-0.12, 0.05, 0.056, 0.026], [-0.13, 0.05, 0.058, 0.024], [-0.17, 0.04, 0.05, 0.012], [-0.21, 0.04, 0.052, 0.004], [-0.25, 0.044, 0.07, -0.012],
-    [-0.3, 0.048, 0.1, -0.035], [-0.36, 0.05, 0.124, -0.054], [-0.41, 0.052, 0.138, -0.068], [-0.425, 0.05, 0.134, -0.068]];
-  b.put(loft(scene, 'gStock', S.map(([t, w, h, cy]) => ({ t, c: [0, cy], pts: sq(w, h, { p: 0.55 }) }))), 'walnut');
-  const P = [[0.0, 0.036, 0.05, -0.19], [-0.04, 0.038, 0.05, -0.205], [-0.07, 0.04, 0.048, -0.222], [-0.078, 0.032, 0.036, -0.226]];
-  b.put(loft(scene, 'gGrip', P.map(([t, w, d, cz]) => ({ t, c: [0, cz], pts: oval(w, d, 16) })), { axis: 'y' }), 'walnut');
-  const cap = b.put(cyl(scene, 0.006, 1, 1, 16), 'blued'); cap.scaling.set(0.038, 1, 0.044); cap.position.set(0, -0.08, -0.226);
-  const plate = b.put(turn(cyl(scene, 0.012, 1, 1, 18), Math.PI / 2), 'horn'); plate.scaling.set(0.05, 0.134, 1); plate.position.set(0, -0.068, -0.43);
-  return b.done(add, par, 'gstock');
+// ---- the other hand weapons. Frame as the sword's: the fist at the origin, the business end up +y, edges along x.
+// a haft of ash wood from y0 to y1, leather where the hands go
+function haft(scene, b, y0, y1, d, wraps = [[-0.075, 0.075]]) {
+  const h = lathe(scene, 'haft', y1 - y0, t => d / 2 * (1 + 0.05 * Math.sin(t * 9)), { tess: 10, steps: 14, round: 0.15 }); h.position.y = (y0 + y1) / 2; b.put(swapUV(h, 2, 0.5), 'wood');
+  for (const [a, c] of wraps) { const l = lathe(scene, 'wrap', c - a, t => d / 2 + 0.0022 + 0.0008 * Math.sin(t * 60), { tess: 12, steps: 26, round: 0.05 }); l.position.y = (a + c) / 2; b.put(l, 'leather'); }
 }
-// ---- pump shotgun, in the same frame as the double (bore along +z from the receiver's front at z 0, the eye along
-// the top at y 0.05): one long barrel over a magazine tube, a square steel receiver with the port on the right.
-// The sliding fore-end is apart (buildPumpSlide), so the first person can rack it.
-export const PUMPG = { slide: 0.24, travel: 0.085, muzzle: 0.66, port: [0.03, 0.036, -0.045], load: [0, -0.012, -0.06] };
-export function buildPump(scene, add, par) {
-  const b = bin(scene);
-  b.put(turn(cyl(scene, 0.62, 0.03, 0.027, 14), Math.PI / 2), 'blued').position.set(0, 0.036, 0.35);
-  b.put(turn(cyl(scene, 0.018, 0.033, 0.033, 14), Math.PI / 2), 'steel').position.set(0, 0.036, 0.655);
-  b.put(turn(cyl(scene, 0.5, 0.026, 0.026, 12), Math.PI / 2), 'blued').position.set(0, 0.004, 0.31);
-  b.put(turn(cyl(scene, 0.016, 0.029, 0.029, 12), Math.PI / 2), 'steel').position.set(0, 0.004, 0.565);   // the tube's cap
-  const band = b.put(turn(cyl(scene, 0.02, 1, 1, 14), Math.PI / 2), 'steel'); band.scaling.set(0.034, 0.068, 1); band.position.set(0, 0.02, 0.535);
-  b.put(ball(scene, 0.009, 8), 'brass').position.set(0, 0.054, 0.652);
-  // the receiver: a long flat-sided box running back into the wrist
-  b.put(loft(scene, 'pRecv', [[-0.13, 0.052, 0.058], [-0.12, 0.056, 0.062], [0.04, 0.056, 0.062], [0.05, 0.048, 0.054]].map(([t, w, h]) => ({ t, c: [0, 0.02], pts: sq(w, h, { p: 0.32 }) }))), 'blued');
-  const port = b.put(MeshBuilder.CreateBox('pPort', { width: 0.004, height: 0.022, depth: 0.05 }, scene), 'iron'); port.position.set(0.0285, 0.036, -0.045);
-  const load = b.put(MeshBuilder.CreateBox('pLoad', { width: 0.024, height: 0.004, depth: 0.07 }, scene), 'iron'); load.position.set(0, -0.0185, -0.055);
-  const guard = b.put(ring(scene, 0.055, 0.006, 14), 'blued'); guard.rotation.z = Math.PI / 2; guard.position.set(0, -0.034, -0.1); guard.scaling.set(1, 1.2, 1);
-  b.put(turn(cyl(scene, 0.03, 0.006, 0.004, 6), 0.4), 'steel').position.set(0, -0.03, -0.096);
-  const out = b.done(add, par, 'pump');
-  buildGunStock(scene, (m, k, p) => add(m, k, p), par);
-  return out;
+// a flat plate from an outline in x and y, thick in the middle and thin where edge(x, y) says so
+function blade(scene, name, rows, thick) {
+  // rows: [y, x from, x to, thickness from, thickness to]; each row is a flat diamond across
+  return loft(scene, name, rows.map(([y, x0, x1, t0, t1]) => ({ t: y, pts: [[x1, 0], [(x0 + x1) / 2, thick * Math.max(t0, t1)], [x0, thick * t0], [x0, -thick * t0], [(x0 + x1) / 2, -thick * Math.max(t0, t1)]] })), { axis: 'y' });
 }
-// the fore-end that slides: ribbed walnut round the tube, two action bars running back into the receiver
-export function buildPumpSlide(scene, add, par) {
+export function buildAxe(scene, add, par) {
   const b = bin(scene);
-  const f = b.put(turn(cyl(scene, 0.17, 0.056, 0.052, 16), Math.PI / 2), 'walnut'); f.scaling.set(0.92, 0.82, 1);
-  for (let i = 0; i < 6; i++) { const g = b.put(turn(cyl(scene, 0.006, 0.058, 0.058, 16), Math.PI / 2), 'iron'); g.scaling.set(0.93, 0.83, 1); g.position.z = -0.06 + i * 0.024; }
-  for (const sx of [-1, 1]) b.put(MeshBuilder.CreateBox('pBar', { width: 0.004, height: 0.008, depth: 0.2 }, scene), 'steel').position.set(sx * 0.016, 0.006, -0.16);
-  return b.done(add, par, 'pslide');
+  haft(scene, b, -0.16, 0.52, 0.031);
+  b.put(ball(scene, 0.042, 8), 'iron').position.y = -0.165;
+  // the head: a socket round the haft, and a bearded blade flaring to a curved edge
+  const sock = b.put(cyl(scene, 0.085, 0.05, 0.046, 10), 'iron'); sock.position.y = 0.455;
+  const R = []; for (let i = 0; i <= 12; i++) { const u = i / 12, y = 0.33 + 0.225 * u, k = Math.abs(u - 0.56) / 0.56, e = 0.185 - 0.05 * k * k; const root = u < 0.36 ? 0.012 + (0.36 - u) * 0.27 : u > 0.82 ? 0.012 + (u - 0.82) * 0.3 : 0.012; R.push([y, root, e, u < 0.36 || u > 0.82 ? 0.35 : 1, 1]); }
+  b.put(turn(blade(scene, 'axBlade', R, 0.0095), 0, -Math.PI / 2), 'steel');      // (the edge faces +z: the way it is swung)
+  // the back: a short square poll
+  const poll = b.put(MeshBuilder.CreateBox('axPoll', { width: 0.03, height: 0.05, depth: 0.05 }, scene), 'iron'); poll.position.set(0, 0.455, -0.036);
+  return b.done(add, par, 'axe');
 }
-// ---- an AK-74 style rifle, in the shotgun's frame (bore along +z, the eye along the top at y 0.05): a stamped
-// receiver, a laminated wooden stock, handguard and pistol grip, a gas tube over the barrel, a slanted muzzle brake.
-// The curved magazine (buildMag) and the charging handle (buildChargeHandle) are apart, so they can move.
-export const RIFLEG = { grip: new Vector3(0, -0.075, -0.1), fore: new Vector3(0, 0.0, 0.22), well: new Vector3(0, -0.012, 0.03), muzzle: 0.6, handle: new Vector3(0.03, 0.03, 0.02) };
-export function buildRifle(scene, add, par) {
+export function buildMace(scene, add, par) {
   const b = bin(scene);
-  // receiver, with the top cover's rounded ridge, and the rear trunnion block
-  b.put(loft(scene, 'rRecv', [[-0.17, 0.046, 0.05], [-0.16, 0.05, 0.056], [0.09, 0.05, 0.056], [0.1, 0.046, 0.05]].map(([t, w, h]) => ({ t, c: [0, 0.012], pts: sq(w, h, { p: 0.3 }) }))), 'blued');
-  b.put(loft(scene, 'rCover', [[-0.165, 0.044, 0.02], [0.06, 0.046, 0.02], [0.08, 0.03, 0.012]].map(([t, w, h]) => ({ t, c: [0, 0.042], pts: sq(w, h, { p: 0.7 }) }))), 'blued');
-  b.put(MeshBuilder.CreateBox('rSel', { width: 0.004, height: 0.012, depth: 0.1 }, scene), 'steel').position.set(0.026, 0.02, -0.04);   // the safety lever
-  // barrel, front sight, muzzle brake
-  b.put(turn(cyl(scene, 0.42, 0.017, 0.016, 12), Math.PI / 2), 'blued').position.set(0, 0.022, 0.31);
-  const fs = b.put(MeshBuilder.CreateBox('rFS', { width: 0.016, height: 0.05, depth: 0.025 }, scene), 'blued'); fs.position.set(0, 0.035, 0.47);
-  b.put(turn(cyl(scene, 0.016, 0.004, 0.003, 6), 0), 'steel').position.set(0, 0.068, 0.47);
-  const br = b.put(turn(cyl(scene, 0.075, 0.024, 0.022, 12), Math.PI / 2), 'steel'); br.position.set(0, 0.022, 0.555);
-  b.put(turn(cyl(scene, 0.004, 0.025, 0.025, 12), Math.PI / 2), 'iron').position.set(0, 0.022, 0.593);
-  // gas tube with its wooden top guard, and the lower handguard round the barrel
-  b.put(turn(cyl(scene, 0.25, 0.018, 0.018, 10), Math.PI / 2), 'blued').position.set(0, 0.05, 0.225);
-  b.put(loft(scene, 'rTopG', [[0.105, 0.028, 0.022], [0.29, 0.03, 0.024]].map(([t, w, h]) => ({ t, c: [0, 0.054], pts: sq(w, h, { p: 0.8 }) }))), 'walnut');
-  b.put(loft(scene, 'rFore', [[0.1, 0.05, 0.05], [0.12, 0.054, 0.056], [0.29, 0.05, 0.05], [0.3, 0.044, 0.044]].map(([t, w, h]) => ({ t, c: [0, 0.014], pts: sq(w, h, { p: 0.6 }) }))), 'walnut');
-  // rear sight block and leaf
-  const rs = b.put(MeshBuilder.CreateBox('rRS', { width: 0.03, height: 0.022, depth: 0.04 }, scene), 'blued'); rs.position.set(0, 0.05, 0.085);
-  b.put(MeshBuilder.CreateBox('rLeaf', { width: 0.022, height: 0.006, depth: 0.05 }, scene), 'steel').position.set(0, 0.063, 0.065);
-  // trigger guard, trigger, pistol grip
-  const guard = b.put(MeshBuilder.CreateBox('rGuard', { width: 0.01, height: 0.004, depth: 0.075 }, scene), 'blued'); guard.position.set(0, -0.042, -0.04);
-  const gf = b.put(MeshBuilder.CreateBox('rGuardF', { width: 0.01, height: 0.03, depth: 0.004 }, scene), 'blued'); gf.position.set(0, -0.028, -0.003);
-  b.put(turn(cyl(scene, 0.026, 0.006, 0.004, 6), 0.3), 'steel').position.set(0, -0.026, -0.035);
-  const P = [[-0.012, 0.03, 0.044, -0.082], [-0.05, 0.032, 0.046, -0.093], [-0.1, 0.03, 0.044, -0.108], [-0.112, 0.026, 0.036, -0.112]];
-  b.put(loft(scene, 'rGrip', P.map(([t, w, d, cz]) => ({ t, c: [0, cz], pts: oval(w, d, 14) })), { axis: 'y' }), 'walnut');
-  // the stock: straight, dropping a little, the comb along the top, a steel butt plate
-  const S = [[-0.165, 0.04, 0.048, 0.008], [-0.2, 0.038, 0.05, 0.0], [-0.3, 0.04, 0.08, -0.018], [-0.42, 0.044, 0.11, -0.034], [-0.44, 0.044, 0.112, -0.036]];
-  b.put(loft(scene, 'rStock', S.map(([t, w, h, cy]) => ({ t, c: [0, cy], pts: sq(w, h, { p: 0.5 }) }))), 'walnut');
-  const plate = b.put(turn(cyl(scene, 0.008, 1, 1, 16), Math.PI / 2), 'steel'); plate.scaling.set(0.046, 0.114, 1); plate.position.set(0, -0.036, -0.444);
-  return b.done(add, par, 'rifle');
+  haft(scene, b, -0.14, 0.4, 0.029);
+  b.put(ball(scene, 0.044, 8), 'brass').position.y = -0.145;
+  for (const y of [0.1, 0.37]) b.put(ring(scene, 0.034, 0.008, 14), 'brass').position.y = y;
+  b.put(revolve(scene, [[0, 0.36], [0.03, 0.365], [0.034, 0.4], [0.034, 0.48], [0.026, 0.505], [0.012, 0.53], [0, 0.55]], 16), 'iron');
+  // seven flanges round the head
+  for (let i = 0; i < 7; i++) {
+    const f = blade(scene, 'flange', [[0.375, 0.02, 0.036, 1, 1], [0.41, 0.02, 0.07, 1, 1], [0.445, 0.02, 0.082, 1, 1], [0.475, 0.02, 0.066, 1, 1], [0.505, 0.015, 0.03, 1, 1]], 0.007);
+    b.put(turn(f, 0, i / 7 * Math.PI * 2), 'steel');
+  }
+  return b.done(add, par, 'mace');
 }
-// the curved magazine, from the top of the well (its origin) down and forward
-export function buildMag(scene, add, par) {
+export const SPEAR_LEFT = 0.4, GREAT_LEFT = -0.135;       // where the left hand holds them
+export function buildSpear(scene, add, par) {
   const b = bin(scene);
-  const M = [[0.004, 0.022, 0.07, 0.0], [-0.04, 0.024, 0.074, 0.012], [-0.09, 0.024, 0.076, 0.034], [-0.14, 0.024, 0.078, 0.066], [-0.17, 0.026, 0.082, 0.09]];
-  b.put(loft(scene, 'rMag', M.map(([t, w, d, cz]) => ({ t, c: [0, cz], pts: sq(w, d, { p: 0.4 }) })), { axis: 'y' }), 'mag');
-  return b.done(add, par, 'mag');
+  haft(scene, b, -0.62, 1.02, 0.03, [[-0.08, 0.08], [SPEAR_LEFT - 0.07, SPEAR_LEFT + 0.07]]);
+  b.put(cyl(scene, 0.09, 0.006, 0.032, 10), 'iron').position.y = -0.655;
+  b.put(revolve(scene, [[0.018, 0.96], [0.0195, 0.98], [0.018, 1.05], [0.011, 1.11], [0, 1.115]], 14), 'iron');
+  for (const y of [0.955, 0.94]) b.put(ring(scene, 0.036, 0.007, 14), 'cord').position.y = y;
+  const B = [[1.09, 0.018, 0.012, 0], [1.13, 0.052, 0.012, 0], [1.17, 0.062, 0.011, 0], [1.24, 0.046, 0.009, 0], [1.31, 0.024, 0.006, 0], [1.36, 0.002, 0.001, 0]];
+  b.put(swapUV(loft(scene, 'spBlade', B.map(([t, w, th, f]) => ({ t, pts: bladeSection(w, th, { sharp: 0.55, fuller: f, n: 20 }) })), { axis: 'y' }), 3, 0.3), 'steel');
+  return b.done(add, par, 'spear');
 }
-// the charging handle on the right of the receiver
-export function buildChargeHandle(scene, add, par) {
+export function buildGreatsword(scene, add, par) {
   const b = bin(scene);
-  b.put(MeshBuilder.CreateBox('rRod', { width: 0.012, height: 0.008, depth: 0.03 }, scene), 'steel').position.set(0.006, 0, 0);
-  b.put(ball(scene, 0.014, 8), 'steel').position.set(0.016, 0, 0.004);
-  return b.done(add, par, 'handle');
+  const g = lathe(scene, 'gsGrip', 0.3, t => 0.0165 + 0.002 * Math.sin(t * Math.PI), { tess: 12, steps: 18, round: 0.1 }); g.position.y = -0.065; b.put(g, 'leather');
+  for (const y of [-0.21, -0.065, 0.08]) b.put(ring(scene, 0.036, 0.006, 14), 'iron').position.y = y;
+  const q = []; for (let i = 0; i <= 12; i++) { const x = -0.155 + i / 12 * 0.31; q.push(V(x, 0.1 + 0.03 * (x / 0.155) ** 2, 0)); }
+  b.put(tube(scene, 'gsGuard', q, t => 0.0085 + 0.004 * Math.cos((t - 0.5) * Math.PI), 10), 'iron');
+  for (const sx of [-1, 1]) b.put(ball(scene, 0.026, 8), 'iron').position.set(sx * 0.158, 0.131, 0);
+  b.put(ball(scene, 0.052, 10), 'iron').position.y = -0.235;
+  const B = [[0.1, 0.04, 0.014, 0], [0.13, 0.045, 0.013, 0.3], [0.24, 0.045, 0.012, 0.5], [0.245, 0.064, 0.012, 0.55], [0.5, 0.06, 0.0105, 0.55], [0.8, 0.052, 0.009, 0.45], [1.0, 0.044, 0.0075, 0.1], [1.1, 0.03, 0.006, 0], [1.17, 0.002, 0.001, 0]];
+  b.put(swapUV(loft(scene, 'gsBlade', B.map(([t, w, th, f]) => ({ t, pts: bladeSection(w, th, { sharp: 0.55, fuller: f, n: 20 }) })), { axis: 'y' }), 4, 0.3), 'steel');
+  // two small lugs above the bare part of the blade
+  for (const sx of [-1, 1]) { const l = b.put(cyl(scene, 0.05, 0.001, 0.02, 4), 'steel'); l.rotation.z = -sx * 1.1; l.position.set(sx * 0.045, 0.25, 0); }
+  return b.done(add, par, 'great');
 }
-// ---- a semi-automatic pistol, in the same frame (bore along +z, the sights along the top at about y 0.04). The
-// slide (buildPistolSlide) and magazine (buildPistolMag) are apart so they can move; the grip is raked back.
-export const PISTOLG = { grip: new Vector3(0, -0.05, -0.042), gripAxis: new Vector3(0, 0.96, 0.26).normalize(), well: new Vector3(0, -0.008, -0.032), muzzle: 0.11, slide: new Vector3(0, 0.022, 0) };
-export function buildPistol(scene, add, par) {
+export function buildDagger(scene, add, par) {
   const b = bin(scene);
-  b.put(loft(scene, 'pFrame', [[-0.06, 0.024, 0.018], [0.09, 0.024, 0.018], [0.1, 0.02, 0.014]].map(([t, w, h]) => ({ t, c: [0, 0.002], pts: sq(w, h, { p: 0.4 }) }))), 'iron');
-  const P = [[-0.002, 0.028, 0.046, -0.03], [-0.05, 0.03, 0.048, -0.043], [-0.095, 0.029, 0.046, -0.055], [-0.104, 0.026, 0.04, -0.057]];
-  b.put(loft(scene, 'pGrip', P.map(([t, w, d, cz]) => ({ t, c: [0, cz], pts: oval(w, d, 14) })), { axis: 'y' }), 'walnut');
-  const guard = b.put(MeshBuilder.CreateBox('pGuard', { width: 0.008, height: 0.004, depth: 0.05 }, scene), 'iron'); guard.position.set(0, -0.03, 0.02);
-  const gf = b.put(MeshBuilder.CreateBox('pGuardF', { width: 0.008, height: 0.028, depth: 0.005 }, scene), 'iron'); gf.position.set(0, -0.017, 0.044);
-  b.put(turn(cyl(scene, 0.022, 0.005, 0.004, 6), 0.3), 'steel').position.set(0, -0.014, 0.018);
-  b.put(turn(cyl(scene, 0.012, 0.013, 0.013, 10), Math.PI / 2), 'steel').position.set(0, 0.022, 0.104);   // the barrel's mouth
-  const ham = b.put(MeshBuilder.CreateBox('pHammer', { width: 0.008, height: 0.016, depth: 0.008 }, scene), 'steel'); ham.position.set(0, 0.03, -0.068); ham.rotation.x = -0.4;
-  return b.done(add, par, 'pistol');
+  b.put(lathe(scene, 'dgGrip', 0.115, t => 0.0145 + 0.0025 * Math.sin(t * Math.PI), { tess: 12, steps: 10, round: 0.1 }), 'dleather');
+  const gd = b.put(cyl(scene, 0.012, 0.03, 0.03, 12), 'brass'); gd.scaling.x = 3.2; gd.position.y = 0.064;
+  const pm = b.put(cyl(scene, 0.012, 0.03, 0.036, 12), 'brass'); pm.scaling.x = 1.4; pm.position.y = -0.064;
+  const B = [[0.066, 0.032, 0.009, 0], [0.09, 0.032, 0.0085, 0.4], [0.2, 0.026, 0.007, 0.3], [0.28, 0.016, 0.005, 0], [0.325, 0.002, 0.001, 0]];
+  b.put(swapUV(loft(scene, 'dgBlade', B.map(([t, w, th, f]) => ({ t, pts: bladeSection(w, th, { sharp: 0.55, fuller: f, n: 20 }) })), { axis: 'y' }), 2, 0.3), 'steel');
+  return b.done(add, par, 'dagger');
 }
-export function buildPistolSlide(scene, add, par) {
-  const b = bin(scene);
-  b.put(loft(scene, 'pSlide', [[-0.064, 0.022, 0.022], [-0.058, 0.025, 0.026], [0.1, 0.025, 0.026], [0.106, 0.022, 0.022]].map(([t, w, h]) => ({ t, pts: sq(w, h, { p: 0.35 }) }))), 'blued');
-  for (let i = 0; i < 5; i++) b.put(MeshBuilder.CreateBox('pSer', { width: 0.026, height: 0.02, depth: 0.002 }, scene), 'iron').position.set(0, 0, -0.05 + i * 0.006);
-  b.put(MeshBuilder.CreateBox('pFS', { width: 0.004, height: 0.007, depth: 0.008 }, scene), 'steel').position.set(0, 0.016, 0.095);
-  for (const sx of [-1, 1]) b.put(MeshBuilder.CreateBox('pRS', { width: 0.005, height: 0.007, depth: 0.007 }, scene), 'steel').position.set(sx * 0.006, 0.016, -0.055);
-  b.put(MeshBuilder.CreateBox('pPort', { width: 0.003, height: 0.012, depth: 0.03 }, scene), 'iron').position.set(0.0125, 0.004, 0.0);
-  return b.done(add, par, 'pslide');
+// ---- longbow. Frame: the grip at the origin, the limbs along y, the arrow flies +z, the string behind (-z).
+export const LBOW = { tip: new Vector3(0, 0.6, -0.15), rest: -0.15, drawn: -0.5, arrow: 0.66, seat: new Vector3(0.012, 0.03, 0) };
+export function buildLongbow(scene, add, par) {
+  const b = bin(scene), T = LBOW.tip, S = [];
+  for (let i = -12; i <= 12; i++) { const u = i / 12, k = Math.abs(u); S.push({ t: u * T.y, c: [0, T.z * k ** 1.7 + 0.012 * (k > 0.93 ? (k - 0.93) * 14 : 0)], pts: oval(0.03 - 0.017 * k, 0.034 - 0.02 * k, 12) }); }
+  b.put(loft(scene, 'lbStave', S, { axis: 'y' }), 'walnut');
+  const wrap = lathe(scene, 'lbGrip', 0.12, () => 0.0185, { tess: 12, steps: 14, round: 0.1 }); b.put(wrap, 'leather');
+  for (const s of [-1, 1]) { const n = b.put(cyl(scene, 0.035, 0.017, 0.012, 8), 'horn'); n.position.set(0, s * (T.y - 0.005), T.z + 0.004); }
+  return b.done(add, par, 'longbow');
 }
-export function buildPistolMag(scene, add, par) {
-  const b = bin(scene);
-  b.put(MeshBuilder.CreateBox('pMag', { width: 0.02, height: 0.096, depth: 0.03 }, scene), 'steel').position.set(0, -0.048, 0);
-  b.put(MeshBuilder.CreateBox('pMagBase', { width: 0.026, height: 0.008, depth: 0.04 }, scene), 'iron').position.set(0, -0.1, -0.002);
-  return b.done(add, par, 'pmag');
-}
-// a whole shotgun for the avatars (the first-person one is built in main.js, with its moving parts)
-export function buildShotgun(scene, add, par) {
-  const b = bin(scene);
-  for (const sx of [-1, 1]) b.put(turn(cyl(scene, 0.62, 0.034, 0.029, 12), Math.PI / 2), 'iron').position.set(sx * 0.0165, 0.032, 0.31);
-  b.put(loft(scene, 'gRib', [{ t: 0, pts: sq(0.012, 0.01, { p: 0.6, n: 10 }), c: [0, 0.05] }, { t: 0.6, pts: sq(0.01, 0.008, { p: 0.6, n: 10 }), c: [0, 0.049] }]), 'steel');
-  const fore = b.put(turn(cyl(scene, 0.22, 0.07, 0.062, 14), Math.PI / 2), 'walnut'); fore.scaling.set(0.95, 0.6, 1); fore.position.set(0, 0.002, 0.17);
-  const guard = b.put(ring(scene, 0.055, 0.006, 14), 'iron'); guard.rotation.z = Math.PI / 2; guard.position.set(0, -0.032, -0.085); guard.scaling.set(1, 1.25, 1);
-  for (const sx of [-1, 1]) b.put(ball(scene, 0.024, 8), 'steel').position.set(sx * 0.022, 0.044, -0.118);
-  const out = b.done(add, par, 'gun');
-  buildGunStock(scene, (m, k, p) => add(m, k === 'blued' ? 'iron' : k, p), par);
-  return out;
-}
+// every weapon by its item name, for what lies on the ground
+export const BUILD = { crossbow: buildCrossbow, sword: buildSword, axe: buildAxe, mace: buildMace, spear: buildSpear, greatsword: buildGreatsword, dagger: buildDagger, longbow: buildLongbow, shield: (s, a, p) => buildShield(s, a, p, { faceKey: 'planks' }) };

@@ -70,7 +70,6 @@
     <button id="tFire" aria-label="Attack">FIRE</button>
     <button id="tBlock" aria-label="Hold to raise the shield or aim">BLOCK</button>
     <button id="tSwap" aria-label="Switch weapon">⇄</button>
-    <button id="tReload" aria-label="Reload the shotgun" hidden>RELOAD</button>
     <button id="tBolt" aria-label="Plain or fire bolts; slash or stab" hidden>BOLT</button>
     <button id="tJump" aria-label="Jump (and climb a ledge)">JUMP</button>
     <button id="tLeanL" class="lean" aria-label="Peek left (hold)">◁</button>
@@ -81,29 +80,29 @@
     <button id="tUse" class="ex" aria-label="Open, search, pull out a bolt or go down the stairs">USE</button>
     <button id="tBag" class="ex" aria-label="Open your pack">BAG</button>
   </div>
-  <div id="weapon"><span data-w="bow">1 · Crossbow<b id="boltKind"></b><i id="ammoBow" class="ex"></i></span><span data-w="sword">2 · Sword &amp; shield<b id="swordKind"></b></span><span data-w="gun">3 · Shotgun <b id="shells">●●</b><i id="ammoGun" class="ex"></i></span><span data-w="pump">4 · Pump <b id="pshells">●●●●●●</b><i id="ammoPump" class="ex"></i></span><span data-w="rifle">5 · AK-74 <b id="rounds">30/30</b><i id="ammoRifle" class="ex"></i></span><span data-w="pistol">6 · Pistol <b id="prounds">12/12</b><i id="ammoPistol" class="ex"></i></span></div>
+  <div id="weapon"></div>
 </div>
 
 <div id="start" class="screen">
   <div class="panel">
     <h1>Catacombs</h1>
-    <p id="build" style="margin:-4px 0 8px;font-size:12px;opacity:0.6">Build 81 · play as a dwarf; two new great foes: the Drowned King on floor 10 and the Ember Lord on floor 15, both in the boss rush too</p>
+    <p id="build" style="margin:-4px 0 8px;font-size:12px;opacity:0.6">Build 82 · guns are gone; axe, mace, spear, greatsword, dagger and longbow to find, pick up and equip; weapons and shields wear out and break</p>
     <p class="lore">Under the old graveyard the dead do not lie still. Take the torch, the crossbow and the sword, and put them back to rest: bare skeletons, slow hard-to-kill zombies, quick little goblins with their orcs and huge brutes, and the men who came to rob the graves, with a sorcerer or two.</p>
     <table class="keys desk">
       <tr><td>Move</td><td><kbd>W A S D</kbd></td></tr>
       <tr><td>Run</td><td><kbd>Shift</kbd></td></tr>
       <tr><td>Look</td><td>Mouse</td></tr>
       <tr><td>Shoot / swing</td><td>Left click</td></tr>
-      <tr><td>Crossbow / sword &amp; shield / shotgun / pump shotgun / AK-74 / pistol</td><td><kbd>1</kbd> – <kbd>6</kbd> or mouse wheel</td></tr>
-      <tr><td>Aim down the sights (crossbow, shotgun)</td><td>Hold right click</td></tr>
+      <tr><td>Switch weapon (those you carry)</td><td><kbd>1</kbd> – <kbd>8</kbd> or mouse wheel</td></tr>
+      <tr><td>Pick up a weapon; press again to take it in hand</td><td><kbd>F</kbd></td></tr>
+      <tr><td>Aim (crossbow, longbow)</td><td>Hold right click</td></tr>
       <tr><td>Jump (into a ledge to climb up)</td><td><kbd>Space</kbd></td></tr>
       <tr><td>Crouch (less damage)</td><td>Hold <kbd>Ctrl</kbd> (or <kbd>C</kbd>)</td></tr>
-      <tr><td>Reload (the pump loads a shell at a time: fire to stop; the AK-74 and pistol swap magazines)</td><td><kbd>R</kbd> (or fire when empty)</td></tr>
       <tr><td>Put torch away / light it (hide in the dark)</td><td><kbd>T</kbd></td></tr>
-      <tr><td>Raise shield</td><td>Hold right click</td></tr>
+      <tr><td>Raise shield (one-handed weapons)</td><td>Hold right click</td></tr>
       <tr><td>Peek round a corner</td><td>Hold <kbd>Q</kbd> / <kbd>E</kbd></td></tr>
-      <tr><td>Fire bolts / plain bolts</td><td>Mouse wheel while aiming the crossbow (or <kbd>B</kbd>)</td></tr>
-      <tr><td>Sword: slash / stab</td><td>Mouse wheel while holding the shield up (or <kbd>B</kbd>)</td></tr>
+      <tr><td>Fire bolts / plain bolts</td><td>Mouse wheel while aiming (or <kbd>B</kbd>)</td></tr>
+      <tr><td>Sword, dagger: slash / stab</td><td>Mouse wheel while holding the shield up (or <kbd>B</kbd>)</td></tr>
       <tr><td>First / third person view</td><td><kbd>V</kbd></td></tr>
       <tr><td>Map on / off</td><td><kbd>Tab</kbd> or <kbd>M</kbd></td></tr>
       <tr><td>Show hit zones</td><td><kbd>H</kbd></td></tr>
@@ -114,19 +113,19 @@
       <tr><td>Move</td><td>Left thumb (push far to run)</td></tr>
       <tr><td>Look</td><td>Drag on the right</td></tr>
       <tr><td>Shoot / swing</td><td>FIRE (drag it to aim)</td></tr>
-      <tr><td>Switch weapon</td><td>⇄ button</td></tr>
+      <tr><td>Switch weapon</td><td>⇄ button (or BAG, Equip)</td></tr>
+      <tr><td>Pick up a weapon</td><td>USE; again to take it in hand</td></tr>
       <tr><td>Crouch (less damage)</td><td>CROUCH (tap on / off)</td></tr>
-      <tr><td>Aim down the sights</td><td>Hold AIM</td></tr>
+      <tr><td>Aim</td><td>Hold AIM</td></tr>
       <tr><td>Jump / climb a ledge</td><td>JUMP</td></tr>
       <tr><td>Hide in the dark</td><td>TORCH (tap on / off)</td></tr>
-      <tr><td>Reload the shotgun</td><td>RELOAD (or fire when empty)</td></tr>
       <tr><td>Raise shield</td><td>Hold BLOCK</td></tr>
       <tr><td>Peek</td><td>Hold ◁ / ▷</td></tr>
       <tr><td>Map</td><td>MAP button</td></tr>
       <tr><td>Chat (bots take orders)</td><td>💬 button</td></tr>
       <tr><td>First / third person</td><td>3RD / 1ST button</td></tr>
-      <tr><td>Fire bolts</td><td>BOLT button (crossbow)</td></tr>
-      <tr><td>Slash / stab</td><td>SLASH button (sword)</td></tr>
+      <tr><td>Fire bolts</td><td>PLAIN / FIRE button</td></tr>
+      <tr><td>Slash / stab</td><td>SLASH button (sword, dagger)</td></tr>
     </table></details>
     <p class="tip">Aim matters: the head kills in one bolt, legs make them crawl, arms make them drop their attacks.</p>
     <div class="row lookRow">Your character
