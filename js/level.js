@@ -572,7 +572,7 @@ function* carve(scene, level, M, zone) {
 // (the way on) or up (the way you came), inside the wall cell
 const flatCeilAt = (...cs) => Math.max(...cs) - Math.min(...cs) < 0.05;
 
-// the graveyard's furniture: headstones in rows over the grass (leaning, some broken, a few crosses), and bare
+// the graveyard's furniture: headstones in rows over the grass (leaning, some broken, a few tall pointed ones), and bare
 // black trees with crooked branches
 function graveyard(scene, level, M, rand, [C0, R0, C1, R1], mine) {
   const stones = [], wood = [];
@@ -586,10 +586,10 @@ function graveyard(scene, level, M, rand, [C0, R0, C1, R1], mine) {
       const kind = rand(), lean = (rand() - 0.5) * 0.35, w = 0.45 + rand() * 0.2, hgt = 0.55 + rand() * 0.45;
       const parts = [];
       if (kind < 0.18) {
-        // a stone cross
+        // a tall pointed stone
         const post = MeshBuilder.CreateBox('gx', { width: 0.12, height: hgt + 0.35, depth: 0.12 }, scene); post.position.y = (hgt + 0.35) / 2;
-        const bar = MeshBuilder.CreateBox('gx', { width: 0.5, height: 0.11, depth: 0.11 }, scene); bar.position.y = hgt + 0.08;
-        parts.push(post, bar);
+        const tip = MeshBuilder.CreateCylinder('gx', { diameterTop: 0, diameterBottom: 0.17, height: 0.2, tessellation: 4 }, scene); tip.rotation.y = Math.PI / 4; tip.position.y = hgt + 0.45;
+        parts.push(post, tip);
       } else {
         const slab = MeshBuilder.CreateBox('gs', { width: w, height: hgt, depth: 0.13 }, scene); slab.position.y = hgt / 2;
         parts.push(slab);

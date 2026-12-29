@@ -108,11 +108,11 @@ const G = {
       else if (v < 0.8) {
         const x = (u * 2) % 1, y = (v - 0.3) / 0.5, e = Math.min(x, 1 - x) * 1.5, m = Math.min(e, Math.min(y, 1 - y) * 0.5);
         c = m < 0.045 ? green : m < 0.058 ? cream : m < 0.075 ? red : ochre;
-        // a wreath in the middle of each panel, with a small bird or a cross in it
+        // a wreath in the middle of each panel, with a small bird or a sun in it
         const wx = (x - 0.5) * 1.5, wy = (y - 0.52) * 0.5 * 3 / 1.5, d = Math.hypot(wx, wy), a = Math.atan2(wy, wx);
         if (m > 0.09) {
           if (Math.abs(d - 0.24) < 0.03 + 0.018 * Math.sin(a * 14)) c = green;
-          else if (Math.floor(u * 2) % 2 ? (Math.abs(wx) < 0.02 && Math.abs(wy + 0.01) < 0.13) || (Math.abs(wy - 0.04) < 0.02 && Math.abs(wx) < 0.085) : Math.hypot(wx / 0.11, wy / 0.055) < 1 || Math.hypot(wx - 0.1, wy - 0.05) < 0.035 || (wx < -0.08 && wx > -0.17 && Math.abs(wy + 0.01) < 0.02)) c = red;
+          else if (Math.floor(u * 2) % 2 ? d < 0.05 || (d > 0.07 && d < 0.125 && Math.cos(a * 8) > 0.35) : Math.hypot(wx / 0.11, wy / 0.055) < 1 || Math.hypot(wx - 0.1, wy - 0.05) < 0.035 || (wx < -0.08 && wx > -0.17 && Math.abs(wy + 0.01) < 0.02)) c = red;
         }
       } else if (v < 0.825) c = cream;
       else if (v < 0.95) { const x = (u * 10) % 1 - 0.5, y = (v - 0.8875) / 0.125, w = Math.abs(y - 0.55 * Math.sin((u * 5) * Math.PI * 2) * 0.6); c = w < 0.09 ? cream : Math.hypot(x, y * 1.2) < 0.17 ? ochre : red; }

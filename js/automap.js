@@ -131,6 +131,11 @@ export class Automap {
       const r = (l.kind === 'chest' ? 2.8 : 2) * dpr;
       g.fillRect(l.x / CELL * s - r, l.z / CELL * s - r, r * 2, r * 2);
     }
+    // levers you have seen or read of
+    for (const l of this.marks || []) {
+      if (!l.known) continue; const x = l.x / CELL * s, y = l.z / CELL * s, q = 4 * dpr; g.fillStyle = l.on ? 'rgba(120,230,140,0.95)' : 'rgba(120,220,255,0.95)';
+      g.beginPath(); g.moveTo(x, y - q); g.lineTo(x + q, y); g.lineTo(x, y + q); g.lineTo(x - q, y); g.fill();
+    }
     // torches you have seen
     for (const t of torches) {
       if (t.moon) continue;

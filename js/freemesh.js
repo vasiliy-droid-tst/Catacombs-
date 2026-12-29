@@ -7,6 +7,7 @@ import { SKYTOP, ABYSS, random, noise } from './free.js';
 import { buildProps, onePiece } from './props.js';
 import { trapMeshes } from './trapfx.js';
 import { stepsOf } from './steps.js';
+import { leverMeshes } from './leverfx.js';
 
 const NET = 0.5, TILE = 17, ROWS = 6;       // metres between points of the sheets; a mesh for every 17 m
 const ROUGHS = new Set(['earth', 'cave', 'tufa', 'basalt', 'ice']);
@@ -161,6 +162,7 @@ export function* carveFree(scene, level, M, zone) {
   yield* stairSteps(scene, M, W, F, zone, meshes, us);
   if (yard) yield* graves(scene, level, M, meshes, rand);
   for (const d of own(W.doors || [])) { yield; meshes.push(...walledUp(scene, M, d, look, us)); }
+  yield; meshes.push(...leverMeshes(scene, M, W, zone));
   for (const T of own(W.traps || [])) { yield; meshes.push(...trapMeshes(scene, M, T, G)); }
   // ---- what stands about, and the lights
   meshes.push(...yield* buildProps(scene, level, zone, M, matsOf));
@@ -234,7 +236,7 @@ function* graves(scene, level, M, meshes, rand) {
   const stones = [], mounds = [];
   for (const g of W.graves) {
     const w = 0.45 + rand() * 0.2, h = 0.55 + rand() * 0.45, kind = rand(), parts = [], box = (a, b, c, y) => { const m = MeshBuilder.CreateBox('gs', { width: a, height: b, depth: c }, scene); m.position.y = y; parts.push(m); }, lean = (rand() - 0.5) * 0.35;
-    if (kind < 0.18) { box(0.12, h + 0.35, 0.12, (h + 0.35) / 2); box(0.5, 0.11, 0.11, h + 0.08); }
+    if (kind < 0.18) { box(0.4, 0.14, 0.4, 0.07); for (const [H, d, e, y] of [[h + 0.4, 0.2, 0.3, 0.14 + (h + 0.4) / 2], [0.18, 0, 0.2, h + 0.63]]) { const m = MeshBuilder.CreateCylinder('gs', { height: H, diameterTop: d * 1.3, diameterBottom: e * 1.3, tessellation: 4 }, scene); m.rotation.y = Math.PI / 4; m.position.y = y; parts.push(m); } }      // (a tall pointed stone)
     else { box(w, h, 0.13, h / 2); if (kind < 0.7) { const t = MeshBuilder.CreateCylinder('gt', { diameter: w, height: 0.13, tessellation: 16 }, scene); t.rotation.x = Math.PI / 2; t.position.y = h; parts.push(t); } }
     const m = Mesh.MergeMeshes(parts, true, true); m.position.set(g.x, G(g.x, g.z) - 0.06, g.z); m.rotation.set(lean * 0.6, g.yaw, lean); stones.push(m);
     const mx = g.x + Math.sin(g.yaw) * 0.95, mz = g.z + Math.cos(g.yaw) * 0.95, e = MeshBuilder.CreateSphere('gm', { diameter: 1, segments: 5 }, scene); e.scaling.set(0.6, 0.24, 1.6); e.position.set(mx, G(mx, mz) - 0.02, mz); e.rotation.y = g.yaw; mounds.push(e); if (stones.length % 8 === 0) yield;
@@ -248,11 +250,11 @@ function* graves(scene, level, M, meshes, rand) {
     yield;
   }
   keep(bark, M.bark, 'trees'); yield;
-  // the mausoleum: a cornice, a dome with a cross on it, two columns and a gable at its door
+  // the mausoleum: a cornice, a dome with a stone ball and a spike on it, two columns and a gable at its door
   const h = W.house, y = h.h + 3.7, A = matsOf(scene, M, 'ashlar').wall, cut = [], k = us => m => { const uv = m.getVerticesData('uv'); for (let i = 0; i < uv.length; i += 2) { uv[i] *= us[0]; uv[i + 1] *= us[1]; } m.setVerticesData('uv', uv); return m; };
   const pro = [[5.05, -0.1], [5.42, 0], [5.42, 0.22], [5.15, 0.3], [5.0, 0.42], [4.9, 0.7]]; for (let i = 1; i <= 9; i++) { const a = i / 9 * Math.PI / 2; pro.push([4.9 * Math.cos(a), 0.7 + 2.7 * Math.sin(a)]); }
   const dome = MeshBuilder.CreateLathe('dome', { shape: pro.map(([r, v]) => new Vector3(Math.max(0.001, r), v, 0)), tessellation: 40, sideOrientation: Mesh.DOUBLESIDE }, scene); dome.position.set(h.x, y, h.z); { const uv = dome.getVerticesData('uv'), q = dome.getVerticesData('position'); for (let i = 0; i < uv.length / 2; i++) { const a = Math.atan2(q[i * 3 + 2], q[i * 3]); uv[i * 2] = (a < -3.1 ? a + 6.2832 : a) * 1.9; uv[i * 2 + 1] = q[i * 3 + 1] * 0.42; } dome.setVerticesData('uv', uv); } cut.push(dome);
-  for (const [w, H, v] of [[0.16, 1.3, 3.95], [0.75, 0.15, 4.2]]) { const m = MeshBuilder.CreateBox('cross', { width: 0.14, height: H, depth: w }, scene); m.position.set(h.x, y + v, h.z); cut.push(m); }
+  { const b = MeshBuilder.CreateSphere('ball', { diameter: 0.62, segments: 10 }, scene), s = MeshBuilder.CreateCylinder('spike', { height: 0.95, diameterTop: 0.02, diameterBottom: 0.2, tessellation: 12 }, scene); b.position.set(h.x, y + 3.6, h.z); s.position.set(h.x, y + 4.3, h.z); cut.push(b, s); }
   const dx = h.x - h.r - 0.55; for (const s of [-1, 1]) { const g = G(dx, h.z + s * 1.5), c = MeshBuilder.CreateCylinder('col', { diameter: 0.42, height: 2.9, tessellation: 16 }, scene); c.position.set(dx, g + 1.4, h.z + s * 1.5); cut.push(k([1, 1])(c)); for (const [v, d] of [[0.1, 0.62], [2.8, 0.6]]) { const b = MeshBuilder.CreateBox('base', { width: d, height: 0.22, depth: d }, scene); b.position.set(dx, g + v, h.z + s * 1.5); cut.push(b); } }
   const g0 = G(dx, h.z), bar = MeshBuilder.CreateBox('lintel', { width: 0.95, height: 0.34, depth: 4 }, scene); bar.position.set(dx + 0.12, g0 + 3.07, h.z); cut.push(bar);
   // (the gable: a low triangle of stone, front and back, and its two slopes)
@@ -279,13 +281,18 @@ function walledUp(scene, M, d, look, us) {
     for (let y = -0.15, j = 0; y < TOP; j++) { const h = 0.4 + rand() * 0.16; for (let x = -1.75 - (j % 2) * 0.35; x < 1.6;) { const w = 0.6 + rand() * 0.45; box(solid, -0.55 + (rand() - 0.5) * 0.1, x + w / 2, y + h / 2, raw ? w * 1.12 : w - 0.025, raw ? h * 1.15 : h - 0.025, 0.42); x += w; } y += h; }
     let x = (rand() - 0.5) * 0.4, y = 2.3; while (y > 0.25) { const nx = x + (rand() - 0.5) * 0.62, ny = y - 0.22 - rand() * 0.2, len = Math.hypot(nx - x, ny - y), m = MeshBuilder.CreateBox('crack', { width: 0.026 + rand() * 0.03, height: len + 0.03, depth: 0.03 }, scene); m.rotation.set(0, yaw, Math.atan2(nx - x, y - ny)); m.position.set(d.x + tx * (x + nx) / 2 + d.nx * -0.285, d.h + (y + ny) / 2, d.z + tz * (x + nx) / 2 + d.nz * -0.285); marks.push(m); x = nx; y = ny; }
     for (let i = 0; i < 9; i++) { const w = 0.2 + rand() * 0.28; box(left, -0.5 + (rand() - 0.5) * 1.5, (i % 2 ? 1 : -1) * (0.75 + rand() * 0.45), w * 0.25, w, w * 0.7, w * 0.8, (rand() - 0.5) * 0.7); }
+  } else if (d.how === 'gate') {
+    // bars: you see through them, but the gap is too narrow for anything
+    const bar = (w, h, x, y, s, flat) => { const m = flat ? MeshBuilder.CreateBox('bar', { width: w, height: h, depth: 0.025 }, scene) : MeshBuilder.CreateCylinder('bar', { height: h, diameter: w, tessellation: 7 }, scene); m.rotation.y = yaw; m.position.set(d.x + tx * x + d.nx * s, d.h + y, d.z + tz * x + d.nz * s); marks.push(m); };
+    for (let i = -8; i <= 8; i++) { bar(0.045, TOP - 0.1, i * 0.19, TOP / 2 - 0.05, -0.55); const c = MeshBuilder.CreateCylinder('bar', { height: 0.12, diameterTop: 0.05, diameterBottom: 0, tessellation: 6 }, scene); c.position.set(d.x + tx * i * 0.19 - d.nx * 0.55, d.h - 0.02, d.z + tz * i * 0.19 - d.nz * 0.55); marks.push(c); }
+    for (const y of [0.3, 1.15, 2.0]) bar(3.3, 0.07, 0, y, -0.52, true);
   } else {
     // one great slab, a dark line all round it
     box(solid, -0.55, 0, TOP / 2 - 0.1, 3.4, TOP + 0.3, 0.5); for (const e of [-1, 1]) { const m = MeshBuilder.CreateBox('crack', { width: 0.035, height: TOP, depth: 0.02 }, scene); m.rotation.y = yaw; m.position.set(d.x + tx * e * 0.92 - d.nx * 0.295, d.h + TOP / 2, d.z + tz * e * 0.92 - d.nz * 0.295); marks.push(m); }
     const m = MeshBuilder.CreateBox('crack', { width: 1.84, height: 0.035, depth: 0.02 }, scene); m.rotation.y = yaw; m.position.set(d.x - d.nx * 0.295, d.h + 1.95, d.z - d.nz * 0.295); marks.push(m);
   }
   const out = [], join = (l, mat, name) => { if (!l.length) return; const m = Mesh.MergeMeshes(l, true, true); m.name = name + d.id; if (mat) m.material = mat; m.door = d.id; out.push(m); return m; };
-  const up = [join(solid, wall, 'door-'), join(marks, M.dark, 'door-')].filter(Boolean); if (d.how === 'case') for (const m of onePiece(scene, 'shelf', d.x + d.nx * 0.12, d.h, d.z + d.nz * 0.12, yaw)) { m.name = 'door-' + d.id; m.door = d.id; out.push(m); up.push(m); }
+  const up = [join(solid, wall, 'door-'), join(marks, d.how === 'gate' ? M.iron : M.dark, 'door-')].filter(Boolean); if (d.how === 'case') for (const m of onePiece(scene, 'shelf', d.x + d.nx * 0.12, d.h, d.z + d.nz * 0.12, yaw)) { m.name = 'door-' + d.id; m.door = d.id; out.push(m); up.push(m); }
   for (const m of up) { m.metadata = { pick: 'world', door: d.id }; if (d.open) m.setEnabled(false); }
   const r = join(left, wall, 'rubble-'); if (r) { r.metadata = { pick: 'world' }; r.setEnabled(d.open); }
   return out;

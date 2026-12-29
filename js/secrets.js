@@ -11,7 +11,7 @@ export const SECRET = { half: 1.3, hp: 4, near: 4.5, reach: 1.5, rooms: 2, ways:
 export const HEAVY = { mace: 2, great: 2, axe: 2, fist: 0.5 };
 const RAW = new Set(['earth', 'cave', 'tufa', 'basalt', 'ice', 'rock']);
 // what stands in the doorway, metres from the face of the wall into the room (s) and sideways
-const FRONT = { crack: -0.28, slab: -0.28, case: 0.34 }, BACK = -0.8, SIDE = 1.9;
+const FRONT = { crack: -0.28, slab: -0.28, case: 0.34, gate: -0.28 }, BACK = -0.8, SIDE = 1.9;
 export const inDoor = (d, x, z) => { const s = (x - d.x) * d.nx + (z - d.z) * d.nz, l = Math.abs((x - d.x) * d.nz - (z - d.z) * d.nx), f = FRONT[d.how]; return Math.max(Math.abs(s - (f + BACK) / 2) - (f - BACK) / 2, l - SIDE); };
 
 export function addSecrets(w, seed, map) {
@@ -29,10 +29,10 @@ export function addSecrets(w, seed, map) {
     const l = F.part(x, z).look; return { ...p, h, flat: Math.abs(F.wall(x + tx * 1.3, z + tz * 1.3)) + Math.abs(F.wall(x - tx * 1.3, z - tz * 1.3)) < 0.3, look: l === 'rock' || l === 'yard' ? 'cave' : l };
   };
   const rock = (x, z, m, zone, h) => F.wall(x, z) <= -m && [0, zone].includes(F.zone(x, z)) && F.water(x, z) < h - 0.05 && F.sky(x, z) < -2;
-  const make = (secret, faces, parts, zone) => {
+  const make = (secret, faces, parts, zone, gate = false) => {
     const i = w.secrets.length, box = [1e9, 1e9, -1e9, -1e9]; for (const p of parts) { p.secret = i + 1; if (RAW.has(p.look)) p.cliff = p.look; box[0] = Math.min(box[0], p.box[0]); box[1] = Math.min(box[1], p.box[1]); box[2] = Math.max(box[2], p.box[2]); box[3] = Math.max(box[3], p.box[3]); }
     F.carve(parts); w.secrets.push({ ...secret, i, zone, parts, box, open: false, felt: false, look: parts[0].look });
-    for (const f of faces) { const t = rand(), how = RAW.has(f.look) ? 'crack' : f.flat && t < 0.4 ? 'case' : t < 0.7 ? 'slab' : 'crack'; w.doors.push({ id: w.doors.length, secret: i, zone, x: f.x, z: f.z, nx: f.nx, nz: f.nz, h: f.h, look: f.look, how, hp: SECRET.hp, open: false }); }
+    for (const f of faces) { const t = rand(), how = gate ? 'gate' : RAW.has(f.look) ? 'crack' : f.flat && t < 0.4 ? 'case' : t < 0.7 ? 'slab' : 'crack'; w.doors.push({ id: w.doors.length, secret: i, zone, x: f.x, z: f.z, nx: f.nx, nz: f.nz, h: f.h, look: f.look, how, hp: SECRET.hp, open: false }); }
     F.shut(w.doors);
     for (let r = Math.floor(box[1]); r <= box[3]; r++) for (let c = Math.floor(box[0]); c <= box[2]; c++) if (F.wall(c + 0.5, r + 0.5) > 0) map.zone[r * map.W + c] ||= zone;
   };
@@ -60,6 +60,21 @@ export function addSecrets(w, seed, map) {
       const side = rand() < 0.5 ? 1 : -1, c = [x + dx * (R - 0.95), z + dz * (R - 0.95)], e = [x - dz * side * (R - 0.8), z + dx * side * (R - 0.8)];
       make({ kind: 'room', x, z, loot: [{ kind: 'chest', x: c[0], z: c[1], yaw: Math.atan2(a.nx, a.nz), items: Object.entries(sum) }, { kind: 'urn', x: x + dz * side * (R - 0.8), z: z - dx * side * (R - 0.8), yaw: 0, items: rollLoot(rand, depth, 'urn') }] }, [a], [t, room], zone); n++;
       w.props.push({ t: 'heap', x: e[0], z: e[1], yaw: rand() * 6, s: 0.75, zone });
+    }
+  }
+  // ---- one treasure room to a floor behind bars: in plain sight, opened by levers (levers.js). Last, so that the others stay where they were
+  for (let zone = w.yard ? 3 : 1; zone <= 7; zone += 2) {
+    const box = w.boxes[zone], depth = (w.parts.find(p => p.zone === zone)?.depth || w.first) + 3;
+    for (let k = 0; k < 9000; k++) {
+      const x0 = box[0] + rand() * (box[2] - box[0]), z0 = box[1] + rand() * (box[3] - box[1]), q0 = F.wall(x0, z0); if (q0 < -0.6 || q0 > 1.4) continue;
+      const a = face(x0, z0, zone); if (!a || k < 6000 && (F.part(a.x + a.nx, a.z + a.nz).P || !a.flat) || !(w.far(a.x + a.nx, a.z + a.nz) < 1e6)) continue;
+      const R = 2.6 + rand() * 0.6, T = 1.8, dx = -a.nx, dz = -a.nz, x = a.x + dx * (T + R - 0.4), z = a.z + dz * (T + R - 0.4); if (x - R < box[0] + 2 || z - R < box[1] + 2 || x + R > box[2] - 2 || z + R > box[3] - 2) continue;
+      let ok = rock(x, z, 2, zone, a.h); for (let j = 0; j < 16 && ok; j++) { const q = j * 0.3927; ok = rock(x + Math.cos(q) * R, z + Math.sin(q) * R, 1, zone, a.h) && rock(x + Math.cos(q) * R * 0.5, z + Math.sin(q) * R * 0.5, 1, zone, a.h); }
+      for (let u = 1.2; u <= T && ok; u += 0.5) for (const s of [-1.8, 1.8]) if (!rock(a.x + dx * u - dz * s, a.z + dz * u + dx * s, u < 2 ? 0.4 : 0.8, zone, a.h)) ok = false;
+      if (!ok) continue;
+      const raw = RAW.has(a.look), t = tube([[a.x + dx * 0.2, a.z + dz * 0.2, SECRET.half, a.h], [a.x + dx * (T + 0.6), a.z + dz * (T + 0.6), SECRET.half, a.h]], { zone, look: a.look, spring: 1.45, rise: 0.95, bed: raw ? 0.5 : 0 }), room = round(x, z, R, { zone, look: a.look, spring: 1.7, rise: 1.5, h: a.h, wob: raw ? 0.35 : 0, dark: true });
+      const sum = {}, arms = ['greatsword', 'longbow', 'axe', 'mace', 'spear']; for (const [id, q] of [...rollLoot(rand, depth, 'chest'), [foundArmour(Math.floor(rand() * 700), depth), 1], ['gem', 3 + Math.floor(rand() * 3)], [arms[Math.floor(rand() * 5)], 1]]) sum[id] = (sum[id] || 0) + q;
+      make({ kind: 'vault', x, z, loot: [{ kind: 'chest', x: x + dx * (R - 0.95), z: z + dz * (R - 0.95), yaw: Math.atan2(a.nx, a.nz), items: Object.entries(sum) }, ...[-1, 1].map(s => ({ kind: 'urn', x: x - dz * s * (R - 0.8), z: z + dx * s * (R - 0.8), yaw: 0, items: rollLoot(rand, depth, 'urn') }))] }, [a], [t, room], zone, true); break;
     }
   }
   // firewood in the packs of those who came before

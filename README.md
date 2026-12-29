@@ -283,6 +283,15 @@ there, monsters too: one that chases you sets them off, so lead it over them.
 
 Bots know where to step.
 
+### Barred treasure rooms
+Every floor below the graveyard has a treasure room behind bars. You can see in, but only levers open it: one on floor 2, two on floors 3 to 10,
+three deeper down. Each lever hangs on a wall somewhere on that floor under a painted sign (sun, moon, eye, hand, snake, tree, fish, crown).
+
+- **The drawing** by the gate shows the signs, with dots for the order: one dot first. Look at it (F, phone: USE) and you also read where each
+  lever is, and they appear on your map as blue diamonds (green once pulled).
+- **Pull them in that order** and the gate goes up. In the wrong order they all spring back, and the noise wakes what sleeps nearby.
+- The way down is never barred: these rooms are extra.
+
 ## The expedition
 
 **Camp.** Before going down, choose what to carry: the crossbow, sword, dagger, shield, bolts and arrows, burning ones,
@@ -290,7 +299,7 @@ rations, torches and bandages. The other weapons are found below. Everything has
 slow down (at 40 kg you are down to 70% speed, and can carry no more). Your last outfit is remembered.
 
 **Floors.** Floor 1 is above ground: **the old graveyard**, a walled hilltop at night under the moon, with crooked
-headstones, crosses, stone sarcophagi, dead trees and broken walls. Lamps burn at the gate and on the walls; the dead
+headstones, stone sarcophagi, dead trees and broken walls. Lamps burn at the gate and on the walls; the dead
 wander among the graves and bats circle overhead. The way down is inside the domed mausoleum at the top of the path.
 
 **One connected world.** The floors down to the next Gilded Hall lie side by side in one map, each deeper than the last, joined by

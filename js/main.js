@@ -19,6 +19,8 @@ import { makeFloor, themeOf, isBossFloor } from './floors.js';
 import { DUEL, pickFoe, blowFalls, ROUND } from './duel.js';
 import { SECRET, HEAVY, addSecrets, openDoor } from './secrets.js';
 import { TRAP, addTraps } from './traps.js';
+import { LEVER, addLevers, judge, pull, whereTo } from './levers.js';
+import { UP, DOWN } from './leverfx.js';
 import { Traps } from './trapfx.js';
 import { Fires, FIRE_SET, REST } from './fires.js';
 import { CLIMB, canClimb, climbStep, surface, floorUnder, addShelves } from './climb.js';
@@ -866,10 +868,10 @@ function enterFloor(depth, seed, lootList = null, gone = []) {
   const alone = !exped() || depth === 0, first = alone ? depth : stretchOf(depth), key = `${seed}:${first}:${alone}`, free = !alone;      // no squares (freeplan.js, freedeep.js); only the boss rush and the deathmatch have them
   setLoot([]);
   fires.clear(); doorsMoving = []; traps.clear();
-  if (landKey !== key || land.world.secrets?.some(s => s.open) || land.world.traps?.some(t => t.spent)) {      // (a new game on the same floors: what was found is hidden again)
+  if (landKey !== key || land.world.secrets?.some(s => s.open) || land.world.traps?.some(t => t.spent) || land.world.levers?.some(l => l.on)) {      // (a new game on the same floors: what was found is hidden again)
     landKey = key;
     setCell(free ? 1 : 3);
-    const w = free ? makeFreeWorld(seed, first) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra); if (free) { addShelves(w, seed, fresh); addSecrets(w, seed, fresh); addTraps(w, seed, fresh); }
+    const w = free ? makeFreeWorld(seed, first) : makeWorld(seed, first, alone), fresh = parseMap(w.rows, w.extra); if (free) { addShelves(w, seed, fresh); addSecrets(w, seed, fresh); addTraps(w, seed, fresh); addLevers(w, seed); }
     land.close();
     for (const k of Object.keys(level)) delete level[k];
     Object.assign(level, fresh, { world: w, style: 'brick' });
@@ -980,11 +982,11 @@ function lootChanged(l) {
   if (bagFrom === l && state === 'bag') drawBag();
 }
 // ------------------------------------------------------------------ what is hidden (secrets.js). The host opens doorways, everyone hears of it
-const secretsHere = () => (land.world?.secrets || []).filter(s => s.zone === floor.part?.zone);
+const secretsHere = () => (land.world?.secrets || []).filter(s => s.zone === floor.part?.zone && s.kind !== 'vault');
 const doorMeshes = (id, name) => built.meshes.filter(m => m.door === id && m.name.startsWith(name) && !m.isDisposed());
 // a blow on a cracked wall (n: how much it takes off), or a push on a slab (n: Infinity)
-function doorBlow(id, n, by = myId) {
-  const d = land.world?.doors?.[id]; if (!d || d.open || d.going) return;
+function doorBlow(id, n, by = myId, lever = false) {
+  const d = land.world?.doors?.[id]; if (!d || d.open || d.going || d.how === 'gate' && !lever && !d.free) return;
   if (isGuest()) { net.send({ t: 'door', id, n: Math.min(n, 9) }); return; }
   d.hp -= d.how === 'crack' ? n : 9; const e = { t: 'door', id, hp: Math.max(0, d.hp), by }; if (net) net.send(e); doorSet(e);
 }
@@ -993,25 +995,50 @@ function doorSet(e, quiet = false) {
   if (e.hp > 0) { stoneChips(at, 24); sound.crack(at); return; }
   if (quiet) { doorOpen(d, true); return; }
   if (d.how === 'crack') { stoneChips(at, 70); sound.quake(at); sound.thud(at); if (Math.hypot(d.x - player.x, d.z - player.z) < 6) player.shake = Math.max(player.shake, 0.3); doorOpen(d); return; }
-  // a slab sinks into the floor; you can go in when it is most of the way down
-  d.going = true; sound.quake(at); const ms = doorMeshes(d.id, 'door-'); for (const m of ms) m.unfreezeWorldMatrix(); doorsMoving.push({ d, t: 0, ms });
+  // a slab sinks into the floor, a gate goes up into the roof; you can go in when it is most of the way
+  d.going = true; if (d.how === 'gate') { sound.creak(at); sound.rattle(at); } else sound.quake(at); const ms = doorMeshes(d.id, 'door-'); for (const m of ms) m.unfreezeWorldMatrix(); doorsMoving.push({ d, t: 0, ms });
 }
 function doorOpen(d, quiet = false) {
   for (const m of doorMeshes(d.id, 'rubble-')) m.setEnabled(true); if (d.how === 'crack' || quiet) for (const m of doorMeshes(d.id, 'door-')) m.setEnabled(false);
   d.going = false; const r = openDoor(land.world, level, d.id); if (!r) return; flowCache.clear(); automap.redo(r.secret.box);
-  if (!quiet && r.first) { const l = land.world.secrets.filter(s => s.zone === d.zone); if (floor.part?.zone === d.zone) { logLine(`You found a ${r.secret.kind === 'way' ? 'secret passage' : 'hidden room'}! ${l.filter(s => s.open).length} of ${l.length} secrets on this floor`); $('popup').innerHTML = `<span class="floor">${r.secret.kind === 'way' ? 'Secret passage' : 'Hidden room'}</span>`; $('popup').classList.add('on'); popupT = 2; sound.draw?.(); } }
+  if (d.how === 'gate') { if (!quiet && floor.part?.zone === d.zone) { logLine('A gate has opened: the treasure room is free'); $('popup').innerHTML = '<span class="floor">The gate is open</span>'; $('popup').classList.add('on'); popupT = 2; } return; }
+  if (!quiet && r.first) { const l = land.world.secrets.filter(s => s.zone === d.zone && s.kind !== 'vault'); if (floor.part?.zone === d.zone) { logLine(`You found a ${r.secret.kind === 'way' ? 'secret passage' : 'hidden room'}! ${l.filter(s => s.open).length} of ${l.length} secrets on this floor`); $('popup').innerHTML = `<span class="floor">${r.secret.kind === 'way' ? 'Secret passage' : 'Hidden room'}</span>`; $('popup').classList.add('on'); popupT = 2; sound.draw?.(); } }
 }
 let draughtT = 0;
 function secretsTick(dt) {
-  for (const q of doorsMoving) { q.t += dt; const y = -2.95 * Math.min(1, q.t / 1.9) ** 1.4; for (const m of q.ms) if (!m.isDisposed()) m.position.y = y; if (q.t > 1.35 && !q.d.open) doorOpen(q.d); if (q.t >= 1.9) { for (const m of doorMeshes(q.d.id, 'door-')) m.setEnabled(false); q.done = true; } }
+  for (const q of doorsMoving) { q.t += dt; const y = (q.d.how === 'gate' ? 2.6 : -2.95) * Math.min(1, q.t / 1.9) ** 1.4; for (const m of q.ms) if (!m.isDisposed()) m.position.y = y; if (q.t > 1.35 && !q.d.open) doorOpen(q.d); if (q.t >= 1.9) { for (const m of doorMeshes(q.d.id, 'door-')) m.setEnabled(false); q.done = true; } }
   if (doorsMoving.length) doorsMoving = doorsMoving.filter(q => !q.done);
   if ((draughtT -= dt) > 0) return; draughtT = 0.25; let bend = null;
   if (!player.dead && level.free) for (const d of land.world.doors || []) {
-    if (d.open || d.going || Math.abs(d.h - player.h) > 1.6) continue; const dx = player.x - d.x, dz = player.z - d.z, l = Math.hypot(dx, dz), s = land.world.secrets[d.secret]; if (l > SECRET.near || !lineOfSight(level, player.x, player.z, d.x + d.nx * 0.5, d.z + d.nz * 0.5)) continue;
+    if (d.open || d.going || d.how === 'gate' || Math.abs(d.h - player.h) > 1.6) continue; const dx = player.x - d.x, dz = player.z - d.z, l = Math.hypot(dx, dz), s = land.world.secrets[d.secret]; if (l > SECRET.near || !lineOfSight(level, player.x, player.z, d.x + d.nx * 0.5, d.z + d.nz * 0.5)) continue;
     bend = d; if (!s.felt) { s.felt = true; logLine('A cold draught bends your flame. Something is hidden near here'); }
   }
   // your torch's flame leans away from the gap the air comes through
   for (const f of [handFlame, selfAv?.flame]) if (f) { f.ps.gravity.x = bend ? bend.nx * 2.4 : 0; f.ps.gravity.z = bend ? bend.nz * 2.4 : 0; }
+}
+// ------------------------------------------------------------------ levers (levers.js): the host judges, everyone sees the arm go down
+const a_ = s => (/^[aeiou]/.test(s) ? 'an ' : 'a ') + s;
+function leverPull(id) {
+  if (isGuest()) { net.send({ t: 'lever', id }); return; }
+  const w = land.world, r = judge(w, id); if (!r) return; const l = w.levers[id], e = { t: 'lever', id, r }; if (net) net.send(e); leverSet(e);
+  if (r === 'done') doorBlow(w.gates[l.gate].door, 9, myId, true); else if (r === 'wrong') wakeNear(l.x, l.z, LEVER.wake);
+}
+function leverSet({ id, r }, quiet = false) {
+  const w = land.world, l = w?.levers?.[id]; if (!l || !['ok', 'done', 'wrong'].includes(r)) return; const g = w.gates[l.gate]; pull(w, id, r); if (quiet) return;
+  if (r === 'wrong') for (const i of g.order) { const o = w.levers[i]; o.kick = i === id ? 0.45 : 0.3; }
+  sound.creak(l); if (floor.part?.zone !== l.zone) return; setTimeout(() => sound.clang(l), 220);
+  if (r === 'ok') logLine(`The ${l.sign} lever holds: ${g.pulled.length} of ${g.order.length}. Now the next one`); else if (r === 'wrong') { setTimeout(() => sound.quake(l), 450); logLine('Wrong order: the levers spring back, and the noise wakes what sleeps nearby'); }
+}
+function leversTick(dt) {
+  const ls = land.world?.levers; if (!ls?.length) return;
+  for (const m of built.meshes) if (m.lever !== undefined && !m.isDisposed()) { const l = ls[m.lever]; if (!l) continue; if (l.kick > 0) l.kick -= dt; const to = l.on || l.kick > 0 ? DOWN : UP; if (Math.abs(to - m.rotation.x) > 0.002) m.rotation.x += (to - m.rotation.x) * Math.min(1, dt * 9); }
+  if (draughtT === 0.25) for (const l of ls) if (!l.known && l.zone === floor.part?.zone && Math.hypot(l.x - player.x, l.z - player.z) < 7 && lineOfSight(level, player.x, player.z, l.x + l.nx * 0.5, l.z + l.nz * 0.5)) l.known = true;
+  automap.marks = ls.filter(l => l.zone === floor.part?.zone);
+}
+function readDrawing(g) {
+  const ls = g.order.map(i => land.world.levers[i]), d = land.world.doors[g.door], say = l => `${a_(l.sign)}: ${whereTo(l.x - d.x, l.z - d.z)}, about ${Math.round(Math.hypot(l.x - d.x, l.z - d.z) / 5) * 5} metres`; for (const l of ls) l.known = true;
+  // (the newest line stands on top: said backwards, it reads the right way down)
+  for (let i = ls.length - 1; i >= 0; i--) logLine(`${ls.length > 1 ? i + 1 + '. ' : ''}${say(ls[i])}`); logLine(`${g.sign ? 'The drawing shows' : 'Scratched into the gate:'} ${ls.length > 1 ? 'levers, in this order' : 'the lever that opens it'}`);
 }
 // ------------------------------------------------------------------ fires you set up yourself (fires.js): a torch on the wall or in the ground, a campfire
 let nextFireId = 1;
@@ -1355,6 +1382,11 @@ function inReach() {
   }
   if (best) return best;
   for (const d of level.free && land.world.doors || []) if (!d.open && !d.going && Math.abs(d.h - player.h) < 1.4) { const dx = d.x - player.x, dz = d.z - player.z, l = Math.hypot(dx, dz), s = -dx * d.nx - dz * d.nz; if (l < SECRET.reach && fx * d.nx * (s > -0.3 ? -1 : 1) + fz * d.nz * (s > -0.3 ? -1 : 1) > 0.55) return { kind: 'door', d }; }
+  if (level.free) {
+    const faced = (o, far) => { if (!o || Math.abs(o.h - player.h) > 1.4) return false; const dx = o.x - player.x, dz = o.z - player.z, l = Math.hypot(dx, dz); return l < far && (dx * fx + dz * fz) / Math.max(l, 0.01) > 0.5; };
+    for (const l of land.world.levers || []) if (faced(l, LEVER.reach)) return { kind: 'lever', l };
+    for (const g of land.world.gates || []) if (faced(g.sign, 2) && !land.world.doors[g.door].open) return { kind: 'drawing', g };
+  }
   if (player.gotArm?.w && time - player.gotArm.t < 5 && player.weapon !== player.gotArm.w && hasWeapon(player.gotArm.w)) return { kind: 'equip', w: player.gotArm.w };
   if (player.gotArm?.id && time - player.gotArm.t < 5 && player.pack.has(player.gotArm.id)) return { kind: 'wear', id: player.gotArm.id };
   for (const b of stuck) {
@@ -1371,6 +1403,9 @@ function promptFor(r) {
   const key = TOUCH ? 'USE' : 'F';
   if (r.kind === 'stairs') return `${key} · Go down to floor ${floor.depth + 1} (everyone together)`;
   if (r.kind === 'bolt') return `${key} · Pull the bolt out`;
+  if (r.kind === 'lever') return r.l.on ? `The ${r.l.sign} lever is down` : `${key} · Pull the lever with the ${r.l.sign}`;
+  if (r.kind === 'drawing') return `${key} · Look at the drawing`;
+  if (r.kind === 'door' && r.d.how === 'gate') return r.d.free ? `${key} · Lift the gate` : `Barred: levers open it. ${key} · Look at the signs`;
   if (r.kind === 'door') return r.d.how === 'crack' ? 'This wall is cracked: strike it' : r.d.how === 'case' ? `${key} · Pull at the bookcase` : `${key} · Push the loose stone`;
   if (r.kind === 'equip') return `${key} · Take the ${ITEMS[WEAPON_ITEM[r.w]].name.toLowerCase()} in hand`;
   if (r.kind === 'wear') return `${key} · Put on the ${ITEMS[r.id].name.toLowerCase()}`;
@@ -1387,6 +1422,9 @@ function interact() {
     if (Math.random() < 0.65) addToPack('bolt', 1, 'Recovered'); else logLine('The bolt snapped');
     return;
   }
+  if (r.kind === 'lever') { if (!r.l.on) leverPull(r.l.id); return; }
+  if (r.kind === 'drawing') { readDrawing(r.g); return; }
+  if (r.kind === 'door' && r.d.how === 'gate' && !r.d.free) { const g = land.world.gates.find(q => q.door === r.d.id); if (g) readDrawing(g); return; }
   if (r.kind === 'door') { if (r.d.how === 'crack') logLine('Pushing does nothing. A mace, an axe or a greatsword breaks it soonest'); else doorBlow(r.d.id, 9); return; }
   if (r.kind === 'equip') { setWeapon(r.w); player.gotArm = null; return; }
   if (r.kind === 'wear') { putOn(r.id); player.gotArm = null; return; }
@@ -2748,7 +2786,7 @@ function tick(dt) {
   }
   kickTick(dt);
   perf.lap('monsters');
-  secretsTick(dt); fires.tick(dt);
+  secretsTick(dt); leversTick(dt); fires.tick(dt);
   supplyTick(dt, !!cmd.sprint && Math.hypot(player.vx, player.vz) > P.walk + 0.3);
   shotsTick(dt); ringsTick(dt); fx.tick(dt); lavaTick(); traps.tick(dt);
   if (isHost()) { reviveTick(dt); dmTick(dt); rushTick(dt); if (exped()) dropsTick(); flushEvents(); }
@@ -3561,7 +3599,7 @@ async function hostGame() {
     renderRoster();
     logLine(`${name} joined`, true);
     // joining a game already under way: bring them straight in
-    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), awake: [...awake.keys()], gone: [...goneIds], doors: (land.world?.doors || []).filter(d => d.open || d.going).map(d => d.id), fires: fires.wire(), traps: (land.world?.traps || []).filter(t => t.spent).map(t => t.id), rush: rushWire(), ff: ffMode, diff });
+    if (state !== 'menu') net.sendTo(id, { t: 'start', late: true, mode: modeName(), reveal, score: dm ? scoreList() : null, seed: run.seed, depth: floor.depth, loot: lootWire(), spawned: spawnedWire(), awake: [...awake.keys()], gone: [...goneIds], doors: (land.world?.doors || []).filter(d => d.open || d.going).map(d => d.id), fires: fires.wire(), traps: (land.world?.traps || []).filter(t => t.spent).map(t => t.id), levers: (land.world?.gates || []).flatMap(g => g.pulled), rush: rushWire(), ff: ffMode, diff });
     sound.rattle(null);
     return rp;
   };
@@ -3593,6 +3631,7 @@ function onHostMessage(m, from) {
   } else if (m.t === 'bolt') { stickBolt(new Vector3(...m.p), new Vector3(...m.d)); net.send(m, from); }
   else if (m.t === 'fbolt') { launchFire(new Vector3(...m.o), new Vector3(...m.p), m.end); net.send(m, from); }
   else if (m.t === 'slow' && rp) { const sk = skeletons.find(k => k.id === m.sk); if (sk && !sk.body.dead && Math.hypot(sk.x - rp.x, sk.z - rp.z) < 9 && !(stats.t < (rp.slowT || 0))) { rp.slowT = stats.t + 1; slowFoe(sk); } }
+  else if (m.t === 'lever' && rp && exped()) { const l = land.world?.levers?.[m.id]; if (l && Math.hypot(l.x - rp.x, l.z - rp.z) < 4) leverPull(m.id); }
   else if (m.t === 'door' && rp && exped()) { const d = land.world?.doors?.[m.id]; if (d && Math.hypot(d.x - rp.x, d.z - rp.z) < 5) doorBlow(m.id, Math.max(0, Math.min(9, +m.n || 0)), from); }
   else if (m.t === 'fire+' && rp && exped() && level.free) { if (goodFire(m.e) && Math.hypot(m.e.x - rp.x, m.e.z - rp.z) < 5) placeFire(m.e); }
   else if (m.t === 'take' && rp && exped()) {
@@ -3669,7 +3708,7 @@ function onGuestMessage(m) {
     setDiff(DIFFS[m.diff] ? m.diff : 'normal');
     reveal = m.reveal !== false;
     newGame(m.seed ?? 0);
-    if (m.depth > 1 || m.loot) { enterFloor(m.depth ?? 1, run.seed, m.loot, Array.isArray(m.gone) ? m.gone : []); run.deepest = Math.max(1, m.depth ?? 1); for (const z of m.awake || []) wakePart(z); for (const id of m.doors || []) doorSet({ id, hp: 0 }, true); for (const e of m.fires || []) if (goodFire(e)) fires.add(e); for (const id of m.traps || []) traps.spring(id, true); }
+    if (m.depth > 1 || m.loot) { enterFloor(m.depth ?? 1, run.seed, m.loot, Array.isArray(m.gone) ? m.gone : []); run.deepest = Math.max(1, m.depth ?? 1); for (const z of m.awake || []) wakePart(z); for (const id of m.doors || []) doorSet({ id, hp: 0 }, true); for (const id of m.levers || []) leverSet({ id, r: 'ok' }, true); for (const e of m.fires || []) if (goodFire(e)) fires.add(e); for (const id of m.traps || []) traps.spring(id, true); }
     if (m.rush && rush) Object.assign(rush, m.rush);
     spawnedFromWire(m.spawned);
     if (m.score) setScore(m.score);
@@ -3733,6 +3772,7 @@ function onGuestMessage(m) {
   // the expedition
   else if (m.t === 'floor') { run.deepest = Math.max(run.deepest, m.depth); enterFloor(m.depth, run.seed, m.loot); arrived(); }
   else if (m.t === 'door') doorSet(m);
+  else if (m.t === 'lever') leverSet(m);
   else if (m.t === 'trap') traps.spring(m.id);
   else if (m.t === 'fire+') { if (goodFire(m.e)) lightFire(m.e); }
   else if (m.t === 'fire-') fires.remove(m.id);
@@ -3793,7 +3833,7 @@ window.__cata = { fx,
   hurt: (dmg, sk = skeletons[0], target = player) => { events.push({ type: 'hurtPlayer', dmg, from: sk, target }); flushEvents(); },
   // the expedition (tests)
   get floor() { return floor; }, get loot() { return loot; }, get run() { return run; }, get built() { return built; },
-  land, traps, fires, setFire, doorBlow, secretsHere, isLit, awake, flowFor, fakeNet(n, id = 0) { net = n; myId = id; }, onGuestMessage, onHostMessage, makeRemote, lootWire, spawnedWire, get gone() { return goneIds; }, enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,
+  land, traps, fires, setFire, doorBlow, leverPull, readDrawing, secretsHere, isLit, awake, flowFor, fakeNet(n, id = 0) { net = n; myId = id; }, onGuestMessage, onHostMessage, makeRemote, lootWire, spawnedWire, get gone() { return goneIds; }, enterFloor, goDeeper, tryDescend: () => tryDescend(myId), interact, openBag, closeBag, openCamp, inReach, useItem, eat, bandage,
   takeItem, dropItem, giveItem, enterGame, get campPack() { return campPack; },
   // monsters, blood and the boss rush (tests)
   botShoot, botBlow, canHurt, get ffMode() { return ffMode; }, setFF: m => { ffMode = m; },
